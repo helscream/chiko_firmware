@@ -17,8 +17,57 @@ BMA250 accelerometer;
 U8G2_SSD1309_128X64_NONAME2_F_4W_HW_SPI u8g2(U8G2_R0, /* cs=*/U8X8_PIN_NONE, /* dc=*/26, /* reset=*/25);
 
 pages ChikoPages;
+action chikoWalkAction;
+action chikoDanceAction;
 // Variables for interrupt and timing
 //volatile bool actionReady = false;
+
+void walkEnterRoutine(void);
+void walkLoopRoutine(void);
+void walkExitRoutine(void);
+void danceEnterRoutine(void);
+void danceLoopRoutine(void);
+void danceExitRoutine(void);
+
+void toggleWalkingAction(void) {
+  if (chikoWalkAction.actionTaskHandle != nullptr) {
+    chikoLog(LOG_TAG, "Stopping walking action.");
+    chikoWalkAction.stop();
+    return;
+  }
+
+  if (chikoDanceAction.actionTaskHandle != nullptr) {
+    chikoLog(LOG_TAG, "Cannot start walking while the dance action is running.");
+    return;
+  }
+
+  chikoLog(LOG_TAG, "Starting walking action.");
+  chikoWalkAction.begin();
+  if (chikoWalkAction.actionTaskHandle == nullptr) {
+    chikoLog(LOG_TAG, "Failed to create walking action task.");
+  }
+}
+
+void startDanceAction(void) {
+  if (chikoDanceAction.actionTaskHandle != nullptr) {
+    chikoLog(LOG_TAG, "Dance action is already running.");
+    return;
+  }
+
+  if (chikoWalkAction.actionTaskHandle != nullptr) {
+    chikoLog(LOG_TAG, "Stopping walking before starting the dance.");
+    chikoWalkAction.stop();
+    while (chikoWalkAction.actionTaskHandle != nullptr) {
+      delay(10);
+    }
+  }
+
+  chikoLog(LOG_TAG, "Starting dance action.");
+  chikoDanceAction.begin(0);
+  if (chikoDanceAction.actionTaskHandle == nullptr) {
+    chikoLog(LOG_TAG, "Failed to create dance action task.");
+  }
+}
 
 void goToDeepSleep() {
   chikoLog(LOG_TAG,"Disabling joints for deep sleep.");
@@ -127,8 +176,11 @@ void initilize_chikobot(void){
   
   
   
-  initialize_joints(&LeftLeg, &RightLeg, &LeftFoot, &RightFoot);
+  initialize_joints(&LeftFoot, &LeftLeg, &RightFoot, &RightLeg);
     chikoLog(LOG_TAG,"Joints Initialized.");
+
+  chikoWalkAction.create(walkEnterRoutine, walkLoopRoutine, walkExitRoutine);
+  chikoDanceAction.create(danceEnterRoutine, danceLoopRoutine, danceExitRoutine);
 
   u8g2.begin();
     
@@ -176,6 +228,9 @@ void initilize_chikobot(void){
       ChikoPages.gotoPreviousPage();
     });
 
+    accelerometer.attachDoubleTapToAction(BACK, toggleWalkingAction);
+    accelerometer.attachDoubleTapToAction(FRONT, startDanceAction);
+
     initialize_Wifi(&ChikoPages); 
     chikoLog(LOG_TAG,"WiFi Initialized.");
 
@@ -186,7 +241,109 @@ void initilize_chikobot(void){
 
 }
 
+void walkEnterRoutine(void) {
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  RightLeg.setAngle(0, 50);
+  LeftLeg.setAngle(0, 50);
+  waitTillAllJointsAvailable();
 
+  RightFoot.setAngle(40, 100);
+  LeftFoot.setAngle(20, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(20, 100);
+  RightLeg.setAngle(15, 50);
+  LeftLeg.setAngle(15, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+}
+
+void walkLoopRoutine(void) {
+  RightFoot.setAngle(-20, 50);
+  LeftFoot.setAngle(-40, 100);
+  waitTillAllJointsAvailable();
+
+  LeftFoot.setAngle(-20, 100);
+  RightLeg.setAngle(-15, 50);
+  LeftLeg.setAngle(-15, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(40, 100);
+  LeftFoot.setAngle(20, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(20, 100);
+  RightLeg.setAngle(15, 50);
+  LeftLeg.setAngle(15, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+}
+
+void walkExitRoutine(void) {
+  RightFoot.setAngle(-20, 50);
+  LeftFoot.setAngle(-40, 100);
+  waitTillAllJointsAvailable();
+
+  LeftFoot.setAngle(-20, 100);
+  RightLeg.setAngle(0, 50);
+  LeftLeg.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+}
+
+void danceEnterRoutine(void) {
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  RightLeg.setAngle(0, 50);
+  LeftLeg.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+}
+
+void danceLoopRoutine(void) {
+  RightFoot.setAngle(18, 60);
+  LeftFoot.setAngle(-18, 60);
+  RightLeg.setAngle(10, 50);
+  LeftLeg.setAngle(-10, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(-18, 60);
+  LeftFoot.setAngle(18, 60);
+  RightLeg.setAngle(-10, 50);
+  LeftLeg.setAngle(10, 50);
+  waitTillAllJointsAvailable();
+
+  RightFoot.setAngle(0, 60);
+  LeftFoot.setAngle(0, 60);
+  RightLeg.setAngle(12, 50);
+  LeftLeg.setAngle(12, 50);
+  waitTillAllJointsAvailable();
+
+  RightLeg.setAngle(-12, 50);
+  LeftLeg.setAngle(-12, 50);
+  waitTillAllJointsAvailable();
+}
+
+void danceExitRoutine(void) {
+  RightFoot.setAngle(0, 50);
+  LeftFoot.setAngle(0, 50);
+  RightLeg.setAngle(0, 50);
+  LeftLeg.setAngle(0, 50);
+  waitTillAllJointsAvailable();
+}
 
 
 

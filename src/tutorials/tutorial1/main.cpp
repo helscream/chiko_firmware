@@ -21,11 +21,9 @@ void setup() {
   esp_chip_info_t chip_info;
   esp_chip_info(&chip_info); // Populate chip_info with current chip data
 
-  // Print basic chip features: core count, WiFi, Bluetooth, BLE
-  Serial.printf("This is ESP32 chip with %d CPU cores, WiFi%s%s, ",
-          chip_info.cores,
-          (chip_info.features & CHIP_FEATURE_BT) ? "/BT" : "",
-          (chip_info.features & CHIP_FEATURE_BLE) ? "/BLE" : "");
+  // Print basic chip features: core count and WiFi
+  Serial.printf("This is ESP32 chip with %d CPU cores, WiFi, ",
+          chip_info.cores);
 
   // Print silicon revision
   Serial.printf("silicon revision %d, ", chip_info.revision);

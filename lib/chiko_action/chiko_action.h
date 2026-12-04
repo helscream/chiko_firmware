@@ -3,7 +3,8 @@
 
 #define ACTION_TASK_PRIORITY 3
 
-#include <RTOS.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #define U_LONGLONGMAX 18446744073709551615ULL
 

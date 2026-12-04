@@ -1,5 +1,4 @@
 #include "chiko_joint.h"
-#include "config.h"
 #include "chiko_keyboard.h"
 
 
@@ -168,30 +167,44 @@ void jointCalibrationsRoutine(void) {
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint) {
 
   Serial.begin(115200);
+  Serial.println("Initializing Joints");
   pinMode(SERVO_ENABLE_PIN, OUTPUT);
   digitalWrite(SERVO_ENABLE_PIN, LOW);
   // Initilizing Joints
+  Serial.println("Enabeling Joints");
   delay(100);
   digitalWrite(SERVO_ENABLE_PIN, HIGH);
   delay(100);
+  Serial.println("Enabeling Joints Done");
   LLJ = LeftLegJoint;
   LFJ = LeftFootJoint;
   RLJ = RightLegJoint;
   RFJ = RightFootJoint;
   
+  Serial.println("Loading Joints Offsets");
   loadJointsOffsets();
+  Serial.println("Loading Joints Offsets Done");
 
+  Serial.println("Resetting Joints to Zero");
+  Serial.printf("Left foot init_joint: begin (GPIO %d)\n", LEFTFOOT_PIN);
   LFJ->init_joint(LEFTFOOT_PIN, 100, LFJ->JointOffset);
-  LFJ->setToZero();
+  Serial.println("Left foot init_joint: returned");
   delay(100);
+  Serial.println("Left foot delay: returned");
+  Serial.printf("Left leg init_joint: begin (GPIO %d)\n", LEFTLEG_PIN);
   LLJ->init_joint(LEFTLEG_PIN, 100, LLJ->JointOffset);
-  LLJ->setToZero();
+  Serial.println("Left leg init_joint: returned");
   delay(100);
+  Serial.println("Left leg delay: returned");
+  Serial.printf("Right foot init_joint: begin (GPIO %d)\n", RIGHTFOOT_PIN);
   RFJ->init_joint(RIGHTFOOT_PIN, 100, RFJ->JointOffset);
-  RFJ->setToZero();
+  Serial.println("Right foot init_joint: returned");
   delay(100);
+  Serial.println("Right foot delay: returned");
+  Serial.printf("Right leg init_joint: begin (GPIO %d)\n", RIGHTLEG_PIN);
   RLJ->init_joint(RIGHTLEG_PIN, 100, RLJ->JointOffset);
-  RLJ->setToZero();
+  Serial.println("Right leg init_joint: returned");
+  Serial.println("Done ... Resetting Joints to Zero");
   
 }
 
@@ -309,7 +322,9 @@ void Joint::ServoWrite(float angle) {
     */
 void Joint::setToZero(void) {
   JointAngle = 0;
+  Serial.println("setToZero: ServoWrite begin");
   ServoWrite(JointAngle);
+  Serial.println("setToZero: ServoWrite returned");
 }
 
 
@@ -328,17 +343,28 @@ void Joint::enable_joint(void){
     Initilize the Joint
     */
 void Joint::init_joint(int JointPort, float speed, float offset) {
-  JointServo.setFrequency(50);            // standard 50 hz servo
-  JointServo.setResolution(10);           // 10 bit resolution
-  JointServo.attach(JointPort, 0); // attaches the servo on pin to the servo object
-  ServoWrite(JointAngle);
   JointSpeed = speed;
   JointOffset = offset;
+  JointAngle = 0;
+  JointAngleSetPoint = 0;
+  isJointBusy = false;
+
+  Serial.printf("init_joint GPIO %d: setting PWM frequency\n", JointPort);
+  JointServo.setFrequency(50);            // standard 50 hz servo
+  JointServo.setResolution(10);           // 10 bit resolution
+  Serial.printf("init_joint GPIO %d: attaching servo\n", JointPort);
+  JointServo.attach(JointPort, 0); // attaches the servo on pin to the servo object
+  Serial.printf("init_joint GPIO %d: servo attach returned\n", JointPort);
+  ServoWrite(JointAngle);
   // For unique task names
   char taskName[24];
   sprintf(taskName,"Joint Movement Task:%d",JointPort);
   // Creating indipendent tasks
-  xTaskCreate(processJointMovement, taskName, 5000, this, JOINT_TASK_PRIORITY, NULL);
+  Serial.printf("init_joint GPIO %d: creating movement task\n", JointPort);
+  const BaseType_t taskResult =
+      xTaskCreate(processJointMovement, taskName, 5000, this, JOINT_TASK_PRIORITY, NULL);
+  Serial.printf("init_joint GPIO %d: task creation %s (result %d)\n", JointPort,
+                taskResult == pdPASS ? "succeeded" : "failed", static_cast<int>(taskResult));
 }
 
 /*

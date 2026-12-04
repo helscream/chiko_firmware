@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <ESP32Servo.h>
-#include <RTOS.h>
 #include <Preferences.h>
 #include <chiko_definations.h>
 

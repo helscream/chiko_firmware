@@ -1,11 +1,10 @@
 
 # ChikoBot Firmware
 
-Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project includes main robot logic, hardware drivers, BLE gamepad support, face/eye animation, and a suite of test and example applications.
+Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project includes main robot logic, hardware drivers, face/eye animation, and a suite of test and example applications.
 
 ## Features
 - Modular code for robot control, sensors, and peripherals
-- BLE gamepad client for Xbox and other controllers
 - OLED face/eye animation with U8g2
 - Accelerometer (BMA250) support
 - Multiple test and example programs
@@ -16,7 +15,7 @@ Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project
 ```
 ├── src/main_code/        # Main application code
 ├── src/examples/         # Example sketches and test programs
-├── lib/                  # Libraries (BLE, face, sensors, etc.)
+├── lib/                  # Libraries (face, sensors, etc.)
 ├── platformio.ini        # PlatformIO configuration
 └── README.md             # This file
 ```
@@ -57,7 +56,7 @@ cd chiko_firmware
 
 ### 6. Build, Upload, and Monitor
 - Open the PlatformIO sidebar (alien icon on the left).
-- Under "PROJECT TASKS", expand your desired environment (e.g., `chiko_main`, `Example_XboxController`).
+- Under "PROJECT TASKS", expand your desired environment (e.g., `chiko_main`).
 - Click **Build** to compile, **Upload** to flash, and **Monitor** to view serial output.
 - Default serial baud rate is 115200.
 
@@ -71,7 +70,7 @@ cd chiko_firmware
 
 ## Running Examples
 - Each example or test has its own environment in `platformio.ini`.
-- To run an example, build/upload the corresponding environment (e.g., `Example_XboxController`).
+- To run an example, build/upload the corresponding environment.
 - You can add new examples in the `examples/` folder and create a new environment with a `build_src_filter` in `platformio.ini`.
 
 ## Test Your OWN Code
