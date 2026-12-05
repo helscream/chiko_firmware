@@ -1,0 +1,190 @@
+#include "chiko_settings.h"
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "chiko_definations.h"
+#include "chiko_logs.h"
+
+namespace {
+
+const char LOG_TAG[] = "SETTINGS";
+const uint8_t SETTINGS_VERSION = 1;
+const char SETTINGS_NAMESPACE[] = "chiko_cfg";
+const char SETTINGS_KEY[] = "config";
+const size_t ROBOT_NAME_CAPACITY = 33;
+portMUX_TYPE settingsMux = portMUX_INITIALIZER_UNLOCKED;
+ChikoSettings currentSettings = {};
+bool settingsInitialized = false;
+
+struct StoredSettings {
+  uint8_t version;
+  ChikoSettings settings;
+};
+
+size_t boundedLength(const char* value, size_t capacity) {
+  size_t length = 0;
+  while (length < capacity && value[length] != '\0') {
+    ++length;
+  }
+  return length;
+}
+
+void makeDefaultSettings(ChikoSettings* settings) {
+  memset(settings, 0, sizeof(*settings));
+  snprintf(settings->robotName, sizeof(settings->robotName), "%s", "CHIKO_AP");
+  snprintf(settings->apPassword, sizeof(settings->apPassword), "%s",
+           "chiko_password");
+  snprintf(settings->stationSsid, sizeof(settings->stationSsid), "%s",
+           wifi_SSID);
+  snprintf(settings->stationPassword, sizeof(settings->stationPassword), "%s",
+           wifi_PASS);
+  settings->timezoneOffsetMinutes =
+      static_cast<int16_t>(GMT_OFFSET_SEC / 60);
+  settings->daylightOffsetMinutes =
+      static_cast<int16_t>(DAY_LIGHT_OFFSET_SEC / 60);
+  settings->batteryMinVoltage = BATTERY_MIN_VOLTAGE;
+}
+
+bool isValidRobotName(const char* value) {
+  const size_t length = boundedLength(value, ROBOT_NAME_CAPACITY);
+  if (length == 0 || length >= ROBOT_NAME_CAPACITY) {
+    return false;
+  }
+  for (size_t index = 0; index < length; ++index) {
+    const char character = value[index];
+    if (!((character >= 'A' && character <= 'Z') ||
+          (character >= 'a' && character <= 'z') ||
+          (character >= '0' && character <= '9') ||
+          character == '-' || character == '_')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool isValidPassword(const char* value, size_t capacity, bool mayBeEmpty) {
+  const size_t length = boundedLength(value, capacity);
+  if (length >= capacity) {
+    return false;
+  }
+  if (length == 0) {
+    return mayBeEmpty;
+  }
+  return length >= 8 && length <= 63;
+}
+
+bool isValidSettings(const ChikoSettings& settings) {
+  const size_t ssidLength =
+      boundedLength(settings.stationSsid, sizeof(settings.stationSsid));
+  if (!isValidRobotName(settings.robotName) ||
+      !isValidPassword(settings.apPassword, sizeof(settings.apPassword), true) ||
+      ssidLength == 0 || ssidLength >= sizeof(settings.stationSsid) ||
+      !isValidPassword(settings.stationPassword,
+                       sizeof(settings.stationPassword), true) ||
+      settings.timezoneOffsetMinutes < -720 ||
+      settings.timezoneOffsetMinutes > 840 ||
+      settings.daylightOffsetMinutes < -120 ||
+      settings.daylightOffsetMinutes > 120 ||
+      !isfinite(settings.batteryMinVoltage) ||
+      settings.batteryMinVoltage < 2.5f ||
+      settings.batteryMinVoltage > 4.2f) {
+    return false;
+  }
+  for (size_t index = 0; index < ssidLength; ++index) {
+    const unsigned char character =
+        static_cast<unsigned char>(settings.stationSsid[index]);
+    if (character < 0x20 || character > 0x7e) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+bool initializeChikoSettings(void) {
+  ChikoSettings loaded;
+  makeDefaultSettings(&loaded);
+
+  Preferences preferences;
+  if (!preferences.begin(SETTINGS_NAMESPACE, true)) {
+    chikoLog(LOG_TAG, "Could not open settings; using built-in defaults.");
+    portENTER_CRITICAL(&settingsMux);
+    currentSettings = loaded;
+    settingsInitialized = true;
+    portEXIT_CRITICAL(&settingsMux);
+    return false;
+  }
+
+  const size_t storedSize = preferences.getBytesLength(SETTINGS_KEY);
+  if (storedSize == sizeof(StoredSettings)) {
+    StoredSettings stored = {};
+    if (preferences.getBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
+            sizeof(stored) &&
+        stored.version == SETTINGS_VERSION && isValidSettings(stored.settings)) {
+      loaded = stored.settings;
+    } else {
+      chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
+    }
+  } else if (storedSize != 0) {
+    chikoLog(LOG_TAG, "Stored settings have an unsupported size; using defaults.");
+  }
+  preferences.end();
+
+  portENTER_CRITICAL(&settingsMux);
+  currentSettings = loaded;
+  settingsInitialized = true;
+  portEXIT_CRITICAL(&settingsMux);
+  return true;
+}
+
+bool getChikoSettings(ChikoSettings* settings) {
+  if (settings == nullptr) {
+    return false;
+  }
+  portENTER_CRITICAL(&settingsMux);
+  const bool needsInitialization = !settingsInitialized;
+  portEXIT_CRITICAL(&settingsMux);
+  if (needsInitialization) {
+    initializeChikoSettings();
+  }
+
+  portENTER_CRITICAL(&settingsMux);
+  *settings = currentSettings;
+  portEXIT_CRITICAL(&settingsMux);
+  return true;
+}
+
+bool saveChikoSettings(const ChikoSettings* settings) {
+  if (settings == nullptr || !isValidSettings(*settings)) {
+    return false;
+  }
+
+  StoredSettings stored = {};
+  stored.version = SETTINGS_VERSION;
+  stored.settings = *settings;
+
+  Preferences preferences;
+  if (!preferences.begin(SETTINGS_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open settings for writing.");
+    return false;
+  }
+  const bool saved =
+      preferences.putBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
+      sizeof(stored);
+  preferences.end();
+  if (!saved) {
+    chikoLog(LOG_TAG, "Failed to write settings to NVS.");
+    return false;
+  }
+
+  portENTER_CRITICAL(&settingsMux);
+  currentSettings = stored.settings;
+  settingsInitialized = true;
+  portEXIT_CRITICAL(&settingsMux);
+  return true;
+}

@@ -1,10 +1,9 @@
 #include "chiko_joint.h"
-#include "chiko_keyboard.h"
 
 
-SelectedJoint SJ = NONE_SELECTED;
 Joint *LFJ, *LLJ, *RFJ, *RLJ;
 Preferences jointOffsets;
+static portMUX_TYPE jointOffsetMux = portMUX_INITIALIZER_UNLOCKED;
 
 
 void loadJointsOffsets(void) {
@@ -16,152 +15,93 @@ void loadJointsOffsets(void) {
   jointOffsets.end();
 }
 
-void saveJointOffsets(void) {
-  jointOffsets.begin("offsets", false);  //opening the Joint offset seetings as read write mode
-  jointOffsets.putFloat("LF_OFFSET", LFJ->JointOffset);
-  jointOffsets.putFloat("LL_OFFSET", LLJ->JointOffset);
-  jointOffsets.putFloat("RF_OFFSET", RFJ->JointOffset);
-  jointOffsets.putFloat("RL_OFFSET", RLJ->JointOffset);
+static bool saveSingleJointOffset(SelectedJoint joint, float offset) {
+  const char* key = nullptr;
+  switch (joint) {
+  case LEFTFOOT:
+    key = "LF_OFFSET";
+    break;
+  case LEFTLEG:
+    key = "LL_OFFSET";
+    break;
+  case RIGHTFOOT:
+    key = "RF_OFFSET";
+    break;
+  case RIGHTLEG:
+    key = "RL_OFFSET";
+    break;
+  default:
+    return false;
+  }
+
+  if (!jointOffsets.begin("offsets", false)) return false;
+  const bool saved = jointOffsets.putFloat(key, offset) == sizeof(float);
   jointOffsets.end();
+  return saved;
 }
 
 float getJointOffset(SelectedJoint JN){
+  Joint *joint = nullptr;
   switch (JN)
   {
   case LEFTFOOT:
-    return LFJ->JointOffset;
+    joint = LFJ;
+    break;
   case LEFTLEG:
-    return LLJ->JointOffset;
+    joint = LLJ;
+    break;
   case RIGHTFOOT:
-    return RFJ->JointOffset;
+    joint = RFJ;
+    break;
   case RIGHTLEG:
-    return RLJ->JointOffset;
+    joint = RLJ;
+    break;
   default:
     return 0;
   }
+  if (joint == nullptr) return 0;
+
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float offset = joint->JointOffset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return offset;
 }
 
-void setJointOffset(SelectedJoint JN,float offset){
+bool applyJointOffset(SelectedJoint JN, float offset) {
+  Joint *joint = nullptr;
   switch (JN)
   {
   case LEFTFOOT:
-    LFJ->JointOffset = offset;
+    joint = LFJ;
     break;
   case LEFTLEG:
-    LLJ->JointOffset = offset;
+    joint = LLJ;
     break;
   case RIGHTFOOT:
-    RFJ->JointOffset = offset;
+    joint = RFJ;
     break;
   case RIGHTLEG:
-    RLJ->JointOffset = offset;
+    joint = RLJ;
     break;
   default:
-    break;
+    return false;
   }
-  saveJointOffsets();
+  if (joint == nullptr) return false;
+
+  // Avoid a second LEDC writer; the joint task applies this on its next 20 ms tick.
+  portENTER_CRITICAL(&jointOffsetMux);
+  joint->JointOffset = offset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return true;
 }
 
-void jointCalibrationsRoutine(void) {
-  Serial.println("Joint Offset calibration!");
-  Serial.println("1. Left Foot");
-  Serial.println("2. Left Leg");
-  Serial.println("3. Right Foot");
-  Serial.println("4. Right Leg");
-  Serial.print("Select joint (1-4) to calibrate or press BACKSPACE to save and exit: ");
-  bool bContinuebLoop = 1;
-  while (bContinuebLoop) {
-    Joint *ActiveJoint;
-    switch (SJ) {
-      case LEFTFOOT:
-        ActiveJoint = LFJ;
-        break;
+bool persistJointOffset(SelectedJoint JN, float offset) {
+  return saveSingleJointOffset(JN, offset);
+}
 
-      case RIGHTFOOT:
-        ActiveJoint = RFJ;
-        break;
-
-      case LEFTLEG:
-        ActiveJoint = LLJ;
-        break;
-
-      case RIGHTLEG:
-        ActiveJoint = RLJ;
-        break;
-
-      default:
-        break;
-    }
-
-    if (SJ == NONE_SELECTED) {
-      switch (getKeyPressed()) {
-        case ONE:
-          Serial.println("Left Foot selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = LEFTFOOT;
-          break;
-        case TWO:
-          Serial.println("Left Leg selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = LEFTLEG;
-          break;
-        case THREE:
-          Serial.println("Right Foot selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = RIGHTFOOT;
-          break;
-        case FOUR:
-          Serial.println("Right Leg selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = RIGHTLEG;
-          break;
-        case BACKSPACE:
-          Serial.println("Exitting joint Offset calibration!");
-          saveJointOffsets();
-          bContinuebLoop = 0;
-          break;
-        default:
-          SJ = NONE_SELECTED;
-          break;
-      }
-    } else {
-      switch (getKeyPressed()) {
-        case BACKSPACE:
-          Serial.println("Joint Offset calibration!");
-          Serial.println("1. Left Foot");
-          Serial.println("2. Left Leg");
-          Serial.println("3. Right Foot");
-          Serial.println("4. Right Leg");
-          Serial.print("Select joint (1-4) to calibrate or press BACKSPACE to save and exit: ");
-          SJ = NONE_SELECTED;
-          break;
-        case PLUS:
-          //ActiveJoint->setAngle(ActiveJoint->getAngle() + 1);
-          ActiveJoint->JointOffset = ActiveJoint->JointOffset + 1;
-          Serial.print("Offset: ");
-          // Serial.print(ActiveJoint->getAngle());
-          Serial.print(ActiveJoint->JointOffset);
-          Serial.println(" Degree");
-          break;
-
-        case MINUS:
-          //ActiveJoint->setAngle(ActiveJoint->getAngle() - 1);
-          ActiveJoint->JointOffset = ActiveJoint->JointOffset - 1;
-          Serial.print("Offset: ");
-          //Serial.print(ActiveJoint->getAngle());
-          Serial.print(ActiveJoint->JointOffset);
-          Serial.println(" Degree");
-          break;
-
-        default:
-          break;
-      }
-    }
-  }
+bool setJointOffset(SelectedJoint JN,float offset){
+  if (!applyJointOffset(JN, offset)) return false;
+  return persistJointOffset(JN, offset);
 }
 
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint) {
@@ -315,7 +255,11 @@ void JointSweepTask(void *param) {
 
 void Joint::ServoWrite(float angle) {
   JointAngle = angle;
-  JointServo.write(JointAngle + 90 + JointOffset);  // Servo Mid point
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float offset = JointOffset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  // processJointMovement is the normal runtime owner of this servo's PWM channel.
+  JointServo.write(JointAngle + 90 + offset);  // Servo Mid point
 }
 /*
     Set the Joint to zero position

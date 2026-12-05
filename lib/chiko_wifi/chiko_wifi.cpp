@@ -1,191 +1,172 @@
 #include "chiko_wifi.h"
 
-TaskHandle_t wifiConnectionTaskHandle;
+#include <string.h>
+
+#include "chiko_clock.h"
+#include "chiko_settings.h"
+#include "chiko_wifi_server.h"
+
+namespace {
 
 const char LOG_TAG[] = "WIFI";
+const unsigned long STATION_CONNECT_TIMEOUT_MS = 15000;
+const unsigned long STATION_RECONNECT_INTERVAL_MS = 10000;
 
-void WifiInfoPageTask(void *param){
-  pages *_pages;
-  _pages = (pages*)param;
-  while (true)
-  {
-    if (_pages->getSelectedPageNumber() == WIFI_INFO_PN)
-    {
-      char buff[30];
-      U8G2 _display = _pages->getDisplayHandel();
-      pageConfig wifiPageConfig = _pages->getPageConfig(WIFI_INFO_PN);
-      text wifiStatus, wifiIP, wifiConnType;
+TaskHandle_t wifiConnectionTaskHandle = nullptr;
+volatile bool accessPointModeRequested = false;
+portMUX_TYPE wifiSettingsMux = portMUX_INITIALIZER_UNLOCKED;
+uint32_t wifiSettingsGeneration = 0;
 
-      _display.setDrawColor(0);
-      _display.drawBox(0,14,128,32); //Clear 
-      _display.setDrawColor(1);
-
-      if (WiFi.getMode() == WIFI_STA){
-        sprintf(buff,"Connection: Station Mode");
-      }else if(WiFi.getMode() == WIFI_AP){
-        sprintf(buff,"Connection: Access Point");
-      }else{
-        sprintf(buff,"Connection: Unknown");
-      }
-      wifiConnType.create(_display,buff,MIDTOP,64,14);
-
-      if (WiFi.isConnected()){
-        sprintf(buff,"%s (Connected)",wifi_SSID);
-        
-        wifiPageConfig.btnFunClickAction = [&wifiPageConfig,&_pages](){
-          strcpy(wifiPageConfig.btnFunName, "Disable WiFi");
-          _pages->setPageConfig(WIFI_INFO_PN,wifiPageConfig);
-          _pages->updatePage(true);
-          killWifiTask();
-          WiFi.disconnect(true);
-        };
-      }else{
-        sprintf(buff,"WiFi: Not Connected!");
-        wifiPageConfig.btnFunClickAction = [&wifiPageConfig,&_pages](){
-          strcpy(wifiPageConfig.btnFunName, "Enable WiFi");
-          _pages->setPageConfig(WIFI_INFO_PN,wifiPageConfig);
-          _pages->updatePage(true);
-          startWifiTask();
-        };
-      }
-
-      _pages->setPageConfig(WIFI_INFO_PN,wifiPageConfig);
-      _pages->updatePage();
-
-      wifiStatus.create(_display,buff,LEFTTOP,4,26);
-
-      if (WiFi.isConnected() && WiFi.getMode() == WIFI_STA){
-        sprintf(buff,"IP: %s",WiFi.localIP().toString());
-      }else if(WiFi.getMode() == WIFI_AP){
-        sprintf(buff,"IP: %s",WiFi.softAPIP().toString());
-      }else{
-        sprintf(buff,"IP: Not avaliable!");
-      }
-      wifiIP.create(_display,buff,LEFTTOP,4,38);
-      _display.sendBuffer();
-    delay(500);
-  } 
-}
+uint32_t getWifiSettingsGeneration(void) {
+  portENTER_CRITICAL(&wifiSettingsMux);
+  const uint32_t generation = wifiSettingsGeneration;
+  portEXIT_CRITICAL(&wifiSettingsMux);
+  return generation;
 }
 
-void WifiConnectionTask(void* parameter) {
-  WiFi.mode(WIFI_STA);
-  WiFi.setHostname(CHIKO_NAME);
-  chikoLog(LOG_TAG,"Scanning for available networks...");
-  int n = WiFi.scanNetworks();
-  bool ssidFound = false;
-  for (int i = 0; i < n; ++i) {
-    if (WiFi.SSID(i) == wifi_SSID) {
-      ssidFound = true;
-      break;
-    }
-  }
-  if (ssidFound) {
-    WiFi.begin(wifi_SSID, wifi_PASS);
-    chikoLog(LOG_TAG,"Connecting to WiFi");
-    while (WiFi.status() != WL_CONNECTED) {
-      delay(500);
-      Serial.print(".");
-    }
-    
-    chikoLog(LOG_TAG,"WiFi connected!");
-    chikoLog(LOG_TAG,"IP address: %s",WiFi.localIP().toString());
-    
-  } else {
-    chikoLog(LOG_TAG,"SSID not found. Starting Access Point mode.");
-    WiFi.mode(WIFI_AP);
-    WiFi.softAP("CHIKO_AP", "chiko_password");
-    chikoLog(LOG_TAG,"Access Point started. IP address: %s",WiFi.softAPIP().toString());
-  }
-  while(!isConnectedToInternet()) {
-    chikoLog(LOG_TAG,"Waiting for internet connection...");
-    delay(5000);
-  }
-    chikoLog(LOG_TAG,"Connected to the internet!");
-    
-    
-    
-  while (1) {
-    delay(60000); // Check connection every 60 seconds
-    if (WiFi.status() != WL_CONNECTED) {
-      chikoLog(LOG_TAG,"WiFi disconnected. Attempting reconnection...");
-      WiFi.disconnect();
-      WiFi.reconnect();
-      int attempts = 0;
-      while (WiFi.status() != WL_CONNECTED && attempts < 10) {
-        delay(1000);
-        Serial.print(".");
-        attempts++;
-      }
-      if (WiFi.status() == WL_CONNECTED) {
-        chikoLog(LOG_TAG,"Reconnected to WiFi!");
-        chikoLog(LOG_TAG,"IP address: %s",WiFi.localIP().toString());
+bool networkSettingsChanged(const ChikoSettings& current,
+                            const ChikoSettings& previous) {
+  return strcmp(current.robotName, previous.robotName) != 0 ||
+         strcmp(current.apPassword, previous.apPassword) != 0 ||
+         strcmp(current.stationSsid, previous.stationSsid) != 0 ||
+         strcmp(current.stationPassword, previous.stationPassword) != 0;
+}
 
+void WifiConnectionTask(void*) {
+  bool modeInitialized = false;
+  bool activeAccessPointMode = false;
+  uint32_t appliedSettingsGeneration = 0;
+  ChikoSettings activeSettings = {};
+  bool landingPageServerStarted = false;
+  bool attemptedLandingPageServerStart = false;
+  unsigned long lastLandingPageServerAttempt = 0;
+  unsigned long lastReconnectAttempt = 0;
+
+  while (true) {
+    const bool requestedAccessPointMode = accessPointModeRequested;
+    const uint32_t settingsGeneration = getWifiSettingsGeneration();
+    const bool settingsApplyRequested =
+        settingsGeneration != appliedSettingsGeneration;
+
+    ChikoSettings requestedSettings;
+    getChikoSettings(&requestedSettings);
+    const bool modeChanged =
+        modeInitialized && requestedAccessPointMode != activeAccessPointMode;
+    const bool networkChanged =
+        modeInitialized && networkSettingsChanged(requestedSettings, activeSettings);
+    if (!modeInitialized || modeChanged ||
+        (settingsApplyRequested && networkChanged)) {
+      if (modeInitialized) {
+        WiFi.disconnect(true);
+        if (activeAccessPointMode) {
+          WiFi.softAPdisconnect(true);
+        }
+      }
+
+      if (requestedAccessPointMode) {
+        WiFi.mode(WIFI_AP);
+        const bool accessPointStarted =
+            requestedSettings.apPassword[0] == '\0'
+                ? WiFi.softAP(requestedSettings.robotName)
+                : WiFi.softAP(requestedSettings.robotName,
+                              requestedSettings.apPassword);
+        if (accessPointStarted) {
+          chikoLog(LOG_TAG, "Access point started. IP address: %s",
+                   WiFi.softAPIP().toString().c_str());
+        } else {
+          chikoLog(LOG_TAG, "Failed to start the access point.");
+        }
+        activeAccessPointMode = true;
       } else {
-        chikoLog(LOG_TAG,"Failed to reconnect to WiFi.");
+        WiFi.mode(WIFI_STA);
+        WiFi.setHostname(requestedSettings.robotName);
+        WiFi.begin(requestedSettings.stationSsid,
+                   requestedSettings.stationPassword);
+        chikoLog(LOG_TAG, "Connecting to station network: %s",
+                 requestedSettings.stationSsid);
+
+        const unsigned long connectStartedAt = millis();
+        while (WiFi.status() != WL_CONNECTED &&
+               !accessPointModeRequested &&
+               millis() - connectStartedAt < STATION_CONNECT_TIMEOUT_MS) {
+          vTaskDelay(pdMS_TO_TICKS(250));
+        }
+
+        if (WiFi.status() == WL_CONNECTED) {
+          chikoLog(LOG_TAG, "Connected to WiFi. IP address: %s",
+                   WiFi.localIP().toString().c_str());
+        } else if (!accessPointModeRequested) {
+          chikoLog(LOG_TAG, "Station connection timed out; falling back to access point.");
+          accessPointModeRequested = true;
+        }
+        lastReconnectAttempt = millis();
+        activeAccessPointMode = false;
       }
-    } else {
-      chikoLog(LOG_TAG,"WiFi still connected.");
-    }   
+
+      activeSettings = requestedSettings;
+      modeInitialized = true;
+      appliedSettingsGeneration = settingsGeneration;
+    } else if (settingsApplyRequested) {
+      activeSettings = requestedSettings;
+      appliedSettingsGeneration = settingsGeneration;
+    }
+
+    if (!landingPageServerStarted &&
+        (!attemptedLandingPageServerStart ||
+         millis() - lastLandingPageServerAttempt >= 5000)) {
+      attemptedLandingPageServerStart = true;
+      lastLandingPageServerAttempt = millis();
+      landingPageServerStarted = startWifiLandingPageServer();
+      if (!landingPageServerStarted) {
+        chikoLog(LOG_TAG, "Failed to start the WiFi landing page server.");
+      }
+    }
+
+    if (!activeAccessPointMode &&
+        WiFi.status() != WL_CONNECTED &&
+        millis() - lastReconnectAttempt >= STATION_RECONNECT_INTERVAL_MS) {
+      chikoLog(LOG_TAG, "Station disconnected; retrying connection.");
+      WiFi.reconnect();
+      lastReconnectAttempt = millis();
+    }
+
+    vTaskDelay(pdMS_TO_TICKS(500));
   }
-  vTaskDelete(NULL); // Delete this task when done
 }
 
-void startWifiTask(){
-  xTaskCreatePinnedToCore(
-      WifiConnectionTask,   // Function to implement the task
-      "WifiConnectionTask", // Name of the task
-      10000,             // Stack size in words
-      NULL,             // Task input parameter
-      1,                // Priority of the task
-      &wifiConnectionTaskHandle, // Task handle
-      1);               // Core where the task should run
+}  // namespace
+
+void toggleWifiMode(void) {
+  accessPointModeRequested = !accessPointModeRequested;
+  notifySystemClockSettingsChanged();
+  chikoLog(LOG_TAG, "Requested WiFi mode: %s",
+           accessPointModeRequested ? "Access Point" : "Station");
 }
 
-void killWifiTask(){
-  vTaskDelete(wifiConnectionTaskHandle);
+void requestWifiSettingsApply(void) {
+  portENTER_CRITICAL(&wifiSettingsMux);
+  ++wifiSettingsGeneration;
+  portEXIT_CRITICAL(&wifiSettingsMux);
 }
 
-
-void initialize_Wifi(pages *_pages) {
-    
-    startWifiTask();
-
-    xTaskCreatePinnedToCore(
-      WifiInfoPageTask,   // Function to implement the task
-      "WifiInfoPageTask", // Name of the task
-      5000,             // Stack size in words
-      _pages,             // Task input parameter
-      1,                // Priority of the task
-      NULL,             // Task handle
-      1);               // Core where the task should run
-}
-
-// void broadcastData(const char* data, uint16_t port) {
-//   WiFiUDP udp;
-//   IPAddress broadcastIp = ~WiFi.subnetMask() | WiFi.gatewayIP();
-//   udp.beginPacket(broadcastIp, port);
-//   udp.write((const uint8_t*)data, strlen(data));
-//   udp.endPacket();
-// }
-
-// Checks if the device is connected to the internet by pinging a known server (e.g., 8.8.8.8)
-bool isConnectedToInternet() {
-  WiFiClient client;
-  // Try to connect to Google DNS on port 53
-  if (client.connect("8.8.8.8", 53)) {
-    client.stop();
-    return true;
+void initialize_Wifi(void) {
+  accessPointModeRequested = false;
+  if (wifiConnectionTaskHandle == nullptr) {
+    const BaseType_t result = xTaskCreatePinnedToCore(
+        WifiConnectionTask, "WifiConnectionTask", 10000, nullptr, 1,
+        &wifiConnectionTaskHandle, 1);
+    if (result != pdPASS) {
+      wifiConnectionTaskHandle = nullptr;
+      chikoLog(LOG_TAG, "Failed to create WiFi connection task.");
+      return;
+    }
   }
-  return false;
 }
 
-// Gets the current time from an NTP server and fills the provided struct tm with the result.
-// Returns true if successful, false otherwise.
 bool getTimeFromNTP(struct tm* timeinfo, long gmtOffset_sec, int daylightOffset_sec) {
   configTime(gmtOffset_sec, daylightOffset_sec, "pool.ntp.org");
-  if (!getLocalTime(timeinfo, 10000)) { // 10 second timeout
-    chikoLog(LOG_TAG,"Failed to obtain time from NTP server");
+  if (!getLocalTime(timeinfo, 10000)) {
+    chikoLog(LOG_TAG, "Failed to obtain time from NTP server");
     return false;
   }
   return true;

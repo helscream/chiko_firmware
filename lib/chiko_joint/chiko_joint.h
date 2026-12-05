@@ -218,11 +218,6 @@ void disable_joints(void);
 bool areJointsActive(void);
 
 /**
- * @brief Run the joint calibration routine for all joints.
- */
-void jointCalibrationsRoutine(void);
-
-/**
  * @brief Get the status of a specific joint.
  * @param joint The joint to check.
  * @return True if the joint is enabled/active, false otherwise.
@@ -265,6 +260,10 @@ void setAllJointsBaseSpeed(float BaseSpeed);
 void waitTillAllJointsAvailable(void);
 
 float getJointOffset(SelectedJoint JN);
-
-void setJointOffset(SelectedJoint JN, float offset);
+// Update the live offset; the joint task applies it on its next PWM update.
+bool applyJointOffset(SelectedJoint JN, float offset);
+// Persist an already-applied offset; NVS may block and should run off the HTTP task.
+bool persistJointOffset(SelectedJoint JN, float offset);
+// Synchronous convenience function for non-time-sensitive callers.
+bool setJointOffset(SelectedJoint JN, float offset);
 #endif
