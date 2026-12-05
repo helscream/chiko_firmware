@@ -16,10 +16,13 @@ struct ChikoSettings {
   int16_t timezoneOffsetMinutes;
   int16_t daylightOffsetMinutes;
   float batteryMinVoltage;
-  uint8_t maxServoSpeedPercent;
+  uint16_t maxJointSpeedDegreesPerSecond;
   uint8_t jointMaxAngles[4];
   uint8_t wifiBootMode;
   uint8_t captivePortalEnabled;
+  uint8_t powerButtonStopEnabled;
+  uint8_t powerButtonSleepEnabled;
+  uint8_t powerButtonHoldSeconds;
 };
 
 bool initializeChikoSettings(void);

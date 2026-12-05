@@ -26,7 +26,7 @@ button:disabled{opacity:.55}.status{min-height:24px;text-align:center}
 <section class="group"><h2>Robot and Wi-Fi</h2>
 <label for="robotName">Robot name</label>
 <input id="robotName" name="robotName" required maxlength="32"
-pattern="[A-Za-z0-9 _-]+" autocomplete="off">
+pattern="[A-Za-z0-9 _\-]+" autocomplete="off">
 <p class="hint">Used as the Wi-Fi access point name and page title. Spaces are removed from the device hostname.</p>
 <label for="apPassword">Access point password</label>
 <input id="apPassword" name="apPassword" type="password" minlength="8" maxlength="63"
@@ -52,11 +52,21 @@ Clear station password (use an open network)</label>
 <label class="check"><input id="captivePortalEnabled" type="checkbox">
 Enable captive portal when in access point mode</label>
 </section>
+<section class="group"><h2>Power button</h2>
+<label class="check"><input id="powerButtonStopEnabled" type="checkbox">
+Stop active actions and Acts when pressed</label>
+<label class="check"><input id="powerButtonSleepEnabled" type="checkbox">
+Enable long-press deep sleep and wake</label>
+<label for="powerButtonHoldSeconds">Hold duration (seconds)</label>
+<input id="powerButtonHoldSeconds" name="powerButtonHoldSeconds" type="number"
+min="1" max="30" step="1" required>
+<p class="hint">The same hold duration applies to entering sleep and staying awake after a deep-sleep wake.</p>
+</section>
 <section class="group"><h2>Servo limits</h2>
-<label for="maxServoSpeedPercent">Maximum servo speed (%)</label>
-<input id="maxServoSpeedPercent" name="maxServoSpeedPercent" type="number"
-min="1" max="100" step="1" required>
-<p class="hint">This is a global speed ceiling. Per-command action speeds are capped by it.</p>
+<label for="maxJointSpeedDegreesPerSecond">Maximum joint speed (degrees/second)</label>
+<input id="maxJointSpeedDegreesPerSecond" name="maxJointSpeedDegreesPerSecond" type="number"
+min="100" max="720" step="1" required>
+<p class="hint">Set a maximum speed from 100 to 720 degrees/second. Per-command action speeds remain percentages of this limit.</p>
 <div class="grid">
 <div><label for="leftFootMaxAngle">Left foot maximum angle (degrees)</label>
 <input id="leftFootMaxAngle" name="leftFootMaxAngle" type="number" min="0" max="90" step="1" required></div>
@@ -93,6 +103,9 @@ const clearStationPassword=document.getElementById("clearStationPassword");
 const apPasswordInput=form.elements.apPassword;
 const clearApPassword=document.getElementById("clearApPassword");
 const captivePortalEnabled=document.getElementById("captivePortalEnabled");
+const powerButtonStopEnabled=document.getElementById("powerButtonStopEnabled");
+const powerButtonSleepEnabled=document.getElementById("powerButtonSleepEnabled");
+const powerButtonHoldSeconds=document.getElementById("powerButtonHoldSeconds");
 const jointAngleFields=["leftFootMaxAngle","rightFootMaxAngle",
   "leftLegMaxAngle","rightLegMaxAngle"];
 document.getElementById("showApPassword").addEventListener("change",event=>{
@@ -106,16 +119,23 @@ clearStationPassword.addEventListener("change",()=>{
   if(clearStationPassword.checked)stationPasswordInput.value="";
   stationPasswordInput.disabled=clearStationPassword.checked;
 });
+powerButtonSleepEnabled.addEventListener("change",()=>{
+  powerButtonHoldSeconds.disabled=!powerButtonSleepEnabled.checked;
+});
 async function loadSettings(){
   const response=await fetch("/api/settings",{cache:"no-store"});
   const settings=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(settings.error||("HTTP "+response.status));
   ["robotName","stationSsid","timezoneOffsetMinutes","daylightOffsetMinutes",
-   "batteryMinVoltage","maxServoSpeedPercent","wifiBootMode"]
+   "batteryMinVoltage","maxJointSpeedDegreesPerSecond","wifiBootMode",
+   "powerButtonHoldSeconds"]
     .forEach(name=>form.elements[name].value=settings[name]);
   jointAngleFields.forEach((name,index)=>
     form.elements[name].value=settings.jointMaxAngles[index]);
   captivePortalEnabled.checked=settings.captivePortalEnabled;
+  powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
+  powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+  powerButtonHoldSeconds.disabled=!powerButtonSleepEnabled.checked;
   clearApPassword.checked=settings.apOpen;
   apPasswordInput.disabled=clearApPassword.checked;
   document.title=settings.robotName+" Settings";
@@ -128,11 +148,14 @@ form.addEventListener("submit",async event=>{
   const body=new URLSearchParams();
   ["robotName","apPassword","stationSsid","stationPassword",
    "timezoneOffsetMinutes","daylightOffsetMinutes","batteryMinVoltage",
-   "maxServoSpeedPercent","wifiBootMode",...jointAngleFields]
+   "maxJointSpeedDegreesPerSecond","wifiBootMode","powerButtonHoldSeconds",
+   ...jointAngleFields]
     .forEach(name=>body.set(name,form.elements[name].value));
   body.set("clearApPassword",clearApPassword.checked?"1":"0");
   body.set("clearStationPassword",clearStationPassword.checked?"1":"0");
   body.set("captivePortalEnabled",captivePortalEnabled.checked?"1":"0");
+  body.set("powerButtonStopEnabled",powerButtonStopEnabled.checked?"1":"0");
+  body.set("powerButtonSleepEnabled",powerButtonSleepEnabled.checked?"1":"0");
   try{
     const response=await fetch("/api/settings",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},body});

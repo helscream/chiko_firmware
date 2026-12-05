@@ -149,28 +149,32 @@ void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFo
 
   ChikoSettings settings;
   if (getChikoSettings(&settings)) {
-    applyJointMotionLimits(settings.maxServoSpeedPercent,
+    applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
                            settings.jointMaxAngles);
   }
   
 }
 
-void applyJointMotionLimits(uint8_t maxSpeedPercent,
+void applyJointMotionLimits(uint16_t maxSpeedDegreesPerSecond,
                             const uint8_t jointMaxAngles[4]) {
   if (jointMaxAngles == nullptr) {
     return;
   }
   if (LFJ != nullptr) {
-    LFJ->setMotionLimits(jointMaxAngles[LEFTFOOT], maxSpeedPercent);
+    LFJ->setMotionLimits(jointMaxAngles[LEFTFOOT],
+                         maxSpeedDegreesPerSecond);
   }
   if (RFJ != nullptr) {
-    RFJ->setMotionLimits(jointMaxAngles[RIGHTFOOT], maxSpeedPercent);
+    RFJ->setMotionLimits(jointMaxAngles[RIGHTFOOT],
+                         maxSpeedDegreesPerSecond);
   }
   if (LLJ != nullptr) {
-    LLJ->setMotionLimits(jointMaxAngles[LEFTLEG], maxSpeedPercent);
+    LLJ->setMotionLimits(jointMaxAngles[LEFTLEG],
+                         maxSpeedDegreesPerSecond);
   }
   if (RLJ != nullptr) {
-    RLJ->setMotionLimits(jointMaxAngles[RIGHTLEG], maxSpeedPercent);
+    RLJ->setMotionLimits(jointMaxAngles[RIGHTLEG],
+                         maxSpeedDegreesPerSecond);
   }
 }
 
@@ -401,23 +405,32 @@ void Joint::setAngle(float angle, int percentageSpeed, bool enable) {
     }
     if (percentageSpeed < 1) {
       percentageSpeed = 1;
-    } else if (percentageSpeed > maxSpeedPercent) {
-      percentageSpeed = maxSpeedPercent;
+    } else if (percentageSpeed > 100) {
+      percentageSpeed = 100;
     }
     JointAngleSetPoint = angle;
-    JointSpeed = ((float)percentageSpeed) * getBaseSpeed() / 100;
+    const float baseSpeed = getBaseSpeed();
+    const float maximumSpeed =
+        baseSpeed < maxSpeedDegreesPerSecond
+            ? baseSpeed
+            : static_cast<float>(maxSpeedDegreesPerSecond);
+    JointSpeed = static_cast<float>(percentageSpeed) * maximumSpeed / 100.0f;
     isJointBusy = true ;
   }
 }
 
-void Joint::setMotionLimits(uint8_t maxAngle, uint8_t speedLimitPercent) {
+void Joint::setMotionLimits(uint8_t maxAngle,
+                            uint16_t speedLimitDegreesPerSecond) {
   maxAngleDegrees = maxAngle > 90 ? 90 : maxAngle;
-  if (speedLimitPercent == 0) {
-    speedLimitPercent = 1;
-  } else if (speedLimitPercent > 100) {
-    speedLimitPercent = 100;
+  if (speedLimitDegreesPerSecond <
+      MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
+    speedLimitDegreesPerSecond =
+        MIN_JOINT_SPEED_DEGREES_PER_SECOND;
+  } else if (speedLimitDegreesPerSecond >
+             MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
+    speedLimitDegreesPerSecond = MAX_JOINT_SPEED_DEGREES_PER_SECOND;
   }
-  maxSpeedPercent = speedLimitPercent;
+  maxSpeedDegreesPerSecond = speedLimitDegreesPerSecond;
   if (JointAngle > maxAngleDegrees) {
     JointAngle = maxAngleDegrees;
   } else if (JointAngle < -maxAngleDegrees) {
@@ -435,8 +448,11 @@ void Joint::setMotionLimits(uint8_t maxAngle, uint8_t speedLimitPercent) {
     Set joint speed
     */
 void Joint::setSpeed(float speed) {
+  const float baseSpeed = getBaseSpeed();
   const float maximumSpeed =
-      getBaseSpeed() * static_cast<float>(maxSpeedPercent) / 100.0f;
+      baseSpeed < maxSpeedDegreesPerSecond
+          ? baseSpeed
+          : static_cast<float>(maxSpeedDegreesPerSecond);
   if (speed < 0) {
     speed = 0;
   } else if (speed > maximumSpeed) {

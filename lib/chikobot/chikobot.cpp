@@ -23,7 +23,6 @@
 #include <string.h>
 
 const char LOG_TAG[] = "CHIKO";
-constexpr unsigned long HOLD_TIME_MS = 5000;
 constexpr unsigned long DEBOUNCE_TIME_MS = 50;
 
 // Left and right gestures select the outer views; top and bottom return to eyes.
@@ -933,15 +932,37 @@ void goToDeepSleep() {
 }
 
 void PowerButtonPressTask(void*) {
-  // The power button is active HIGH; a hold enters deep sleep.
   const unsigned long buttonPressStart = millis();
+  ChikoSettings settings;
+  if (!getChikoSettings(&settings)) {
+    chikoLog(LOG_TAG, "Could not read power-button settings.");
+    vTaskDelete(nullptr);
+    return;
+  }
+  if (settings.powerButtonStopEnabled) {
+    stopCustomAction();
+    stopChikoActionsAndWait();
+  }
+  if (!settings.powerButtonSleepEnabled) {
+    vTaskDelete(nullptr);
+    return;
+  }
+
+  const unsigned long holdTimeMs =
+      static_cast<unsigned long>(settings.powerButtonHoldSeconds) * 1000UL;
   while (digitalRead(POWER_BUTTON_PIN) == HIGH) {
-    if (millis() - buttonPressStart >= HOLD_TIME_MS) {
+    if (millis() - buttonPressStart >= holdTimeMs) {
       chikoLog(LOG_TAG, "Ready to sleep ... You can release the button.");
       while (digitalRead(POWER_BUTTON_PIN) == HIGH) {
         delay(100);
       }
       chikoLog(LOG_TAG, "ZZZzzzz...!");
+      stopCustomAction();
+      stopChikoActionsAndWait();
+      while (getRunningCustomActionIndex() >= 0 ||
+             getRunningCustomActIndex() >= 0) {
+        delay(10);
+      }
       displayPowerDownRequested = true;
       while (displayTaskHandle != nullptr) {
         delay(10);
@@ -990,19 +1011,37 @@ void IRAM_ATTR handleFunctionButtonInterrupt() {
 
 
 void initilize_chikobot(void){
+  const unsigned long startupStart = millis();
   Serial.begin(115200);
   chikoLog(LOG_TAG,"Chiko Here!");
   initializeChikoSettings();
+  pinMode(POWER_BUTTON_PIN, INPUT_PULLDOWN);
+  ChikoSettings powerButtonSettings;
+  const bool wokeFromPowerButton =
+      esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+  if (wokeFromPowerButton) {
+    chikoLog(LOG_TAG,"Hello Again!");
+    if (getChikoSettings(&powerButtonSettings) &&
+        powerButtonSettings.powerButtonSleepEnabled) {
+      const unsigned long wakeHoldTimeMs =
+          static_cast<unsigned long>(
+              powerButtonSettings.powerButtonHoldSeconds) *
+          1000UL;
+      while (digitalRead(POWER_BUTTON_PIN) == HIGH &&
+             millis() - startupStart < wakeHoldTimeMs) {
+        delay(10);
+      }
+      if (digitalRead(POWER_BUTTON_PIN) != HIGH) {
+        chikoLog(LOG_TAG, "Wake hold was too short; returning to deep sleep.");
+        goToDeepSleep();
+      }
+    }
+  } else {
+    chikoLog(LOG_TAG,"Hello.");
+  }
   initializeCustomActions();
   initializeCustomActs();
-  pinMode(POWER_BUTTON_PIN, INPUT_PULLDOWN);
 	attachInterrupt(digitalPinToInterrupt(POWER_BUTTON_PIN), handleButtonInterrupt, CHANGE);
-  // Check if woke from deep sleep
-	if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0) {
-		chikoLog(LOG_TAG,"Hello Again!");
-	} else {
-		chikoLog(LOG_TAG,"Hello.");
-	}
   // Function button pin setup
   pinMode(FUNCTION_BUTTON_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(FUNCTION_BUTTON_PIN), handleFunctionButtonInterrupt, CHANGE);

@@ -1444,8 +1444,8 @@ void handleGetSettings() {
   response += String(settings.daylightOffsetMinutes);
   response += F(",\"batteryMinVoltage\":");
   response += String(settings.batteryMinVoltage, 2);
-  response += F(",\"maxServoSpeedPercent\":");
-  response += String(settings.maxServoSpeedPercent);
+  response += F(",\"maxJointSpeedDegreesPerSecond\":");
+  response += String(settings.maxJointSpeedDegreesPerSecond);
   response += F(",\"jointMaxAngles\":[");
   for (uint8_t index = 0; index < sizeof(settings.jointMaxAngles); ++index) {
     if (index != 0) {
@@ -1457,6 +1457,12 @@ void handleGetSettings() {
   response += String(settings.wifiBootMode);
   response += F(",\"captivePortalEnabled\":");
   response += settings.captivePortalEnabled ? F("true") : F("false");
+  response += F(",\"powerButtonStopEnabled\":");
+  response += settings.powerButtonStopEnabled ? F("true") : F("false");
+  response += F(",\"powerButtonSleepEnabled\":");
+  response += settings.powerButtonSleepEnabled ? F("true") : F("false");
+  response += F(",\"powerButtonHoldSeconds\":");
+  response += String(settings.powerButtonHoldSeconds);
   response += F("}");
 
   wifiServer.sendHeader("Cache-Control", "no-store");
@@ -1627,10 +1633,13 @@ void handleSaveSettings() {
 
   long timezoneOffsetMinutes;
   long daylightOffsetMinutes;
-  long maxServoSpeedPercent;
+  long maxJointSpeedDegreesPerSecond;
   long jointMaxAngles[4];
   long wifiBootMode;
   long captivePortalEnabled;
+  long powerButtonStopEnabled;
+  long powerButtonSleepEnabled;
+  long powerButtonHoldSeconds;
   float batteryMinVoltage;
   if (!parseSettingInteger(wifiServer.arg("timezoneOffsetMinutes"),
                            &timezoneOffsetMinutes) ||
@@ -1638,17 +1647,30 @@ void handleSaveSettings() {
                            &daylightOffsetMinutes) ||
       !parseSettingFloat(wifiServer.arg("batteryMinVoltage"),
                          &batteryMinVoltage) ||
-      !parseSettingInteger(wifiServer.arg("maxServoSpeedPercent"),
-                           &maxServoSpeedPercent) ||
+      !parseSettingInteger(
+          wifiServer.arg("maxJointSpeedDegreesPerSecond"),
+          &maxJointSpeedDegreesPerSecond) ||
       !parseSettingInteger(wifiServer.arg("wifiBootMode"), &wifiBootMode) ||
       !parseSettingInteger(wifiServer.arg("captivePortalEnabled"),
                            &captivePortalEnabled) ||
+      !parseSettingInteger(wifiServer.arg("powerButtonStopEnabled"),
+                           &powerButtonStopEnabled) ||
+      !parseSettingInteger(wifiServer.arg("powerButtonSleepEnabled"),
+                           &powerButtonSleepEnabled) ||
+      !parseSettingInteger(wifiServer.arg("powerButtonHoldSeconds"),
+                           &powerButtonHoldSeconds) ||
       timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840 ||
       daylightOffsetMinutes < -120 || daylightOffsetMinutes > 120 ||
-      maxServoSpeedPercent < 1 || maxServoSpeedPercent > 100 ||
+      maxJointSpeedDegreesPerSecond <
+          MIN_JOINT_SPEED_DEGREES_PER_SECOND ||
+      maxJointSpeedDegreesPerSecond >
+          MAX_JOINT_SPEED_DEGREES_PER_SECOND ||
       wifiBootMode < CHIKO_WIFI_BOOT_STATION ||
       wifiBootMode > CHIKO_WIFI_BOOT_ACCESS_POINT ||
-      captivePortalEnabled < 0 || captivePortalEnabled > 1) {
+      captivePortalEnabled < 0 || captivePortalEnabled > 1 ||
+      powerButtonStopEnabled < 0 || powerButtonStopEnabled > 1 ||
+      powerButtonSleepEnabled < 0 || powerButtonSleepEnabled > 1 ||
+      powerButtonHoldSeconds < 1 || powerButtonHoldSeconds > 30) {
     wifiServer.send(400, "application/json",
                     "{\"error\":\"one or more settings are invalid\"}");
     return;
@@ -1669,7 +1691,8 @@ void handleSaveSettings() {
   settings.daylightOffsetMinutes =
       static_cast<int16_t>(daylightOffsetMinutes);
   settings.batteryMinVoltage = batteryMinVoltage;
-  settings.maxServoSpeedPercent = static_cast<uint8_t>(maxServoSpeedPercent);
+  settings.maxJointSpeedDegreesPerSecond =
+      static_cast<uint16_t>(maxJointSpeedDegreesPerSecond);
   for (uint8_t index = 0; index < 4; ++index) {
     settings.jointMaxAngles[index] =
         static_cast<uint8_t>(jointMaxAngles[index]);
@@ -1677,6 +1700,12 @@ void handleSaveSettings() {
   settings.wifiBootMode = static_cast<uint8_t>(wifiBootMode);
   settings.captivePortalEnabled =
       static_cast<uint8_t>(captivePortalEnabled);
+  settings.powerButtonStopEnabled =
+      static_cast<uint8_t>(powerButtonStopEnabled);
+  settings.powerButtonSleepEnabled =
+      static_cast<uint8_t>(powerButtonSleepEnabled);
+  settings.powerButtonHoldSeconds =
+      static_cast<uint8_t>(powerButtonHoldSeconds);
 
   if (!saveChikoSettings(&settings)) {
     wifiServer.send(400, "application/json",
@@ -1684,7 +1713,8 @@ void handleSaveSettings() {
     return;
   }
 
-  applyJointMotionLimits(settings.maxServoSpeedPercent, settings.jointMaxAngles);
+  applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
+                         settings.jointMaxAngles);
   wifiServer.send(200, "application/json", "{\"ok\":true}");
   applySystemClockSettings();
   requestWifiSettingsApply();

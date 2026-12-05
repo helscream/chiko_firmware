@@ -31,11 +31,14 @@ Acts are ordered sequences of saved custom actions. Each step can choose its
 loop count and whether to run that action's Enter and Exit routines. Acts can
 also be assigned to Playground direction or custom buttons.
 
-The Settings page includes global servo-speed and per-joint angle limits, Wi-Fi
-startup mode, and an access-point captive-portal toggle. Existing settings are
-migrated automatically when the stored format is upgraded. The Actions editor
-can expand or collapse all commands and proportionally scale joint-command
-speeds across its routines.
+The Settings page includes a global joint-speed limit of 100-720 degrees per second,
+per-joint angle limits, Wi-Fi startup mode, captive-portal behavior, and
+configurable power-button stop/sleep behavior. The power button can stop
+actions on press and use a configurable hold duration for deep sleep and wake.
+Existing settings are migrated automatically when the stored format is upgraded.
+Actions and Acts can be copied; new actions have double-tap triggers disabled
+until explicitly enabled. The Actions editor can expand or collapse all
+commands and proportionally scale joint-command speeds across its routines.
 
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)

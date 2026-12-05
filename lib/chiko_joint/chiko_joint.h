@@ -26,13 +26,10 @@
 */
 #define JOINT_TASK_PRIORITY    2 
 
-// Deafult speed of joint movement is set to 720°/second
-// Smaller joints are made with MG90 Servos which are quite fast and can acheive these speeds
-// while bigger joints are made of MG996r, which are slow. In the case of bigger joints the joint will
-// move at its maximum speed which might be lower than 720°/Second
-// This parameter only defines the maximum speed of the joint movemnt. There is no way to define the 
-// minimum speed.
-#define DEFAULT_JOINT_SPEED 300     
+constexpr uint16_t MIN_JOINT_SPEED_DEGREES_PER_SECOND = 100;
+constexpr uint16_t DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND = 300;
+constexpr uint16_t MAX_JOINT_SPEED_DEGREES_PER_SECOND = 720;
+#define DEFAULT_JOINT_SPEED MAX_JOINT_SPEED_DEGREES_PER_SECOND
 
 // Update rate of joint setpoint
 #define JOINT_UPDATE_RATE    20 //[mS] 20 mS is 50 Hz
@@ -101,7 +98,8 @@ class Joint{
         float JointSpeed = DEFAULT_JOINT_SPEED; // Current speed of the joint
         float JointBaseSpeed = DEFAULT_JOINT_SPEED; // Base speed for the joint
         uint8_t maxAngleDegrees = 90;
-        uint8_t maxSpeedPercent = 100;
+        uint16_t maxSpeedDegreesPerSecond =
+            DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND;
         bool enableSweep = false; // Whether sweep mode is enabled
         bool isJointBusy = false; // Whether the joint is currently moving
 
@@ -155,7 +153,8 @@ class Joint{
          */
         void setAngle(float angle,int percentageSpeed=20, bool enable=true);
 
-        void setMotionLimits(uint8_t maxAngle, uint8_t speedLimitPercent);
+        void setMotionLimits(uint8_t maxAngle,
+                             uint16_t speedLimitDegreesPerSecond);
 
         /**
          * @brief Set the speed of the joint.
@@ -209,7 +208,7 @@ class Joint{
  */
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint);
 
-void applyJointMotionLimits(uint8_t maxSpeedPercent,
+void applyJointMotionLimits(uint16_t maxSpeedDegreesPerSecond,
                             const uint8_t jointMaxAngles[4]);
 
 /**
