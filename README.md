@@ -20,6 +20,18 @@ Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project
 └── README.md             # This file
 ```
 
+## Embedded Web Pages
+
+The static Playground, Actions, Calibration, and Settings pages live in
+`lib/chiko_wifi/web_pages/`. PlatformIO gzips them into a generated header
+during the build and serves them with `Content-Encoding: gzip`; edit the HTML
+sources rather than generated build output.
+
+The Settings page includes global servo-speed and per-joint angle limits, Wi-Fi
+startup mode, and an access-point captive-portal toggle. Existing settings are
+migrated automatically when the stored format is upgraded. The Actions editor
+can expand or collapse all commands and proportionally scale joint-command
+speeds across its routines.
 
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)

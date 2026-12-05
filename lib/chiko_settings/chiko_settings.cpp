@@ -12,7 +12,8 @@
 namespace {
 
 const char LOG_TAG[] = "SETTINGS";
-const uint8_t SETTINGS_VERSION = 1;
+const uint8_t SETTINGS_VERSION = 2;
+const uint8_t LEGACY_SETTINGS_VERSION = 1;
 const char SETTINGS_NAMESPACE[] = "chiko_cfg";
 const char SETTINGS_KEY[] = "config";
 const size_t ROBOT_NAME_CAPACITY = 33;
@@ -23,6 +24,21 @@ bool settingsInitialized = false;
 struct StoredSettings {
   uint8_t version;
   ChikoSettings settings;
+};
+
+struct LegacyChikoSettings {
+  char robotName[33];
+  char apPassword[64];
+  char stationSsid[33];
+  char stationPassword[64];
+  int16_t timezoneOffsetMinutes;
+  int16_t daylightOffsetMinutes;
+  float batteryMinVoltage;
+};
+
+struct LegacyStoredSettings {
+  uint8_t version;
+  LegacyChikoSettings settings;
 };
 
 size_t boundedLength(const char* value, size_t capacity) {
@@ -47,6 +63,10 @@ void makeDefaultSettings(ChikoSettings* settings) {
   settings->daylightOffsetMinutes =
       static_cast<int16_t>(DAY_LIGHT_OFFSET_SEC / 60);
   settings->batteryMinVoltage = BATTERY_MIN_VOLTAGE;
+  settings->maxServoSpeedPercent = 100;
+  memset(settings->jointMaxAngles, 90, sizeof(settings->jointMaxAngles));
+  settings->wifiBootMode = CHIKO_WIFI_BOOT_STATION;
+  settings->captivePortalEnabled = 1;
 }
 
 bool isValidRobotName(const char* value) {
@@ -93,8 +113,17 @@ bool isValidSettings(const ChikoSettings& settings) {
       settings.daylightOffsetMinutes > 120 ||
       !isfinite(settings.batteryMinVoltage) ||
       settings.batteryMinVoltage < 2.5f ||
-      settings.batteryMinVoltage > 4.2f) {
+      settings.batteryMinVoltage > 4.2f ||
+      settings.maxServoSpeedPercent == 0 ||
+      settings.maxServoSpeedPercent > 100 ||
+      settings.wifiBootMode > CHIKO_WIFI_BOOT_ACCESS_POINT ||
+      settings.captivePortalEnabled > 1) {
     return false;
+  }
+  for (uint8_t index = 0; index < sizeof(settings.jointMaxAngles); ++index) {
+    if (settings.jointMaxAngles[index] > 90) {
+      return false;
+    }
   }
   for (size_t index = 0; index < ssidLength; ++index) {
     const unsigned char character =
@@ -111,6 +140,7 @@ bool isValidSettings(const ChikoSettings& settings) {
 bool initializeChikoSettings(void) {
   ChikoSettings loaded;
   makeDefaultSettings(&loaded);
+  bool migratedLegacySettings = false;
 
   Preferences preferences;
   if (!preferences.begin(SETTINGS_NAMESPACE, true)) {
@@ -132,6 +162,31 @@ bool initializeChikoSettings(void) {
     } else {
       chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
     }
+  } else if (storedSize == sizeof(LegacyStoredSettings)) {
+    LegacyStoredSettings stored = {};
+    if (preferences.getBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
+            sizeof(stored) &&
+        stored.version == LEGACY_SETTINGS_VERSION) {
+      memcpy(loaded.robotName, stored.settings.robotName,
+             sizeof(loaded.robotName));
+      memcpy(loaded.apPassword, stored.settings.apPassword,
+             sizeof(loaded.apPassword));
+      memcpy(loaded.stationSsid, stored.settings.stationSsid,
+             sizeof(loaded.stationSsid));
+      memcpy(loaded.stationPassword, stored.settings.stationPassword,
+             sizeof(loaded.stationPassword));
+      loaded.timezoneOffsetMinutes = stored.settings.timezoneOffsetMinutes;
+      loaded.daylightOffsetMinutes = stored.settings.daylightOffsetMinutes;
+      loaded.batteryMinVoltage = stored.settings.batteryMinVoltage;
+      if (isValidSettings(loaded)) {
+        migratedLegacySettings = true;
+      } else {
+        makeDefaultSettings(&loaded);
+        chikoLog(LOG_TAG, "Legacy settings are invalid; using built-in defaults.");
+      }
+    } else {
+      chikoLog(LOG_TAG, "Legacy settings are invalid; using built-in defaults.");
+    }
   } else if (storedSize != 0) {
     chikoLog(LOG_TAG, "Stored settings have an unsupported size; using defaults.");
   }
@@ -141,6 +196,9 @@ bool initializeChikoSettings(void) {
   currentSettings = loaded;
   settingsInitialized = true;
   portEXIT_CRITICAL(&settingsMux);
+  if (migratedLegacySettings && !saveChikoSettings(&loaded)) {
+    chikoLog(LOG_TAG, "Could not persist migrated settings; will retry next boot.");
+  }
   return true;
 }
 

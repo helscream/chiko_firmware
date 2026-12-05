@@ -100,6 +100,8 @@ class Joint{
         float JointAngleSetPoint = 0; // Target angle for the joint
         float JointSpeed = DEFAULT_JOINT_SPEED; // Current speed of the joint
         float JointBaseSpeed = DEFAULT_JOINT_SPEED; // Base speed for the joint
+        uint8_t maxAngleDegrees = 90;
+        uint8_t maxSpeedPercent = 100;
         bool enableSweep = false; // Whether sweep mode is enabled
         bool isJointBusy = false; // Whether the joint is currently moving
 
@@ -153,6 +155,8 @@ class Joint{
          */
         void setAngle(float angle,int percentageSpeed=20, bool enable=true);
 
+        void setMotionLimits(uint8_t maxAngle, uint8_t speedLimitPercent);
+
         /**
          * @brief Set the speed of the joint.
          * @param speed Speed value to set.
@@ -204,6 +208,9 @@ class Joint{
  * @param RightLegJoint Pointer to the right leg joint.
  */
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint);
+
+void applyJointMotionLimits(uint8_t maxSpeedPercent,
+                            const uint8_t jointMaxAngles[4]);
 
 /**
  * @brief Enable all joints (power on or activate servos).

@@ -1,0 +1,509 @@
+
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12243a"><title>ChikoBot Playground</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
+main{width:min(100%,520px);margin:auto;padding:24px 18px 40px}
+a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:#aabbd0;line-height:1.5}.pad{display:grid;
+grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,82px);
+gap:12px;width:min(100%,380px);margin:30px auto}
+.pad button{display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0}
+.pad button:disabled{opacity:.42;cursor:not-allowed}
+.pad [data-direction="forward"]{grid-column:2;grid-row:1}
+.pad [data-direction="left"]{grid-column:1;grid-row:2}
+.pad [data-direction="stop"]{grid-column:2;grid-row:2}
+.pad [data-direction="right"]{grid-column:3;grid-row:2}
+.pad [data-direction="backward"]{grid-column:2;grid-row:3}
+.pad svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2;
+stroke-linecap:round;stroke-linejoin:round}
+.pad [data-direction="stop"] svg{fill:currentColor;stroke:none}
+button{min-height:82px;border:1px solid #38516d;border-radius:22px;background:#1a2e47;
+color:#fff;font-size:1.05rem;font-weight:700;touch-action:manipulation}
+button:active{background:#24618a;transform:scale(.97)}.stop{background:#8c3342}
+.status{text-align:center;min-height:24px}
+.shortcut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+width:min(100%,380px);margin:-12px auto 20px}
+.shortcut-button{min-width:0;min-height:54px;padding:8px 4px;border-radius:14px;
+font-size:.92rem;overflow-wrap:anywhere}
+.shortcut-button:disabled{opacity:.5;cursor:not-allowed}
+.customize{margin:0 auto 20px;width:min(100%,420px);padding:12px 14px;
+border:1px solid #263d58;border-radius:14px;background:#0b1524}
+.customize summary{cursor:pointer;font-weight:700}
+.customize h3{margin:18px 0 8px}
+.shortcut-setting{margin:12px 0;padding:12px;border:1px solid #263d58;border-radius:12px}
+.shortcut-setting label{display:block;margin:8px 0 4px;font-size:.88rem;color:#aabbd0}
+.shortcut-setting input,.shortcut-setting select{width:100%;min-height:42px;padding:8px 10px;
+border:1px solid #38516d;border-radius:10px;background:#12243a;color:#edf4ff;font:inherit}
+#playgroundControlsSettings>button{width:100%;min-height:50px;
+margin-top:12px;border:0;border-radius:12px;
+background:#51c6f2;color:#071827;font:inherit;font-weight:750}
+.custom{margin-top:34px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
+.custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:10px;width:min(100%,380px);margin:14px auto}
+.action-tile{min-width:0;padding:12px;border:1px solid #38516d;border-radius:14px;background:#0b1524}
+.action-tile strong{display:block;overflow-wrap:anywhere}
+.action-controls{display:flex;gap:8px;margin-top:10px}
+.icon-button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;padding:9px;
+border:1px solid #38516d;border-radius:12px;background:#1a2e47;color:#edf4ff}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
+.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.icon-button.delete{background:#71303c}
+.manage{display:block;text-align:center;margin:10px 0}
+.power-button{display:block;width:min(100%,380px);min-height:54px;margin:10px auto;
+border-radius:14px;background:#8c3342;font-size:1rem}
+.power-button.enabled{background:#1a2e47}
+</style></head><body><main>
+<a class="back" href="/">&#8592; Home</a><h1>Playground</h1>
+<p>Use the arrow pad to run your linked custom actions. Stop remains available.</p>
+<div class="pad">
+<button data-direction="forward" aria-label="Forward" title="Forward" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+<button data-direction="left" aria-label="Left" title="Left" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+<button class="stop" data-direction="stop" aria-label="Stop" title="Stop">
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+<button data-direction="right" aria-label="Right" title="Right" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+<button data-direction="backward" aria-label="Back" title="Back" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+</div>
+<div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
+<button class="shortcut-button" type="button" disabled>Loading...</button></div>
+<details class="customize"><summary>Customize buttons</summary>
+<p>Link direction arrows to saved custom actions and set up the three extra buttons.</p>
+<form id="playgroundControlsSettings">
+<h3>Direction pad</h3>
+<div id="directionPadSettingsRows"></div>
+<h3>Extra custom buttons</h3>
+<div id="playgroundButtonSettingsRows"></div>
+<button type="submit" disabled>Save button settings</button>
+</form><p id="controlSettingsStatus" class="status" role="status"></p></details>
+<p id="shortcutStatus" class="status" role="status"></p>
+<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
+<p id="jointPowerStatus" class="status" role="status"></p>
+<p id="status" class="status" role="status"></p>
+<section class="custom"><h2>Actions</h2>
+<p>Tap an action to run it. Tap it again to stop and run its Exit routine.</p>
+<div id="playgroundActions" class="action-grid">Loading actions...</div>
+<p id="actionStatus" class="status" role="status"></p>
+<a class="manage" href="/actions">Manage actions</a>
+</section></main>
+<script>
+const statusText=document.getElementById("status");
+const actionStatus=document.getElementById("actionStatus");
+const actionButtons=document.getElementById("playgroundActions");
+const playgroundShortcuts=document.getElementById("playgroundShortcuts");
+const controlSettingsForm=document.getElementById("playgroundControlsSettings");
+const controlSettingsStatus=document.getElementById("controlSettingsStatus");
+const directionPadSettingsRows=document.getElementById("directionPadSettingsRows");
+const shortcutSettingsRows=document.getElementById("playgroundButtonSettingsRows");
+const shortcutStatus=document.getElementById("shortcutStatus");
+const jointPowerButton=document.getElementById("jointPowerButton");
+const jointPowerStatus=document.getElementById("jointPowerStatus");
+let runningActionIndex=-1;
+let actionStopRequested=false;
+let jointsEnabled=true;
+let playgroundActions=[];
+let controlSettingsReady=false;
+let directionPadBindings={
+  forward:{type:0},left:{type:0},right:{type:0},backward:{type:0}
+};
+const directionPadOrder=["forward","left","right","backward"];
+const directionLabels={
+  forward:"Forward",left:"Left",right:"Right",backward:"Back"
+};
+const eyeTargets=[
+  ["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
+  ["Happy",5],["Sleepy",6],["Blink",7]
+];
+const actionIcons={
+  run:'<path d="M8 5v14l11-7z"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
+};
+function makeActionIconButton(action,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button";
+  if(action==="delete")button.classList.add("delete");
+  button.dataset.action=action;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
+  button.addEventListener("click",handler);
+  return button;
+}
+async function move(direction){
+  statusText.textContent="Sending command...";
+  try{
+    const response=await fetch("/api/remote",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({direction})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    statusText.textContent=direction==="stop"?"Stop command queued":"Command queued: "+direction;
+  }catch(error){statusText.textContent="Command failed: "+error.message;}
+}
+document.querySelectorAll("[data-direction]").forEach(button=>{
+  button.addEventListener("click",()=>activateDirectionPadButton(button));
+});
+function updateJointPowerButton(){
+  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
+  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
+}
+async function refreshJointPower(){
+  try{
+    const response=await fetch("/api/joints/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;
+    updateJointPowerButton();
+    jointPowerButton.disabled=false;
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
+}
+jointPowerButton.addEventListener("click",async()=>{
+  jointPowerButton.disabled=true;
+  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
+  try{
+    const response=await fetch("/api/joints/power",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;updateJointPowerButton();
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
+  finally{jointPowerButton.disabled=false;}
+});
+function makeSelectOption(select,label,value){
+  select.add(new Option(label,String(value)));
+}
+function makeDirectionPadSetting(direction,binding,actions){
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent=directionLabels[direction];
+  const actionCaption=document.createElement("label");
+  actionCaption.textContent="Action";
+  const actionSelect=document.createElement("select");
+  actionSelect.id="directionAction_"+direction;
+  actionCaption.htmlFor=actionSelect.id;
+  makeSelectOption(actionSelect,"No action assigned","");
+  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  const actionExists=actions.some(action=>action.name===binding.actionName);
+  actionSelect.value=binding.type===1&&actionExists?binding.actionName:"";
+  row.append(title,actionCaption,actionSelect);
+  return row;
+}
+async function loadDirectionPadSettings(actions){
+  const response=await fetch("/api/playground/dpad",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(!Array.isArray(result.bindings)||result.bindings.length!==directionPadOrder.length)
+    throw new Error("invalid direction pad settings");
+  const bindings={};
+  directionPadSettingsRows.replaceChildren();
+  directionPadOrder.forEach((direction,index)=>{
+    const binding=result.bindings[index];
+    bindings[direction]=binding;
+    const button=document.querySelector('.pad [data-direction="'+direction+'"]');
+    const actionExists=actions.some(action=>action.name===binding.actionName);
+    button.disabled=binding.type!==1||!actionExists;
+    const buttonLabel=directionLabels[direction];
+    const description=binding.type===1?
+      buttonLabel+" action: "+binding.actionName:buttonLabel+" (no action assigned)";
+    button.title=description;
+    button.setAttribute("aria-label",description);
+    directionPadSettingsRows.appendChild(
+      makeDirectionPadSetting(direction,binding,actions));
+  });
+  directionPadBindings=bindings;
+}
+async function activateDirectionPadButton(button){
+  const direction=button.dataset.direction;
+  if(direction==="stop"){
+    await stopActivePlaygroundAction();
+    return;
+  }
+  const binding=directionPadBindings[direction];
+  if(!binding||binding.type!==1)return;
+  const actionIndex=playgroundActions.findIndex(
+    action=>action.name===binding.actionName);
+  if(actionIndex<0){
+    actionStatus.textContent="The linked action is unavailable.";
+    return;
+  }
+  await runPlaygroundAction(actionIndex);
+}
+function makePlaygroundButtonSetting(button,index,actions){
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent="Button "+(index+1);
+  const labelCaption=document.createElement("label");
+  labelCaption.textContent="Button label";
+  const labelInput=document.createElement("input");
+  labelInput.required=true;labelInput.maxLength=24;labelInput.value=button.label;
+  const labelId="shortcutLabel"+index;labelInput.id=labelId;labelCaption.htmlFor=labelId;
+  const typeCaption=document.createElement("label");
+  typeCaption.textContent="Button action";
+  const typeSelect=document.createElement("select");
+  const typeId="shortcutType"+index;typeSelect.id=typeId;typeCaption.htmlFor=typeId;
+  [["Disabled",0],["Custom action",1],["Eye movement",2]].forEach(([name,value])=>
+    makeSelectOption(typeSelect,name,value));
+  typeSelect.value=String(button.type);
+
+  const actionWrap=document.createElement("div");
+  const actionCaption=document.createElement("label");
+  actionCaption.textContent="Saved action";
+  const actionSelect=document.createElement("select");
+  const actionId="shortcutAction"+index;actionSelect.id=actionId;actionCaption.htmlFor=actionId;
+  makeSelectOption(actionSelect,"Choose an action", "");
+  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  if(button.actionName&&!actions.some(action=>action.name===button.actionName)){
+    makeSelectOption(actionSelect,"Missing action: "+button.actionName,button.actionName);
+  }
+  actionSelect.value=button.actionName||"";
+  actionWrap.append(actionCaption,actionSelect);
+
+  const eyeWrap=document.createElement("div");
+  const eyeCaption=document.createElement("label");
+  eyeCaption.textContent="Eye movement";
+  const eyeSelect=document.createElement("select");
+  const eyeId="shortcutEye"+index;eyeSelect.id=eyeId;eyeCaption.htmlFor=eyeId;
+  eyeTargets.forEach(([name,value])=>makeSelectOption(eyeSelect,name,value));
+  eyeSelect.value=String(button.eyeTarget);
+  eyeWrap.append(eyeCaption,eyeSelect);
+
+  const updateTargetVisibility=()=>{
+    actionWrap.hidden=typeSelect.value!=="1";
+    eyeWrap.hidden=typeSelect.value!=="2";
+  };
+  typeSelect.addEventListener("change",updateTargetVisibility);
+  updateTargetVisibility();
+  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,actionWrap,eyeWrap);
+  return row;
+}
+async function loadPlaygroundButtonSettings(actions){
+  const response=await fetch("/api/playground/buttons",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  playgroundShortcuts.replaceChildren();
+  shortcutSettingsRows.replaceChildren();
+  result.buttons.forEach((button,index)=>{
+    const actionExists=actions.some(action=>action.name===button.actionName);
+    const shortcut=document.createElement("button");
+    shortcut.type="button";shortcut.className="shortcut-button";
+    shortcut.textContent=button.label;
+    shortcut.disabled=button.type===0||(button.type===1&&!actionExists);
+    shortcut.setAttribute("aria-label",button.label);
+    if(button.type===1&&!actionExists)shortcut.title="Linked action is unavailable";
+    shortcut.addEventListener("click",()=>runPlaygroundShortcut(index));
+    playgroundShortcuts.appendChild(shortcut);
+    shortcutSettingsRows.appendChild(
+      makePlaygroundButtonSetting(button,index,actions));
+  });
+}
+async function runPlaygroundShortcut(index){
+  shortcutStatus.textContent="Sending custom command...";
+  try{
+    const response=await fetch("/api/playground/buttons/run",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    shortcutStatus.textContent=result.type==="eyes"?"Eye movement queued.":
+      (result.stopping?"Stopping action...":"Action started.");
+    if(result.type==="action")await refreshPlaygroundActionStatus();
+  }catch(error){shortcutStatus.textContent="Custom command failed: "+error.message;}
+}
+async function saveButtonSettings(path,body){
+  const response=await fetch(path,{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+}
+controlSettingsForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!controlSettingsReady)return;
+  const saveButton=controlSettingsForm.querySelector('button[type="submit"]');
+  saveButton.disabled=true;
+  const directionBody=new URLSearchParams();
+  directionPadOrder.forEach((direction,index)=>{
+    const actionName=directionPadSettingsRows.querySelector(
+      "#directionAction_"+direction).value;
+    const type=actionName?"1":"0";
+    directionBody.set("type"+index,type);
+    directionBody.set("actionName"+index,actionName);
+  });
+  const shortcutBody=new URLSearchParams();
+  [...shortcutSettingsRows.children].forEach((row,index)=>{
+    const label=row.querySelector("#shortcutLabel"+index).value.trim();
+    const type=row.querySelector("#shortcutType"+index).value;
+    shortcutBody.set("label"+index,label);
+    shortcutBody.set("type"+index,type);
+    shortcutBody.set("actionName"+index,type==="1"?
+      row.querySelector("#shortcutAction"+index).value:"");
+    shortcutBody.set("eyeTarget"+index,type==="2"?
+      row.querySelector("#shortcutEye"+index).value:"0");
+  });
+  controlSettingsStatus.textContent="Saving button settings...";
+  try{
+    await saveButtonSettings("/api/playground/dpad",directionBody);
+    try{
+      await saveButtonSettings("/api/playground/buttons",shortcutBody);
+    }catch(error){
+      throw new Error("Direction pad saved, but extra buttons were not: "+error.message);
+    }
+    controlSettingsStatus.textContent="Button settings saved.";
+    try{
+      await Promise.all([
+        loadDirectionPadSettings(playgroundActions),
+        loadPlaygroundButtonSettings(playgroundActions)
+      ]);
+    }catch(error){
+      controlSettingsStatus.textContent="Settings saved, but could not reload them: "+error.message;
+    }
+  }catch(error){controlSettingsStatus.textContent="Button settings were not fully saved: "+error.message;}
+  finally{saveButton.disabled=!controlSettingsReady;}
+});
+async function loadPlaygroundActions(){
+  try{
+    const response=await fetch("/api/actions",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    playgroundActions=result.actions;
+    actionButtons.replaceChildren();
+    if(result.actions.length===0){
+      actionButtons.textContent="No saved actions yet.";
+    }else{
+      result.actions.forEach((action,index)=>{
+        const tile=document.createElement("div");tile.className="action-tile";
+        const name=document.createElement("strong");name.textContent=action.name;
+        const controls=document.createElement("div");controls.className="action-controls";
+        const run=makeActionIconButton(index===runningActionIndex?"stop":"run",
+          (index===runningActionIndex?"Stop ":"Run ")+action.name,
+          ()=>runPlaygroundAction(index));
+        run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
+        const edit=makeActionIconButton("edit","Edit "+action.name,()=>{
+          location.href="/actions?edit="+index;
+        });
+        const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
+          deletePlaygroundAction(index,action.name);
+        });
+        controls.append(run,edit,remove);tile.append(name,controls);
+        actionButtons.appendChild(tile);
+      });
+      updatePlaygroundActionButtons();
+    }
+    let directionSettingsLoaded=false;
+    let customSettingsLoaded=false;
+    try{
+      await loadDirectionPadSettings(result.actions);
+      directionSettingsLoaded=true;
+    }catch(error){
+      controlSettingsStatus.textContent="Unable to load direction pad settings: "+error.message;
+    }
+    try{
+      await loadPlaygroundButtonSettings(result.actions);
+      customSettingsLoaded=true;
+    }catch(error){
+      playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
+      controlSettingsStatus.textContent="Unable to load custom button settings: "+error.message;
+    }
+    controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded;
+    controlSettingsForm.querySelector('button[type="submit"]').disabled=
+      !controlSettingsReady;
+  }catch(error){
+    actionButtons.textContent="Unable to load actions: "+error.message;
+    playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
+    controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
+    controlSettingsReady=false;
+    controlSettingsForm.querySelector('button[type="submit"]').disabled=true;
+  }
+}
+async function runPlaygroundAction(index){
+  try{
+    const response=await fetch("/api/actions/run",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
+    actionStopRequested=Boolean(result.stopping);
+    await refreshPlaygroundActionStatus();
+  }catch(error){actionStatus.textContent="Action failed: "+error.message;}
+}
+async function stopActivePlaygroundAction(){
+  try{
+    const response=await fetch("/api/actions/stop",{method:"POST"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    if(result.stopping){
+      actionStopRequested=true;
+      actionStatus.textContent="Stopping active action...";
+      await refreshPlaygroundActionStatus();
+    }else{
+      actionStopRequested=false;
+      actionStatus.textContent="No active action; stopping movement.";
+      await move("stop");
+    }
+  }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
+}
+async function deletePlaygroundAction(index,name){
+  if(!confirm("Delete action \""+name+"\"?"))return;
+  try{
+    const response=await fetch("/api/actions/delete",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    actionStatus.textContent="Action deleted.";
+    await loadPlaygroundActions();
+  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
+}
+function updatePlaygroundActionButtons(){
+  actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
+    const index=Number(button.dataset.runIndex);
+    const name=button.dataset.actionName;
+    const running=index===runningActionIndex;
+    const type=running?"stop":"run";
+    button.dataset.action=type;
+    button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
+    button.title=(running?"Stop ":"Run ")+name;
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
+  });
+}
+async function refreshPlaygroundActionStatus(){
+  try{
+    const response=await fetch("/api/actions/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    runningActionIndex=result.runningIndex;
+    updatePlaygroundActionButtons();
+    if(runningActionIndex>=0){
+      actionStatus.textContent=actionStopRequested?"Stopping active action.":
+        "Action running. Select its button again to stop.";
+    }else{
+      if(actionStopRequested)actionStatus.textContent="Action stopped.";
+      else if(actionStatus.textContent==="Action running. Select its button again to stop.")
+        actionStatus.textContent="No action running.";
+      actionStopRequested=false;
+    }
+    return runningActionIndex;
+  }catch(error){
+    actionStatus.textContent="Unable to check action status: "+error.message;
+    return null;
+  }
+}
+loadPlaygroundActions();
+refreshJointPower();
+refreshPlaygroundActionStatus();
+setInterval(refreshPlaygroundActionStatus,2000);
+</script></body></html>

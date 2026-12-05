@@ -25,6 +25,8 @@
 #include <chiko_wifi.h>
 
 namespace {
+// Static UI assets are compressed into PROGMEM arrays during the build.
+#include "generated_web_pages.h"
 
 WebServer wifiServer(80);
 DNSServer captiveDnsServer;
@@ -381,1220 +383,13 @@ bool scheduleOffsetSave(SelectedJoint joint, float offset) {
   return true;
 }
 
-// The remote page runs from flash and sends short form-encoded commands via fetch().
-const char REMOTE_PAGE[] PROGMEM = R"HTML(
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12243a"><title>ChikoBot Playground</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
-main{width:min(100%,520px);margin:auto;padding:24px 18px 40px}
-a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
-h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:#aabbd0;line-height:1.5}.pad{display:grid;
-grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,82px);
-gap:12px;width:min(100%,380px);margin:30px auto}
-.pad button{display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0}
-.pad button:disabled{opacity:.42;cursor:not-allowed}
-.pad [data-direction="forward"]{grid-column:2;grid-row:1}
-.pad [data-direction="left"]{grid-column:1;grid-row:2}
-.pad [data-direction="stop"]{grid-column:2;grid-row:2}
-.pad [data-direction="right"]{grid-column:3;grid-row:2}
-.pad [data-direction="backward"]{grid-column:2;grid-row:3}
-.pad svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2;
-stroke-linecap:round;stroke-linejoin:round}
-.pad [data-direction="stop"] svg{fill:currentColor;stroke:none}
-button{min-height:82px;border:1px solid #38516d;border-radius:22px;background:#1a2e47;
-color:#fff;font-size:1.05rem;font-weight:700;touch-action:manipulation}
-button:active{background:#24618a;transform:scale(.97)}.stop{background:#8c3342}
-.status{text-align:center;min-height:24px}
-.shortcut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
-width:min(100%,380px);margin:-12px auto 20px}
-.shortcut-button{min-width:0;min-height:54px;padding:8px 4px;border-radius:14px;
-font-size:.92rem;overflow-wrap:anywhere}
-.shortcut-button:disabled{opacity:.5;cursor:not-allowed}
-.customize{margin:0 auto 20px;width:min(100%,420px);padding:12px 14px;
-border:1px solid #263d58;border-radius:14px;background:#0b1524}
-.customize summary{cursor:pointer;font-weight:700}
-.customize h3{margin:18px 0 8px}
-.shortcut-setting{margin:12px 0;padding:12px;border:1px solid #263d58;border-radius:12px}
-.shortcut-setting label{display:block;margin:8px 0 4px;font-size:.88rem;color:#aabbd0}
-.shortcut-setting input,.shortcut-setting select{width:100%;min-height:42px;padding:8px 10px;
-border:1px solid #38516d;border-radius:10px;background:#12243a;color:#edf4ff;font:inherit}
-#playgroundControlsSettings>button{width:100%;min-height:50px;
-margin-top:12px;border:0;border-radius:12px;
-background:#51c6f2;color:#071827;font:inherit;font-weight:750}
-.custom{margin-top:34px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
-.custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-gap:10px;width:min(100%,380px);margin:14px auto}
-.action-tile{min-width:0;padding:12px;border:1px solid #38516d;border-radius:14px;background:#0b1524}
-.action-tile strong{display:block;overflow-wrap:anywhere}
-.action-controls{display:flex;gap:8px;margin-top:10px}
-.icon-button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;padding:9px;
-border:1px solid #38516d;border-radius:12px;background:#1a2e47;color:#edf4ff}
-.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
-stroke-linecap:round;stroke-linejoin:round}
-.icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
-.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
-.icon-button.delete{background:#71303c}
-.manage{display:block;text-align:center;margin:10px 0}
-.power-button{display:block;width:min(100%,380px);min-height:54px;margin:10px auto;
-border-radius:14px;background:#8c3342;font-size:1rem}
-.power-button.enabled{background:#1a2e47}
-</style></head><body><main>
-<a class="back" href="/">&#8592; Home</a><h1>Playground</h1>
-<p>Use the arrow pad to run your linked custom actions. Stop remains available.</p>
-<div class="pad">
-<button data-direction="forward" aria-label="Forward" title="Forward" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-<button data-direction="left" aria-label="Left" title="Left" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
-<button class="stop" data-direction="stop" aria-label="Stop" title="Stop">
-<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
-<button data-direction="right" aria-label="Right" title="Right" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
-<button data-direction="backward" aria-label="Back" title="Back" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
-</div>
-<div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
-<button class="shortcut-button" type="button" disabled>Loading...</button></div>
-<details class="customize"><summary>Customize buttons</summary>
-<p>Link direction arrows to saved custom actions and set up the three extra buttons.</p>
-<form id="playgroundControlsSettings">
-<h3>Direction pad</h3>
-<div id="directionPadSettingsRows"></div>
-<h3>Extra custom buttons</h3>
-<div id="playgroundButtonSettingsRows"></div>
-<button type="submit" disabled>Save button settings</button>
-</form><p id="controlSettingsStatus" class="status" role="status"></p></details>
-<p id="shortcutStatus" class="status" role="status"></p>
-<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
-<p id="jointPowerStatus" class="status" role="status"></p>
-<p id="status" class="status" role="status"></p>
-<section class="custom"><h2>Actions</h2>
-<p>Tap an action to run it. Tap it again to stop and run its Exit routine.</p>
-<div id="playgroundActions" class="action-grid">Loading actions...</div>
-<p id="actionStatus" class="status" role="status"></p>
-<a class="manage" href="/actions">Manage actions</a>
-</section></main>
-<script>
-const statusText=document.getElementById("status");
-const actionStatus=document.getElementById("actionStatus");
-const actionButtons=document.getElementById("playgroundActions");
-const playgroundShortcuts=document.getElementById("playgroundShortcuts");
-const controlSettingsForm=document.getElementById("playgroundControlsSettings");
-const controlSettingsStatus=document.getElementById("controlSettingsStatus");
-const directionPadSettingsRows=document.getElementById("directionPadSettingsRows");
-const shortcutSettingsRows=document.getElementById("playgroundButtonSettingsRows");
-const shortcutStatus=document.getElementById("shortcutStatus");
-const jointPowerButton=document.getElementById("jointPowerButton");
-const jointPowerStatus=document.getElementById("jointPowerStatus");
-let runningActionIndex=-1;
-let actionStopRequested=false;
-let jointsEnabled=true;
-let playgroundActions=[];
-let controlSettingsReady=false;
-let directionPadBindings={
-  forward:{type:0},left:{type:0},right:{type:0},backward:{type:0}
-};
-const directionPadOrder=["forward","left","right","backward"];
-const directionLabels={
-  forward:"Forward",left:"Left",right:"Right",backward:"Back"
-};
-const eyeTargets=[
-  ["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
-  ["Happy",5],["Sleepy",6],["Blink",7]
-];
-const actionIcons={
-  run:'<path d="M8 5v14l11-7z"/>',
-  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
-  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
-};
-function makeActionIconButton(action,label,handler){
-  const button=document.createElement("button");
-  button.type="button";button.className="icon-button";
-  if(action==="delete")button.classList.add("delete");
-  button.dataset.action=action;
-  button.setAttribute("aria-label",label);button.title=label;
-  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
-  button.addEventListener("click",handler);
-  return button;
-}
-async function move(direction){
-  statusText.textContent="Sending command...";
-  try{
-    const response=await fetch("/api/remote",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({direction})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    statusText.textContent=direction==="stop"?"Stop command queued":"Command queued: "+direction;
-  }catch(error){statusText.textContent="Command failed: "+error.message;}
-}
-document.querySelectorAll("[data-direction]").forEach(button=>{
-  button.addEventListener("click",()=>activateDirectionPadButton(button));
-});
-function updateJointPowerButton(){
-  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
-  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
-}
-async function refreshJointPower(){
-  try{
-    const response=await fetch("/api/joints/status",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;
-    updateJointPowerButton();
-    jointPowerButton.disabled=false;
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
-}
-jointPowerButton.addEventListener("click",async()=>{
-  jointPowerButton.disabled=true;
-  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
-  try{
-    const response=await fetch("/api/joints/power",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;updateJointPowerButton();
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
-  finally{jointPowerButton.disabled=false;}
-});
-function makeSelectOption(select,label,value){
-  select.add(new Option(label,String(value)));
-}
-function makeDirectionPadSetting(direction,binding,actions){
-  const row=document.createElement("section");
-  row.className="shortcut-setting";
-  const title=document.createElement("strong");
-  title.textContent=directionLabels[direction];
-  const actionCaption=document.createElement("label");
-  actionCaption.textContent="Action";
-  const actionSelect=document.createElement("select");
-  actionSelect.id="directionAction_"+direction;
-  actionCaption.htmlFor=actionSelect.id;
-  makeSelectOption(actionSelect,"No action assigned","");
-  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
-  const actionExists=actions.some(action=>action.name===binding.actionName);
-  actionSelect.value=binding.type===1&&actionExists?binding.actionName:"";
-  row.append(title,actionCaption,actionSelect);
-  return row;
-}
-async function loadDirectionPadSettings(actions){
-  const response=await fetch("/api/playground/dpad",{cache:"no-store"});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-  if(!Array.isArray(result.bindings)||result.bindings.length!==directionPadOrder.length)
-    throw new Error("invalid direction pad settings");
-  const bindings={};
-  directionPadSettingsRows.replaceChildren();
-  directionPadOrder.forEach((direction,index)=>{
-    const binding=result.bindings[index];
-    bindings[direction]=binding;
-    const button=document.querySelector('.pad [data-direction="'+direction+'"]');
-    const actionExists=actions.some(action=>action.name===binding.actionName);
-    button.disabled=binding.type!==1||!actionExists;
-    const buttonLabel=directionLabels[direction];
-    const description=binding.type===1?
-      buttonLabel+" action: "+binding.actionName:buttonLabel+" (no action assigned)";
-    button.title=description;
-    button.setAttribute("aria-label",description);
-    directionPadSettingsRows.appendChild(
-      makeDirectionPadSetting(direction,binding,actions));
-  });
-  directionPadBindings=bindings;
-}
-async function activateDirectionPadButton(button){
-  const direction=button.dataset.direction;
-  if(direction==="stop"){
-    await stopActivePlaygroundAction();
-    return;
-  }
-  const binding=directionPadBindings[direction];
-  if(!binding||binding.type!==1)return;
-  const actionIndex=playgroundActions.findIndex(
-    action=>action.name===binding.actionName);
-  if(actionIndex<0){
-    actionStatus.textContent="The linked action is unavailable.";
-    return;
-  }
-  await runPlaygroundAction(actionIndex);
-}
-function makePlaygroundButtonSetting(button,index,actions){
-  const row=document.createElement("section");
-  row.className="shortcut-setting";
-  const title=document.createElement("strong");
-  title.textContent="Button "+(index+1);
-  const labelCaption=document.createElement("label");
-  labelCaption.textContent="Button label";
-  const labelInput=document.createElement("input");
-  labelInput.required=true;labelInput.maxLength=24;labelInput.value=button.label;
-  const labelId="shortcutLabel"+index;labelInput.id=labelId;labelCaption.htmlFor=labelId;
-  const typeCaption=document.createElement("label");
-  typeCaption.textContent="Button action";
-  const typeSelect=document.createElement("select");
-  const typeId="shortcutType"+index;typeSelect.id=typeId;typeCaption.htmlFor=typeId;
-  [["Disabled",0],["Custom action",1],["Eye movement",2]].forEach(([name,value])=>
-    makeSelectOption(typeSelect,name,value));
-  typeSelect.value=String(button.type);
 
-  const actionWrap=document.createElement("div");
-  const actionCaption=document.createElement("label");
-  actionCaption.textContent="Saved action";
-  const actionSelect=document.createElement("select");
-  const actionId="shortcutAction"+index;actionSelect.id=actionId;actionCaption.htmlFor=actionId;
-  makeSelectOption(actionSelect,"Choose an action", "");
-  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
-  if(button.actionName&&!actions.some(action=>action.name===button.actionName)){
-    makeSelectOption(actionSelect,"Missing action: "+button.actionName,button.actionName);
-  }
-  actionSelect.value=button.actionName||"";
-  actionWrap.append(actionCaption,actionSelect);
 
-  const eyeWrap=document.createElement("div");
-  const eyeCaption=document.createElement("label");
-  eyeCaption.textContent="Eye movement";
-  const eyeSelect=document.createElement("select");
-  const eyeId="shortcutEye"+index;eyeSelect.id=eyeId;eyeCaption.htmlFor=eyeId;
-  eyeTargets.forEach(([name,value])=>makeSelectOption(eyeSelect,name,value));
-  eyeSelect.value=String(button.eyeTarget);
-  eyeWrap.append(eyeCaption,eyeSelect);
 
-  const updateTargetVisibility=()=>{
-    actionWrap.hidden=typeSelect.value!=="1";
-    eyeWrap.hidden=typeSelect.value!=="2";
-  };
-  typeSelect.addEventListener("change",updateTargetVisibility);
-  updateTargetVisibility();
-  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,actionWrap,eyeWrap);
-  return row;
-}
-async function loadPlaygroundButtonSettings(actions){
-  const response=await fetch("/api/playground/buttons",{cache:"no-store"});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-  playgroundShortcuts.replaceChildren();
-  shortcutSettingsRows.replaceChildren();
-  result.buttons.forEach((button,index)=>{
-    const actionExists=actions.some(action=>action.name===button.actionName);
-    const shortcut=document.createElement("button");
-    shortcut.type="button";shortcut.className="shortcut-button";
-    shortcut.textContent=button.label;
-    shortcut.disabled=button.type===0||(button.type===1&&!actionExists);
-    shortcut.setAttribute("aria-label",button.label);
-    if(button.type===1&&!actionExists)shortcut.title="Linked action is unavailable";
-    shortcut.addEventListener("click",()=>runPlaygroundShortcut(index));
-    playgroundShortcuts.appendChild(shortcut);
-    shortcutSettingsRows.appendChild(
-      makePlaygroundButtonSetting(button,index,actions));
-  });
-}
-async function runPlaygroundShortcut(index){
-  shortcutStatus.textContent="Sending custom command...";
-  try{
-    const response=await fetch("/api/playground/buttons/run",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({index:String(index)})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    shortcutStatus.textContent=result.type==="eyes"?"Eye movement queued.":
-      (result.stopping?"Stopping action...":"Action started.");
-    if(result.type==="action")await refreshPlaygroundActionStatus();
-  }catch(error){shortcutStatus.textContent="Custom command failed: "+error.message;}
-}
-async function saveButtonSettings(path,body){
-  const response=await fetch(path,{method:"POST",
-    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-}
-controlSettingsForm.addEventListener("submit",async event=>{
-  event.preventDefault();
-  if(!controlSettingsReady)return;
-  const saveButton=controlSettingsForm.querySelector('button[type="submit"]');
-  saveButton.disabled=true;
-  const directionBody=new URLSearchParams();
-  directionPadOrder.forEach((direction,index)=>{
-    const actionName=directionPadSettingsRows.querySelector(
-      "#directionAction_"+direction).value;
-    const type=actionName?"1":"0";
-    directionBody.set("type"+index,type);
-    directionBody.set("actionName"+index,actionName);
-  });
-  const shortcutBody=new URLSearchParams();
-  [...shortcutSettingsRows.children].forEach((row,index)=>{
-    const label=row.querySelector("#shortcutLabel"+index).value.trim();
-    const type=row.querySelector("#shortcutType"+index).value;
-    shortcutBody.set("label"+index,label);
-    shortcutBody.set("type"+index,type);
-    shortcutBody.set("actionName"+index,type==="1"?
-      row.querySelector("#shortcutAction"+index).value:"");
-    shortcutBody.set("eyeTarget"+index,type==="2"?
-      row.querySelector("#shortcutEye"+index).value:"0");
-  });
-  controlSettingsStatus.textContent="Saving button settings...";
-  try{
-    await saveButtonSettings("/api/playground/dpad",directionBody);
-    try{
-      await saveButtonSettings("/api/playground/buttons",shortcutBody);
-    }catch(error){
-      throw new Error("Direction pad saved, but extra buttons were not: "+error.message);
-    }
-    controlSettingsStatus.textContent="Button settings saved.";
-    try{
-      await Promise.all([
-        loadDirectionPadSettings(playgroundActions),
-        loadPlaygroundButtonSettings(playgroundActions)
-      ]);
-    }catch(error){
-      controlSettingsStatus.textContent="Settings saved, but could not reload them: "+error.message;
-    }
-  }catch(error){controlSettingsStatus.textContent="Button settings were not fully saved: "+error.message;}
-  finally{saveButton.disabled=!controlSettingsReady;}
-});
-async function loadPlaygroundActions(){
-  try{
-    const response=await fetch("/api/actions",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    playgroundActions=result.actions;
-    actionButtons.replaceChildren();
-    if(result.actions.length===0){
-      actionButtons.textContent="No saved actions yet.";
-    }else{
-      result.actions.forEach((action,index)=>{
-        const tile=document.createElement("div");tile.className="action-tile";
-        const name=document.createElement("strong");name.textContent=action.name;
-        const controls=document.createElement("div");controls.className="action-controls";
-        const run=makeActionIconButton(index===runningActionIndex?"stop":"run",
-          (index===runningActionIndex?"Stop ":"Run ")+action.name,
-          ()=>runPlaygroundAction(index));
-        run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
-        const edit=makeActionIconButton("edit","Edit "+action.name,()=>{
-          location.href="/actions?edit="+index;
-        });
-        const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
-          deletePlaygroundAction(index,action.name);
-        });
-        controls.append(run,edit,remove);tile.append(name,controls);
-        actionButtons.appendChild(tile);
-      });
-      updatePlaygroundActionButtons();
-    }
-    let directionSettingsLoaded=false;
-    let customSettingsLoaded=false;
-    try{
-      await loadDirectionPadSettings(result.actions);
-      directionSettingsLoaded=true;
-    }catch(error){
-      controlSettingsStatus.textContent="Unable to load direction pad settings: "+error.message;
-    }
-    try{
-      await loadPlaygroundButtonSettings(result.actions);
-      customSettingsLoaded=true;
-    }catch(error){
-      playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
-      controlSettingsStatus.textContent="Unable to load custom button settings: "+error.message;
-    }
-    controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded;
-    controlSettingsForm.querySelector('button[type="submit"]').disabled=
-      !controlSettingsReady;
-  }catch(error){
-    actionButtons.textContent="Unable to load actions: "+error.message;
-    playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
-    controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
-    controlSettingsReady=false;
-    controlSettingsForm.querySelector('button[type="submit"]').disabled=true;
-  }
-}
-async function runPlaygroundAction(index){
-  try{
-    const response=await fetch("/api/actions/run",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({index:String(index)})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
-    actionStopRequested=Boolean(result.stopping);
-    await refreshPlaygroundActionStatus();
-  }catch(error){actionStatus.textContent="Action failed: "+error.message;}
-}
-async function stopActivePlaygroundAction(){
-  try{
-    const response=await fetch("/api/actions/stop",{method:"POST"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    if(result.stopping){
-      actionStopRequested=true;
-      actionStatus.textContent="Stopping active action...";
-      await refreshPlaygroundActionStatus();
-    }else{
-      actionStopRequested=false;
-      actionStatus.textContent="No active action; stopping movement.";
-      await move("stop");
-    }
-  }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
-}
-async function deletePlaygroundAction(index,name){
-  if(!confirm("Delete action \""+name+"\"?"))return;
-  try{
-    const response=await fetch("/api/actions/delete",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({index:String(index)})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    actionStatus.textContent="Action deleted.";
-    await loadPlaygroundActions();
-  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
-}
-function updatePlaygroundActionButtons(){
-  actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
-    const index=Number(button.dataset.runIndex);
-    const name=button.dataset.actionName;
-    const running=index===runningActionIndex;
-    const type=running?"stop":"run";
-    button.dataset.action=type;
-    button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
-    button.title=(running?"Stop ":"Run ")+name;
-    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
-  });
-}
-async function refreshPlaygroundActionStatus(){
-  try{
-    const response=await fetch("/api/actions/status",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    runningActionIndex=result.runningIndex;
-    updatePlaygroundActionButtons();
-    if(runningActionIndex>=0){
-      actionStatus.textContent=actionStopRequested?"Stopping active action.":
-        "Action running. Select its button again to stop.";
-    }else{
-      if(actionStopRequested)actionStatus.textContent="Action stopped.";
-      else if(actionStatus.textContent==="Action running. Select its button again to stop.")
-        actionStatus.textContent="No action running.";
-      actionStopRequested=false;
-    }
-    return runningActionIndex;
-  }catch(error){
-    actionStatus.textContent="Unable to check action status: "+error.message;
-    return null;
-  }
-}
-loadPlaygroundActions();
-refreshJointPower();
-refreshPlaygroundActionStatus();
-setInterval(refreshPlaygroundActionStatus,2000);
-</script></body></html>
-)HTML";
 
-// Keep action editing separate from the live remote-control page.
-const char CUSTOM_ACTIONS_PAGE[] PROGMEM = R"HTML(
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12243a"><title>Actions</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
-main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
-a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
-h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:#aabbd0;line-height:1.5}
-.creator{margin-top:18px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
-.creator h2{margin:0 0 8px}.routine{--routine-accent:#38bdf8;margin:18px 0;padding:14px;
-border:1px solid #24647a;border-radius:14px;
-background:linear-gradient(135deg,rgba(56,189,248,.1),#12243a 70%)}
-.routine[data-routine="loop"]{--routine-accent:#a78bfa;border-color:#554486;
-background:linear-gradient(135deg,rgba(167,139,250,.12),#12243a 70%)}
-.routine[data-routine="exit"]{--routine-accent:#fb7185;border-color:#814653;
-background:linear-gradient(135deg,rgba(251,113,133,.11),#12243a 70%)}
-.routine h3{display:flex;align-items:center;gap:9px;margin:0 0 10px;color:var(--routine-accent)}
-.routine h3::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;
-background:var(--routine-accent);box-shadow:0 0 12px var(--routine-accent)}
-.command{margin:9px 0;border:1px solid #38516d;
-border-radius:12px;background:#0b1524}
-.command summary{display:flex;align-items:center;gap:8px;padding:12px;cursor:pointer;
-font-weight:700;list-style:none}
-.command summary::-webkit-details-marker{display:none}
-.command summary::before{content:"▸";display:inline-block;width:1.2em;color:#8ed8ff}
-.command[open] summary::before{content:"▾"}
-.command-number{flex:1;min-width:0}
-.blocking-state{flex:none;padding:4px 8px;border:1px solid #7159ad;border-radius:999px;
-background:rgba(167,139,250,.13);color:#d6c9ff;font-size:.72rem;line-height:1.2}
-.blocking-state.is-blocking{border-color:#2d8e6e;background:rgba(52,211,153,.13);color:#a7f3d0}
-.command-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-gap:8px;padding:0 12px 12px}
-input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #38516d;
-border-radius:10px;background:#0b1524;color:#edf4ff;font:inherit}
-label{display:block;margin:10px 0 5px}
-.command label{font-size:.8rem;color:#aabbd0}.command label input,.command label select{display:block;margin-top:3px}
-.command .wide{grid-column:1/-1}.small,.saved button{min-height:42px;padding:8px 12px;border:1px solid #38516d;
-border-radius:10px;background:#1a2e47;color:#fff;font:inherit;font-weight:650}
-.saved{display:flex;align-items:center;justify-content:space-between;gap:12px;
-padding:12px 0;border-bottom:1px solid #263d58}.saved strong{overflow-wrap:anywhere}
-.action-controls{display:flex;gap:7px;flex:none}.icon-button{display:inline-grid;place-items:center;
-width:42px;height:42px;min-height:42px;padding:9px;border:1px solid #38516d;
-border-radius:12px;background:#1a2e47;color:#edf4ff}
-.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
-stroke-linecap:round;stroke-linejoin:round}
-.icon-button[data-action="run"] svg,.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
-.icon-button.delete{background:#71303c}
-.command-controls{display:flex;gap:8px;grid-column:1/-1}
-.command-controls button{min-height:42px;padding:9px}
-.command-icon-button{width:42px;height:42px}
-.command-remove{background:#71303c}
-.routine-add-controls{display:flex;gap:8px;flex-wrap:wrap}
-button:disabled{opacity:.45;cursor:not-allowed}
-.warning{font-size:.88rem;color:#ffd18a}
-.status{text-align:center;min-height:24px}
-.power-button{width:100%;min-height:50px;margin:12px 0;border:1px solid #38516d;
-border-radius:14px;background:#8c3342;color:#fff;font:inherit;font-weight:700}
-.power-button.enabled{background:#1a2e47}
-</style></head><body><main>
-<a class="back" href="/">&#8592; Home</a><h1>Actions</h1>
-<p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
-<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
-<p id="jointPowerStatus" class="status" role="status">Checking servo power...</p>
-<section class="creator"><h2>Saved actions</h2>
-<div id="savedActions">Loading...</div>
-</section>
-<p>Build Enter, Loop, and Exit routines from joint movements and eye directions. Loop repeats until you stop the action. Blocking joint commands wait for all joints to finish.</p>
-<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Only one action can use each face.</p>
-<section class="creator" id="create-actions"><h2>Create or edit action</h2>
-<label for="actionName">Action name</label><input id="actionName" maxlength="24"
-pattern="[A-Za-z0-9 _-]{1,24}" autocomplete="off">
-<label for="actionFace">Optional double-tap trigger</label>
-<select id="actionFace"><option value="-1">Not assigned</option><option value="0">Top</option>
-<option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
-<option value="4">Back</option><option value="5">Front</option></select>
-<div id="routines"></div>
-<button id="saveAction" class="small" type="button">Save action</button>
-<button id="cancelEdit" class="small" type="button" hidden>Cancel edit</button>
-<p id="actionStatus" class="status" role="status"></p>
-</section></main>
-<script>
-const actionStatus=document.getElementById("actionStatus");
-const jointPowerButton=document.getElementById("jointPowerButton");
-const jointPowerStatus=document.getElementById("jointPowerStatus");
-const routineNames=["enter","loop","exit"];
-const jointNames=["Left foot","Right foot","Left leg","Right leg"];
-let editingIndex=-1;
-let runningActionIndex=-1;
-let jointsEnabled=true;
-const actionIcons={
-  run:'<path d="M8 5v14l11-7z"/>',
-  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
-  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
-};
-const commandIcons={
-  up:'<path d="M12 19V5m-6 6 6-6 6 6"/>',
-  down:'<path d="M12 5v14m-6-6 6 6 6-6"/>',
-  remove:actionIcons.delete,
-  addJoint:'<path d="M12 5v14m-7-7h14"/>',
-  addEyes:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M19 3v4m-2-2h4"/>'
-};
-function makeActionIconButton(action,label,handler){
-  const button=document.createElement("button");
-  button.type="button";button.className="icon-button";
-  if(action==="delete")button.classList.add("delete");
-  button.dataset.action=action;
-  button.setAttribute("aria-label",label);button.title=label;
-  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
-  button.addEventListener("click",handler);
-  return button;
-}
-function makeCommandIconButton(icon,label,handler){
-  const button=document.createElement("button");
-  button.type="button";button.className="icon-button command-icon-button";
-  button.dataset.action=icon;
-  button.setAttribute("aria-label",label);button.title=label;
-  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+commandIcons[icon]+'</svg>';
-  button.addEventListener("click",handler);
-  if(icon==="remove")button.classList.add("command-remove");
-  return button;
-}
 
-function updateJointPowerButton(){
-  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
-  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
-}
-async function refreshJointPower(){
-  try{
-    const response=await fetch("/api/joints/status",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;updateJointPowerButton();
-    jointPowerButton.disabled=false;
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
-}
-jointPowerButton.addEventListener("click",async()=>{
-  jointPowerButton.disabled=true;
-  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
-  try{
-    const response=await fetch("/api/joints/power",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;updateJointPowerButton();
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
-  finally{jointPowerButton.disabled=false;}
-});
-refreshJointPower();
 
-function makeCommandRow(routine,type,command){
-  const row=document.createElement("details");
-  row.className="command";
-  row.dataset.type=type;
-  row.open=!command;
-  const summary=document.createElement("summary");
-  const number=document.createElement("span");
-  number.className="command-number";
-  const blockingState=document.createElement("span");
-  blockingState.className="blocking-state";
-  summary.append(number,blockingState);
-  const content=document.createElement("div");
-  content.className="command-content";
-  if(type==="joint"){
-    const joint=document.createElement("label");
-    joint.textContent="Joint";
-    const jointSelect=document.createElement("select");
-    jointNames.forEach((name,index)=>jointSelect.add(new Option(name,String(index))));
-    joint.appendChild(jointSelect);
-    const angle=document.createElement("label");
-    angle.textContent="Angle (-90 to 90)";
-    const angleInput=document.createElement("input");
-    angleInput.type="number";angleInput.min="-90";angleInput.max="90";angleInput.step="1";
-    angleInput.value="0";angle.appendChild(angleInput);
-    const speed=document.createElement("label");
-    speed.textContent="Speed (1 to 100%)";
-    const speedInput=document.createElement("input");
-    speedInput.type="number";speedInput.min="1";speedInput.max="100";speedInput.value="50";
-    speed.appendChild(speedInput);
-    const blocking=document.createElement("label");
-    blocking.className="wide";
-    const blockingInput=document.createElement("input");
-    blockingInput.type="checkbox";blockingInput.style.width="auto";blockingInput.style.minHeight="0";
-    blocking.append(blockingInput,document.createTextNode(" Wait until movement completes"));
-    content.append(joint,angle,speed,blocking);
-    if(command){
-      jointSelect.value=String(command.target);angleInput.value=String(command.angle);
-      speedInput.value=String(command.speed);blockingInput.checked=command.blocking;
-    }
-  }else{
-    const eyes=document.createElement("label");
-    eyes.textContent="Eyes";
-    const eyeSelect=document.createElement("select");
-    [["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
-     ["Happy",5],["Sleepy",6],["Blink",7]].forEach(([name,value])=>
-      eyeSelect.add(new Option(name,String(value))));
-    eyes.appendChild(eyeSelect);eyes.className="wide";
-    content.appendChild(eyes);
-    if(command)eyeSelect.value=String(command.target);
-  }
-  const controls=document.createElement("div");
-  controls.className="command-controls";
-  const moveUp=makeCommandIconButton("up","Move command up",()=>moveCommand(routine,row,-1));
-  moveUp.dataset.move="up";
-  const moveDown=makeCommandIconButton("down","Move command down",()=>moveCommand(routine,row,1));
-  moveDown.dataset.move="down";
-  const remove=makeCommandIconButton("remove","Remove command",()=>{
-    row.remove();updateRoutineNumbers(routine);
-  });
-  controls.append(moveUp,moveDown,remove);
-  content.appendChild(controls);
-  row.append(summary,content);
-  content.addEventListener("input",()=>updateRoutineNumbers(routine));
-  content.addEventListener("change",()=>updateRoutineNumbers(routine));
-  document.querySelector('[data-routine="'+routine+'"] .commands').appendChild(row);
-  updateRoutineNumbers(routine);
-}
-function commandDescription(row){
-  if(row.dataset.type==="eyes"){
-    const state=row.querySelector(".command-content select").selectedOptions[0].textContent;
-    return state+" eyes";
-  }
-  const fields=row.querySelectorAll(".command-content select,.command-content input[type=number]");
-  const joint=fields[0].selectedOptions[0].textContent;
-  const angle=fields[1].value;
-  return joint+" · "+(angle===""?"unset":angle+"°");
-}
-function updateRoutineNumbers(routine){
-  const rows=document.querySelectorAll('[data-routine="'+routine+'"] .commands > .command');
-  rows.forEach((row,index)=>{
-    row.querySelector(".command-number").textContent="Command "+(index+1)+" · "+commandDescription(row);
-    const blocking=row.dataset.type==="joint"&&
-      row.querySelector('.command-content input[type="checkbox"]').checked;
-    const blockingState=row.querySelector(".blocking-state");
-    blockingState.textContent=blocking?"Blocking":"Non-blocking";
-    blockingState.classList.toggle("is-blocking",blocking);
-    row.querySelector('[data-move="up"]').disabled=index===0;
-    row.querySelector('[data-move="down"]').disabled=index===rows.length-1;
-  });
-}
-function moveCommand(routine,row,direction){
-  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
-  const rows=[...commands.children];
-  const currentIndex=rows.indexOf(row);
-  const targetIndex=currentIndex+direction;
-  if(targetIndex<0||targetIndex>=rows.length)return;
-  if(direction<0)commands.insertBefore(row,rows[targetIndex]);
-  else commands.insertBefore(rows[targetIndex],row);
-  updateRoutineNumbers(routine);
-}
 
-function initializeRoutines(){
-  const root=document.getElementById("routines");
-  root.replaceChildren();
-  routineNames.forEach(name=>{
-    const section=document.createElement("section");
-    section.className="routine";section.dataset.routine=name;
-    const heading=document.createElement("h3");
-    heading.textContent=name[0].toUpperCase()+name.slice(1)+" routine";
-    const commands=document.createElement("div");commands.className="commands";
-    const addControls=document.createElement("div");
-    addControls.className="routine-add-controls";
-    const addJoint=makeCommandIconButton("addJoint","Add joint command",
-      ()=>addCommand(name,"joint"));
-    const addEyes=makeCommandIconButton("addEyes","Add eye command",
-      ()=>addCommand(name,"eyes"));
-    addControls.append(addJoint,addEyes);
-    section.append(heading,commands,addControls);root.appendChild(section);
-  });
-}
-function addCommand(routine,type,command){
-  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
-  if(commands.children.length>=12){actionStatus.textContent="Each routine is limited to 12 commands.";return;}
-  makeCommandRow(routine,type,command);
-}
-function routinePayload(name){
-  const commands=[...document.querySelector('[data-routine="'+name+'"] .commands').children];
-  return commands.map(row=>{
-    if(row.dataset.type==="eyes"){
-      const target=row.querySelector(".command-content select").value;
-      return "e:"+target;
-    }
-    const fields=row.querySelectorAll(".command-content select,.command-content input[type=number],.command-content input[type=checkbox]");
-    const target=fields[0].value,angle=Number(fields[1].value),speed=Number(fields[2].value);
-    if(!Number.isInteger(angle)||angle < -90||angle > 90||
-       !Number.isInteger(speed)||speed < 1||speed > 100)
-      throw new Error("Joint angles must be -90 to 90 and speeds 1 to 100.");
-    return "j:"+target+":"+angle+":"+speed+":"+(fields[3].checked?1:0);
-  }).join(";");
-}
-async function loadActions(){
-  const response=await fetch("/api/actions",{cache:"no-store"});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-  const list=document.getElementById("savedActions");list.replaceChildren();
-  if(!result.actions.length){list.textContent="No custom actions yet.";return result.actions;}
-  result.actions.forEach((action,index)=>{
-    const item=document.createElement("div");item.className="saved";
-    const title=document.createElement("strong");
-    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back","front"][action.gestureFace]);
-    title.textContent=action.name+face;item.appendChild(title);
-    const controls=document.createElement("div");controls.className="action-controls";
-    const running=runningActionIndex===index;
-    const run=makeActionIconButton(running?"stop":"run",
-      (running?"Stop ":"Run ")+action.name,()=>runAction(index));
-    run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
-    const edit=makeActionIconButton("edit","Edit "+action.name,()=>editAction(index,action));
-    const remove=makeActionIconButton("delete","Delete "+action.name,()=>deleteAction(index));
-    controls.append(run,edit,remove);
-    item.appendChild(controls);
-    list.appendChild(item);
-  });
-  return result.actions;
-}
-function editAction(index,action){
-  editingIndex=index;document.getElementById("actionName").value=action.name;
-  document.getElementById("actionFace").value=String(action.gestureFace);
-  initializeRoutines();
-  routineNames.forEach(name=>(action[name]||[]).forEach(command=>
-    addCommand(name,command.type,command)));
-  document.getElementById("cancelEdit").hidden=false;
-  actionStatus.textContent="Editing "+action.name;
-  document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
-}
-function clearEditor(){
-  editingIndex=-1;document.getElementById("actionName").value="";
-  document.getElementById("actionFace").value="-1";initializeRoutines();
-  document.getElementById("cancelEdit").hidden=true;
-}
-async function postAction(path,values){
-  const body=new URLSearchParams(values);
-  const response=await fetch(path,{method:"POST",
-    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-  return result;
-}
-document.getElementById("saveAction").addEventListener("click",async()=>{
-  const name=document.getElementById("actionName").value.trim();
-  if(!name){actionStatus.textContent="Enter an action name.";return;}
-  try{
-    actionStatus.textContent="Saving action...";
-    await postAction("/api/actions",{index:String(editingIndex),name,
-      gesture:document.getElementById("actionFace").value,
-      enter:routinePayload("enter"),loop:routinePayload("loop"),exit:routinePayload("exit")});
-    clearEditor();await loadActions();actionStatus.textContent="Action saved.";
-  }catch(error){actionStatus.textContent="Action not saved: "+error.message;}
-});
-document.getElementById("cancelEdit").addEventListener("click",()=>{
-  clearEditor();actionStatus.textContent="Edit cancelled.";
-});
-async function runAction(index){
-  try{
-    const result=await postAction("/api/actions/run",{index:String(index)});
-    actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
-  }catch(error){actionStatus.textContent="Unable to run action: "+error.message;}
-}
-async function updateActionStatus(){
-  try{
-    const response=await fetch("/api/actions/status",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    const previousActionIndex=runningActionIndex;
-    runningActionIndex=result.runningIndex;
-    document.querySelectorAll("[data-run-index]").forEach(button=>{
-      const running=Number(button.dataset.runIndex)===runningActionIndex;
-      const name=button.dataset.actionName;
-      const icon=running?"stop":"run";
-      button.dataset.action=icon;
-      button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
-      button.title=(running?"Stop ":"Run ")+name;
-      button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[icon]+'</svg>';
-    });
-    if(runningActionIndex>=0)actionStatus.textContent="An action is running. Select Stop to run its Exit routine.";
-    else if(previousActionIndex>=0)actionStatus.textContent="Action stopped.";
-  }catch(error){actionStatus.textContent="Unable to check action status: "+error.message;}
-}
-async function deleteAction(index){
-  if(!confirm("Delete this action?"))return;
-  try{
-    await postAction("/api/actions/delete",{index:String(index)});
-    await loadActions();actionStatus.textContent="Action deleted.";
-  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
-}
-initializeRoutines();
-async function initializeActionsPage(){
-  try{
-    const actions=await loadActions();
-    const editParameter=new URLSearchParams(location.search).get("edit");
-    if(editParameter!==null){
-      const editIndex=Number(editParameter);
-      if(Number.isInteger(editIndex)&&editIndex>=0&&editIndex<actions.length)
-        editAction(editIndex,actions[editIndex]);
-    }
-  }catch(error){
-    document.getElementById("savedActions").textContent="Unable to load actions: "+error.message;
-  }
-}
-initializeActionsPage();
-updateActionStatus();setInterval(updateActionStatus,2000);
-</script></body></html>
-)HTML";
-
-// Calibration uses discrete relative steps and polls the background-save status.
-const char CALIBRATION_PAGE[] PROGMEM = R"HTML(
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12243a"><title>Joint Calibration</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
-main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
-a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
-h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:#aabbd0;line-height:1.5}.joint{padding:16px;margin:14px 0;border:1px solid #263d58;
-border-radius:18px;background:#12243a}.heading{display:flex;align-items:center;
-justify-content:space-between;gap:12px;margin-bottom:12px}.value{font-variant-numeric:tabular-nums}
-.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.steps button{min-height:44px;border:1px solid #38516d;border-radius:12px;
-background:#1a2e47;color:#fff;font-size:1rem;font-weight:700;touch-action:manipulation}
-.steps button:active{background:#24618a}.steps button:disabled{opacity:.5}
-.status{min-height:24px;text-align:center}
-</style></head><body><main>
-<a class="back" href="/">&#8592; Home</a><h1>Joint calibration</h1>
-<p>Tap an adjustment to change an offset. Each tap is applied immediately and saved in the background; offsets stay within -45&#176; to +45&#176;. Stop walking or dancing first.</p>
-<section class="joint" data-joint="left-foot" data-label="Left foot">
-<div class="heading"><strong>Left foot</strong><span class="value" id="value-left-foot">--</span></div>
-<div class="steps"></div></section>
-<section class="joint" data-joint="left-leg" data-label="Left leg">
-<div class="heading"><strong>Left leg</strong><span class="value" id="value-left-leg">--</span></div>
-<div class="steps"></div></section>
-<section class="joint" data-joint="right-foot" data-label="Right foot">
-<div class="heading"><strong>Right foot</strong><span class="value" id="value-right-foot">--</span></div>
-<div class="steps"></div></section>
-<section class="joint" data-joint="right-leg" data-label="Right leg">
-<div class="heading"><strong>Right leg</strong><span class="value" id="value-right-leg">--</span></div>
-<div class="steps"></div></section>
-<p id="status" class="status" role="status">Loading offsets...</p></main>
-<script>
-const statusText=document.getElementById("status");
-const offsetSteps=[-10,-5,-2,-1,1,2,5,10];
-const jointCards=[...document.querySelectorAll(".joint")];
-const offsetCommandQueue=[];
-const maxPendingOffsetCommands=16;
-let saveStatusRequest=0;
-let pendingOffsetRequests=0;
-let failedOffsetRequests=0;
-let sendingOffsetCommand=false;
-
-function setValue(joint,value){
-  const element=document.getElementById("value-"+joint);
-  const offset=Math.max(-45,Math.min(45,Number(value)));
-  element.dataset.offset=String(offset);
-  element.textContent=offset.toFixed(1)+"\u00b0";
-}
-
-async function loadOffsets(requestId){
-  const response=await fetch("/api/offsets",{cache:"no-store"});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-  if(requestId!==undefined&&requestId!==saveStatusRequest)return;
-  jointCards.forEach(card=>{
-    const joint=card.dataset.joint;
-    if(!Object.prototype.hasOwnProperty.call(result,joint))throw new Error("Missing "+joint);
-    setValue(joint,result[joint]);
-  });
-}
-
-// A step POST applies the servo immediately; this poll reports the later flash-save result.
-async function monitorOffsetSave(requestId,requestFailed){
-  while(requestId===saveStatusRequest){
-    try{
-      const response=await fetch("/api/offset/status",{cache:"no-store"});
-      const result=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-      if(requestId!==saveStatusRequest)return;
-      if(result.pending===0){
-        statusText.textContent=result.failed
-          ?"Offset applied, but at least one save failed."
-          :requestFailed
-            ?"Some update requests failed; current offsets are shown."
-            :"Offsets applied and saved";
-        return;
-      }
-      statusText.textContent=requestFailed
-        ?"Saving accepted updates; some requests failed."
-        :"Offset applied; saving to device...";
-      await new Promise(resolve=>setTimeout(resolve,1000));
-    }catch(error){
-      if(requestId===saveStatusRequest)
-        statusText.textContent="Unable to check offset save status.";
-      return;
-    }
-  }
-}
-
-async function postOffsetStep(joint,step){
-  const response=await fetch("/api/offset",{method:"POST",
-    headers:{"Content-Type":"application/x-www-form-urlencoded"},
-    body:new URLSearchParams({joint,step:String(step)})});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-}
-
-async function reconcileOffsetRequests(requestId,requestFailed){
-  try{
-    await loadOffsets(requestId);
-  }catch(error){
-    if(requestId===saveStatusRequest)
-      statusText.textContent="Unable to confirm joint offsets: "+error.message;
-    return;
-  }
-  if(requestId!==saveStatusRequest)return;
-  statusText.textContent=requestFailed
-    ?"Some update requests failed; checking saved offsets..."
-    :"Offset applied; saving to device...";
-  monitorOffsetSave(requestId,requestFailed);
-}
-
-function saveStep(joint,step,card){
-  if(pendingOffsetRequests>=maxPendingOffsetCommands){
-    statusText.textContent="Please wait for pending adjustments to finish.";
-    return;
-  }
-  if(pendingOffsetRequests===0)failedOffsetRequests=0;
-  pendingOffsetRequests++;
-  saveStatusRequest++;
-  const stepText=(step>0?"+":"")+step+"\u00b0";
-  const valueElement=document.getElementById("value-"+joint);
-  const currentOffset=Number(valueElement.dataset.offset);
-  setValue(joint,currentOffset+step);
-  statusText.textContent="Sending "+stepText+" adjustment to "+card.dataset.label+"...";
-
-  // Keep taps responsive but send only one HTTP request at a time.
-  offsetCommandQueue.push({joint,step});
-  processOffsetCommandQueue();
-}
-
-async function processOffsetCommandQueue(){
-  if(sendingOffsetCommand)return;
-  sendingOffsetCommand=true;
-  while(offsetCommandQueue.length>0){
-    const command=offsetCommandQueue.shift();
-    try{
-      await postOffsetStep(command.joint,command.step);
-    }catch(error){
-      failedOffsetRequests++;
-      statusText.textContent="Offset request failed: "+error.message;
-    }finally{
-      pendingOffsetRequests--;
-    }
-  }
-  sendingOffsetCommand=false;
-  if(pendingOffsetRequests===0){
-    reconcileOffsetRequests(saveStatusRequest,failedOffsetRequests>0);
-  }
-}
-jointCards.forEach(card=>{
-  const joint=card.dataset.joint;
-  const buttons=card.querySelector(".steps");
-  offsetSteps.forEach(step=>{
-    const button=document.createElement("button");
-    button.type="button";
-    button.textContent=(step>0?"+":"")+step;
-    button.setAttribute("aria-label","Adjust "+card.dataset.label+" offset by "+
-      (step>0?"+":"")+step+" degrees");
-    button.addEventListener("click",()=>saveStep(joint,step,card));
-    buttons.appendChild(button);
-  });
-  card.querySelectorAll("button").forEach(button=>button.disabled=true);
-});
-loadOffsets().then(()=>{
-  statusText.textContent="Ready";
-  jointCards.forEach(card=>card.querySelectorAll("button").forEach(button=>button.disabled=false));
-}).catch(error=>{statusText.textContent="Unable to load joint offsets: "+error.message;});
-</script></body></html>
-)HTML";
-
-const char SETTINGS_PAGE[] PROGMEM = R"HTML(
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12243a"><title>Settings</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
-main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
-a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
-h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:#aabbd0;line-height:1.5}.group{padding:16px;margin:14px 0;border:1px solid #263d58;
-border-radius:18px;background:#12243a}.group h2{font-size:1.1rem;margin:0 0 14px}
-label{display:block;margin:12px 0 6px;font-weight:650}
-input{width:100%;min-height:46px;padding:10px 12px;border:1px solid #38516d;
-border-radius:12px;background:#0b1524;color:#edf4ff;font:inherit}
-.hint{font-size:.88rem;margin:5px 0 0}.check{display:flex;align-items:center;gap:10px;
-font-weight:500}.check input{width:20px;min-height:20px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
-button{width:100%;min-height:52px;margin-top:12px;border:0;border-radius:14px;
-background:#51c6f2;color:#071827;font:inherit;font-weight:750}
-button:disabled{opacity:.55}.status{min-height:24px;text-align:center}
-</style></head><body><main>
-<a class="back" href="/">&#8592; Home</a><h1>Settings</h1>
-<p>Changes are saved on the robot. Wi-Fi changes may disconnect this page.</p>
-<form id="settings">
-<section class="group"><h2>Robot and Wi-Fi</h2>
-<label for="robotName">Robot name</label>
-<input id="robotName" name="robotName" required maxlength="32"
-pattern="[A-Za-z0-9 _-]+" autocomplete="off">
-<p class="hint">Used as the Wi-Fi access point name and page title. Spaces are removed from the device hostname.</p>
-<label for="apPassword">Access point password</label>
-<input id="apPassword" name="apPassword" type="password" minlength="8" maxlength="63"
-autocomplete="new-password" placeholder="Leave blank to keep current password">
-<label class="check"><input id="showApPassword" type="checkbox">
-Show access point password</label>
-<label class="check"><input id="clearApPassword" type="checkbox">
-Use an open access point (no password)</label>
-<p class="hint">To keep the current password, leave the field blank.</p>
-<label for="stationSsid">Station Wi-Fi network name</label>
-<input id="stationSsid" name="stationSsid" required maxlength="32" autocomplete="off">
-<label for="stationPassword">Station Wi-Fi password</label>
-<input id="stationPassword" name="stationPassword" type="password" maxlength="63"
-autocomplete="new-password" placeholder="Leave blank to keep current password">
-<label class="check"><input id="clearStationPassword" type="checkbox">
-Clear station password (use an open network)</label>
-</section>
-<section class="group"><h2>Time and battery</h2>
-<div class="grid">
-<div><label for="timezoneOffsetMinutes">UTC offset (minutes)</label>
-<input id="timezoneOffsetMinutes" name="timezoneOffsetMinutes" type="number"
-min="-720" max="840" step="15" required></div>
-<div><label for="daylightOffsetMinutes">Daylight offset (minutes)</label>
-<input id="daylightOffsetMinutes" name="daylightOffsetMinutes" type="number"
-min="-120" max="120" step="15" required></div>
-</div>
-<label for="batteryMinVoltage">Low-battery threshold (volts)</label>
-<input id="batteryMinVoltage" name="batteryMinVoltage" type="number"
-min="2.5" max="4.2" step="0.1" required>
-</section>
-<button id="save" type="submit">Save settings</button>
-</form><p id="status" class="status" role="status">Loading settings...</p>
-</main><script>
-const form=document.getElementById("settings");
-const statusText=document.getElementById("status");
-const saveButton=document.getElementById("save");
-const stationPasswordInput=form.elements.stationPassword;
-const clearStationPassword=document.getElementById("clearStationPassword");
-const apPasswordInput=form.elements.apPassword;
-const clearApPassword=document.getElementById("clearApPassword");
-document.getElementById("showApPassword").addEventListener("change",event=>{
-  apPasswordInput.type=event.target.checked?"text":"password";
-});
-clearApPassword.addEventListener("change",()=>{
-  if(clearApPassword.checked)apPasswordInput.value="";
-  apPasswordInput.disabled=clearApPassword.checked;
-});
-clearStationPassword.addEventListener("change",()=>{
-  if(clearStationPassword.checked)stationPasswordInput.value="";
-  stationPasswordInput.disabled=clearStationPassword.checked;
-});
-async function loadSettings(){
-  const response=await fetch("/api/settings",{cache:"no-store"});
-  const settings=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(settings.error||("HTTP "+response.status));
-  ["robotName","stationSsid","timezoneOffsetMinutes","daylightOffsetMinutes",
-   "batteryMinVoltage"].forEach(name=>form.elements[name].value=settings[name]);
-  clearApPassword.checked=settings.apOpen;
-  apPasswordInput.disabled=clearApPassword.checked;
-  document.title=settings.robotName+" Settings";
-  statusText.textContent="Ready";
-}
-form.addEventListener("submit",async event=>{
-  event.preventDefault();
-  saveButton.disabled=true;
-  statusText.textContent="Saving settings...";
-  const body=new URLSearchParams();
-  ["robotName","apPassword","stationSsid","stationPassword",
-   "timezoneOffsetMinutes","daylightOffsetMinutes","batteryMinVoltage"]
-    .forEach(name=>body.set(name,form.elements[name].value));
-  body.set("clearApPassword",clearApPassword.checked?"1":"0");
-  body.set("clearStationPassword",clearStationPassword.checked?"1":"0");
-  try{
-    const response=await fetch("/api/settings",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    form.elements.apPassword.value="";
-    form.elements.stationPassword.value="";
-    statusText.textContent="Saved. Wi-Fi changes are applying; reconnect if disconnected.";
-    document.title=form.elements.robotName.value+" Settings";
-  }catch(error){
-    statusText.textContent="Settings were not saved: "+error.message;
-  }finally{saveButton.disabled=false;}
-});
-loadSettings().catch(error=>{statusText.textContent="Unable to load settings: "+error.message;});
-</script></body></html>
-)HTML";
 
 // Convert the public joint names used by the page into firmware joint IDs.
 bool parseJoint(const String& name, SelectedJoint* joint) {
@@ -1821,6 +616,22 @@ void handleGetCustomActionStatus() {
   wifiServer.send(200, "application/json", response);
 }
 
+bool routineWithinJointAngleLimits(const CustomActionRoutine& routine,
+                                   const uint8_t jointMaxAngles[4]) {
+  for (uint8_t index = 0; index < routine.commandCount; ++index) {
+    const CustomActionCommand& command = routine.commands[index];
+    if (command.type != CUSTOM_ACTION_JOINT_COMMAND) {
+      continue;
+    }
+    const int maximumAngle = jointMaxAngles[command.target];
+    if (command.angleDegrees < -maximumAngle ||
+        command.angleDegrees > maximumAngle) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void handleSaveCustomAction() {
   if (customActionStatusHandler != nullptr &&
       customActionStatusHandler() >= 0) {
@@ -1867,6 +678,22 @@ void handleSaveCustomAction() {
     return;
   }
   definition.gestureFace = static_cast<int8_t>(gesture);
+
+  ChikoSettings settings;
+  if (!getChikoSettings(&settings)) {
+    wifiServer.send(500, "application/json", "{\"error\":\"settings unavailable\"}");
+    return;
+  }
+  if (!routineWithinJointAngleLimits(definition.enterRoutine,
+                                     settings.jointMaxAngles) ||
+      !routineWithinJointAngleLimits(definition.loopRoutine,
+                                     settings.jointMaxAngles) ||
+      !routineWithinJointAngleLimits(definition.exitRoutine,
+                                     settings.jointMaxAngles)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"a joint command exceeds its configured angle limit\"}");
+    return;
+  }
 
   if (index < 0) {
     actions.actions[actions.count++] = definition;
@@ -2177,25 +1004,31 @@ void handleGetDashboardStatus() {
   wifiServer.send(200, "application/json", response);
 }
 
-// Stream the flash-resident pages instead of copying their markup into RAM.
+void sendCompressedPage(const uint8_t* page, size_t length) {
+  wifiServer.sendHeader("Content-Encoding", "gzip");
+  wifiServer.send_P(200, "text/html; charset=utf-8",
+                    reinterpret_cast<PGM_P>(page), length);
+}
+
 void handleRemotePage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
-  wifiServer.send_P(200, "text/html; charset=utf-8", REMOTE_PAGE);
+  sendCompressedPage(REMOTE_PAGE_GZIP, sizeof(REMOTE_PAGE_GZIP));
 }
 
 void handleCustomActionsPage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
-  wifiServer.send_P(200, "text/html; charset=utf-8", CUSTOM_ACTIONS_PAGE);
+  sendCompressedPage(CUSTOM_ACTIONS_PAGE_GZIP,
+                    sizeof(CUSTOM_ACTIONS_PAGE_GZIP));
 }
 
 void handleCalibrationPage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
-  wifiServer.send_P(200, "text/html; charset=utf-8", CALIBRATION_PAGE);
+  sendCompressedPage(CALIBRATION_PAGE_GZIP, sizeof(CALIBRATION_PAGE_GZIP));
 }
 
 void handleSettingsPage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
-  wifiServer.send_P(200, "text/html; charset=utf-8", SETTINGS_PAGE);
+  sendCompressedPage(SETTINGS_PAGE_GZIP, sizeof(SETTINGS_PAGE_GZIP));
 }
 
 void handleGetSettings() {
@@ -2206,7 +1039,7 @@ void handleGetSettings() {
   }
 
   String response;
-  response.reserve(192);
+  response.reserve(280);
   response += F("{\"robotName\":");
   appendJsonString(response, settings.robotName);
   response += F(",\"stationSsid\":");
@@ -2219,6 +1052,19 @@ void handleGetSettings() {
   response += String(settings.daylightOffsetMinutes);
   response += F(",\"batteryMinVoltage\":");
   response += String(settings.batteryMinVoltage, 2);
+  response += F(",\"maxServoSpeedPercent\":");
+  response += String(settings.maxServoSpeedPercent);
+  response += F(",\"jointMaxAngles\":[");
+  for (uint8_t index = 0; index < sizeof(settings.jointMaxAngles); ++index) {
+    if (index != 0) {
+      response += ',';
+    }
+    response += String(settings.jointMaxAngles[index]);
+  }
+  response += F("],\"wifiBootMode\":");
+  response += String(settings.wifiBootMode);
+  response += F(",\"captivePortalEnabled\":");
+  response += settings.captivePortalEnabled ? F("true") : F("false");
   response += F("}");
 
   wifiServer.sendHeader("Cache-Control", "no-store");
@@ -2389,6 +1235,10 @@ void handleSaveSettings() {
 
   long timezoneOffsetMinutes;
   long daylightOffsetMinutes;
+  long maxServoSpeedPercent;
+  long jointMaxAngles[4];
+  long wifiBootMode;
+  long captivePortalEnabled;
   float batteryMinVoltage;
   if (!parseSettingInteger(wifiServer.arg("timezoneOffsetMinutes"),
                            &timezoneOffsetMinutes) ||
@@ -2396,17 +1246,45 @@ void handleSaveSettings() {
                            &daylightOffsetMinutes) ||
       !parseSettingFloat(wifiServer.arg("batteryMinVoltage"),
                          &batteryMinVoltage) ||
+      !parseSettingInteger(wifiServer.arg("maxServoSpeedPercent"),
+                           &maxServoSpeedPercent) ||
+      !parseSettingInteger(wifiServer.arg("wifiBootMode"), &wifiBootMode) ||
+      !parseSettingInteger(wifiServer.arg("captivePortalEnabled"),
+                           &captivePortalEnabled) ||
       timezoneOffsetMinutes < -720 || timezoneOffsetMinutes > 840 ||
-      daylightOffsetMinutes < -120 || daylightOffsetMinutes > 120) {
+      daylightOffsetMinutes < -120 || daylightOffsetMinutes > 120 ||
+      maxServoSpeedPercent < 1 || maxServoSpeedPercent > 100 ||
+      wifiBootMode < CHIKO_WIFI_BOOT_STATION ||
+      wifiBootMode > CHIKO_WIFI_BOOT_ACCESS_POINT ||
+      captivePortalEnabled < 0 || captivePortalEnabled > 1) {
     wifiServer.send(400, "application/json",
-                    "{\"error\":\"time or battery setting is invalid\"}");
+                    "{\"error\":\"one or more settings are invalid\"}");
     return;
+  }
+  const char* jointAngleFields[] = {"leftFootMaxAngle", "rightFootMaxAngle",
+                                    "leftLegMaxAngle", "rightLegMaxAngle"};
+  for (uint8_t index = 0; index < 4; ++index) {
+    if (!parseSettingInteger(wifiServer.arg(jointAngleFields[index]),
+                             &jointMaxAngles[index]) ||
+        jointMaxAngles[index] < 0 || jointMaxAngles[index] > 90) {
+      wifiServer.send(400, "application/json",
+                      "{\"error\":\"joint angle limits must be 0 to 90 degrees\"}");
+      return;
+    }
   }
   settings.timezoneOffsetMinutes =
       static_cast<int16_t>(timezoneOffsetMinutes);
   settings.daylightOffsetMinutes =
       static_cast<int16_t>(daylightOffsetMinutes);
   settings.batteryMinVoltage = batteryMinVoltage;
+  settings.maxServoSpeedPercent = static_cast<uint8_t>(maxServoSpeedPercent);
+  for (uint8_t index = 0; index < 4; ++index) {
+    settings.jointMaxAngles[index] =
+        static_cast<uint8_t>(jointMaxAngles[index]);
+  }
+  settings.wifiBootMode = static_cast<uint8_t>(wifiBootMode);
+  settings.captivePortalEnabled =
+      static_cast<uint8_t>(captivePortalEnabled);
 
   if (!saveChikoSettings(&settings)) {
     wifiServer.send(400, "application/json",
@@ -2414,6 +1292,7 @@ void handleSaveSettings() {
     return;
   }
 
+  applyJointMotionLimits(settings.maxServoSpeedPercent, settings.jointMaxAngles);
   wifiServer.send(200, "application/json", "{\"ok\":true}");
   applySystemClockSettings();
   requestWifiSettingsApply();
@@ -2882,12 +1761,22 @@ void handleUnknownPage() {
     wifiServer.send(404, "application/json", "{\"error\":\"not found\"}");
     return;
   }
+  if (WiFi.getMode() == WIFI_AP) {
+    ChikoSettings settings;
+    if (!getChikoSettings(&settings) || !settings.captivePortalEnabled) {
+      wifiServer.send(404, "text/plain", "not found");
+      return;
+    }
+  }
   wifiServer.sendHeader("Location", "/", true);
   wifiServer.send(302, "text/plain", "");
 }
 
 void serviceCaptivePortalDns() {
-  if (WiFi.getMode() != WIFI_AP) {
+  ChikoSettings settings;
+  const bool captivePortalEnabled =
+      getChikoSettings(&settings) && settings.captivePortalEnabled != 0;
+  if (WiFi.getMode() != WIFI_AP || !captivePortalEnabled) {
     if (captiveDnsStarted) {
       captiveDnsServer.stop();
       captiveDnsStarted = false;

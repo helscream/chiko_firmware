@@ -182,7 +182,10 @@ void requestWifiSettingsApply(void) {
 }
 
 void initialize_Wifi(void) {
-  accessPointModeRequested = false;
+  ChikoSettings settings;
+  accessPointModeRequested =
+      getChikoSettings(&settings) &&
+      settings.wifiBootMode == CHIKO_WIFI_BOOT_ACCESS_POINT;
   if (wifiConnectionTaskHandle == nullptr) {
     const BaseType_t result = xTaskCreatePinnedToCore(
         WifiConnectionTask, "WifiConnectionTask", 10000, nullptr, 1,
