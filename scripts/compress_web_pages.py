@@ -11,6 +11,7 @@ output_dir.mkdir(parents=True, exist_ok=True)
 pages = (
     ("REMOTE_PAGE_GZIP", "remote.html"),
     ("CUSTOM_ACTIONS_PAGE_GZIP", "actions.html"),
+    ("ACTS_PAGE_GZIP", "acts.html"),
     ("CALIBRATION_PAGE_GZIP", "calibration.html"),
     ("SETTINGS_PAGE_GZIP", "settings.html"),
 )

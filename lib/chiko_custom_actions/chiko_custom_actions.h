@@ -10,6 +10,10 @@ constexpr uint8_t CUSTOM_ACTION_MAX_ACTIONS = 6;
 constexpr uint8_t CUSTOM_ACTION_MAX_COMMANDS = 12;
 constexpr size_t CUSTOM_ACTION_NAME_CAPACITY = 25;
 constexpr int8_t CUSTOM_ACTION_NO_GESTURE = -1;
+constexpr uint8_t CUSTOM_ACT_MAX_ACTS = 6;
+constexpr uint8_t CUSTOM_ACT_MAX_STEPS = 12;
+constexpr uint8_t CUSTOM_ACT_MAX_LOOP_COUNT = 100;
+constexpr size_t CUSTOM_ACT_NAME_CAPACITY = 25;
 
 enum CustomActionCommandType : uint8_t {
   CUSTOM_ACTION_JOINT_COMMAND,
@@ -48,9 +52,31 @@ struct CustomActionCollection {
   CustomActionDefinition actions[CUSTOM_ACTION_MAX_ACTIONS];
 };
 
+struct CustomActStep {
+  char actionName[CUSTOM_ACTION_NAME_CAPACITY];
+  uint8_t loopCount;
+  uint8_t runEnter;
+  uint8_t runExit;
+};
+
+struct CustomActDefinition {
+  char name[CUSTOM_ACT_NAME_CAPACITY];
+  uint8_t stepCount;
+  CustomActStep steps[CUSTOM_ACT_MAX_STEPS];
+};
+
+struct CustomActCollection {
+  uint8_t count;
+  CustomActDefinition acts[CUSTOM_ACT_MAX_ACTS];
+};
+
 bool initializeCustomActions(void);
 bool getCustomActions(CustomActionCollection* actions);
 bool saveCustomActions(const CustomActionCollection* actions);
 bool isValidCustomActionCollection(const CustomActionCollection& actions);
+bool initializeCustomActs(void);
+bool getCustomActs(CustomActCollection* acts);
+bool saveCustomActs(const CustomActCollection* acts);
+bool isValidCustomActCollection(const CustomActCollection& acts);
 
 #endif

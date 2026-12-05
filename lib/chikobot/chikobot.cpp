@@ -65,6 +65,7 @@ TaskHandle_t remoteControlTaskHandle = nullptr;
 TaskHandle_t customActionTaskHandle = nullptr;
 portMUX_TYPE customActionMux = portMUX_INITIALIZER_UNLOCKED;
 int8_t runningCustomActionIndex = -1;
+int8_t runningCustomActIndex = -1;
 bool customActionStarting = false;
 bool customActionStopRequested = false;
 bool remoteControlStarting = false;
@@ -72,6 +73,9 @@ bool walkingActionStarting = false;
 bool danceActionStarting = false;
 bool jointsPowerChanging = false;
 CustomActionDefinition activeCustomAction = {};
+CustomActDefinition activeCustomAct = {};
+CustomActionCollection activeCustomActActions = {};
+bool activeCustomActMode = false;
 // Variables for interrupt and timing
 //volatile bool actionReady = false;
 
@@ -90,6 +94,7 @@ void handleRightDoubleTap(void);
 void handleFrontDoubleTap(void);
 void handleBackDoubleTap(void);
 bool triggerCustomAction(uint8_t index);
+bool triggerCustomAct(uint8_t index);
 bool setWifiJointPower(bool enabled);
 void bindCustomActionGestures(void);
 
@@ -335,6 +340,18 @@ void clearCustomEyesState(void) {
   eyeDirection = LOOK_STRAIGHT;
 }
 
+bool findCustomActionByName(const CustomActionCollection& actions,
+                            const char* name,
+                            CustomActionDefinition* action) {
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    if (strcmp(actions.actions[index].name, name) == 0) {
+      *action = actions.actions[index];
+      return true;
+    }
+  }
+  return false;
+}
+
 bool executeCustomActionRoutine(const CustomActionRoutine& routine,
                                 bool checkStopRequest) {
   for (uint8_t index = 0; index < routine.commandCount; ++index) {
@@ -361,23 +378,69 @@ bool executeCustomActionRoutine(const CustomActionRoutine& routine,
   return true;
 }
 
-void customActionTask(void*) {
-  const CustomActionDefinition action = activeCustomAction;
-  executeCustomActionRoutine(action.enterRoutine, true);
-  while (customActionShouldContinue()) {
-    executeCustomActionRoutine(action.loopRoutine, true);
-    vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+void executeCustomAct(const CustomActDefinition& act,
+                      const CustomActionCollection& actions) {
+  for (uint8_t stepIndex = 0; stepIndex < act.stepCount; ++stepIndex) {
+    if (!customActionShouldContinue()) {
+      break;
+    }
+    const CustomActStep& step = act.steps[stepIndex];
+    CustomActionDefinition action = {};
+    if (!findCustomActionByName(actions, step.actionName, &action)) {
+      chikoLog(LOG_TAG, "Act references a missing custom action: %s",
+               step.actionName);
+      break;
+    }
+
+    bool interrupted = false;
+    if (step.runEnter != 0 &&
+        !executeCustomActionRoutine(action.enterRoutine, true)) {
+      interrupted = true;
+    }
+    for (uint8_t iteration = 0;
+         !interrupted && iteration < step.loopCount; ++iteration) {
+      if (!customActionShouldContinue() ||
+          !executeCustomActionRoutine(action.loopRoutine, true)) {
+        interrupted = true;
+        break;
+      }
+      vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+    }
+    if (step.runExit != 0) {
+      executeCustomActionRoutine(action.exitRoutine, false);
+    }
+    if (interrupted || !customActionShouldContinue()) {
+      break;
+    }
   }
-  executeCustomActionRoutine(action.exitRoutine, false);
+}
+
+void customActionTask(void*) {
+  const bool isAct = activeCustomActMode;
+  const CustomActionDefinition action = activeCustomAction;
+  const CustomActDefinition act = activeCustomAct;
+  const CustomActionCollection actActions = activeCustomActActions;
+  if (isAct) {
+    executeCustomAct(act, actActions);
+  } else {
+    executeCustomActionRoutine(action.enterRoutine, true);
+    while (customActionShouldContinue()) {
+      executeCustomActionRoutine(action.loopRoutine, true);
+      vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+    }
+    executeCustomActionRoutine(action.exitRoutine, false);
+  }
   waitTillAllJointsAvailable();
   clearCustomEyesState();
 
   portENTER_CRITICAL(&customActionMux);
   runningCustomActionIndex = -1;
+  runningCustomActIndex = -1;
   customActionTaskHandle = nullptr;
   customActionStopRequested = false;
+  activeCustomActMode = false;
   portEXIT_CRITICAL(&customActionMux);
-  chikoLog(LOG_TAG, "Custom action stopped.");
+  chikoLog(LOG_TAG, isAct ? "Custom Act finished." : "Custom action stopped.");
   vTaskDelete(nullptr);
 }
 
@@ -388,9 +451,17 @@ int8_t getRunningCustomActionIndex(void) {
   return index;
 }
 
+int8_t getRunningCustomActIndex(void) {
+  portENTER_CRITICAL(&customActionMux);
+  const int8_t index = runningCustomActIndex;
+  portEXIT_CRITICAL(&customActionMux);
+  return index;
+}
+
 bool stopCustomAction(void) {
   portENTER_CRITICAL(&customActionMux);
-  const bool stopping = runningCustomActionIndex >= 0;
+  const bool stopping =
+      runningCustomActionIndex >= 0 || runningCustomActIndex >= 0;
   if (stopping) {
     customActionStopRequested = true;
   }
@@ -400,6 +471,10 @@ bool stopCustomAction(void) {
 
 bool triggerCustomAction(uint8_t index) {
   portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActIndex >= 0) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
   if (runningCustomActionIndex >= 0) {
     const bool isSameAction =
         runningCustomActionIndex == static_cast<int8_t>(index);
@@ -417,7 +492,8 @@ bool triggerCustomAction(uint8_t index) {
   }
 
   portENTER_CRITICAL(&customActionMux);
-  if (runningCustomActionIndex >= 0 || customActionStarting ||
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
       remoteControlStarting || remoteControlTaskHandle != nullptr ||
       walkingActionStarting || danceActionStarting ||
       chikoWalkAction.actionTaskHandle != nullptr ||
@@ -427,6 +503,7 @@ bool triggerCustomAction(uint8_t index) {
     return false;
   }
   activeCustomAction = actions.actions[index];
+  activeCustomActMode = false;
   runningCustomActionIndex = static_cast<int8_t>(index);
   customActionStarting = true;
   customActionStopRequested = false;
@@ -451,6 +528,83 @@ bool triggerCustomAction(uint8_t index) {
     return false;
   }
   chikoLog(LOG_TAG, "Started custom action: %s", activeCustomAction.name);
+  return true;
+}
+
+bool triggerCustomAct(uint8_t index) {
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  if (runningCustomActIndex >= 0) {
+    const bool isSameAct =
+        runningCustomActIndex == static_cast<int8_t>(index);
+    if (isSameAct && !customActionStarting) {
+      customActionStopRequested = true;
+    }
+    portEXIT_CRITICAL(&customActionMux);
+    return isSameAct && !customActionStarting;
+  }
+  portEXIT_CRITICAL(&customActionMux);
+
+  CustomActCollection acts;
+  CustomActionCollection actions;
+  if (!getCustomActs(&acts) || index >= acts.count ||
+      !getCustomActions(&actions)) {
+    return false;
+  }
+  for (uint8_t stepIndex = 0; stepIndex < acts.acts[index].stepCount;
+       ++stepIndex) {
+    CustomActionDefinition action = {};
+    if (!findCustomActionByName(actions,
+                                acts.acts[index].steps[stepIndex].actionName,
+                                &action)) {
+      chikoLog(LOG_TAG, "Act references a missing custom action: %s",
+               acts.acts[index].steps[stepIndex].actionName);
+      return false;
+    }
+  }
+
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || danceActionStarting ||
+      chikoWalkAction.actionTaskHandle != nullptr ||
+      chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
+      !areJointsActive()) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  activeCustomAct = acts.acts[index];
+  activeCustomActActions = actions;
+  activeCustomActMode = true;
+  runningCustomActIndex = static_cast<int8_t>(index);
+  customActionStarting = true;
+  customActionStopRequested = false;
+  portEXIT_CRITICAL(&customActionMux);
+
+  TaskHandle_t taskHandle = nullptr;
+  const BaseType_t result = xTaskCreatePinnedToCore(
+      customActionTask, "CustomAct", 8192, nullptr, 1, &taskHandle, 0);
+
+  portENTER_CRITICAL(&customActionMux);
+  customActionStarting = false;
+  if (result == pdPASS) {
+    customActionTaskHandle = taskHandle;
+  } else {
+    runningCustomActIndex = -1;
+    activeCustomActMode = false;
+    customActionStopRequested = false;
+  }
+  portEXIT_CRITICAL(&customActionMux);
+
+  if (result != pdPASS) {
+    chikoLog(LOG_TAG, "Failed to create custom Act task.");
+    return false;
+  }
+  chikoLog(LOG_TAG, "Started custom Act: %s", activeCustomAct.name);
   return true;
 }
 
@@ -533,7 +687,8 @@ void handleFrontDoubleTap(void) {
 
 void toggleWalkingAction(void) {
   portENTER_CRITICAL(&customActionMux);
-  if (runningCustomActionIndex >= 0 || customActionStarting ||
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
       remoteControlStarting || remoteControlTaskHandle != nullptr ||
       walkingActionStarting || danceActionStarting ||
       chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
@@ -563,7 +718,8 @@ void toggleWalkingAction(void) {
 
 void startDanceAction(void) {
   portENTER_CRITICAL(&customActionMux);
-  if (runningCustomActionIndex >= 0 || customActionStarting ||
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
       remoteControlStarting || remoteControlTaskHandle != nullptr ||
       walkingActionStarting || danceActionStarting ||
       chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
@@ -671,7 +827,8 @@ bool setWifiJointPower(bool enabled) {
     portEXIT_CRITICAL(&customActionMux);
     return true;
   }
-  if (runningCustomActionIndex >= 0 || customActionStarting ||
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
       remoteControlStarting || remoteControlTaskHandle != nullptr ||
       walkingActionStarting || chikoWalkAction.actionTaskHandle != nullptr ||
       danceActionStarting || chikoDanceAction.actionTaskHandle != nullptr) {
@@ -722,7 +879,8 @@ bool applyWifiRemoteCommand(const char* direction) {
   }
 
   portENTER_CRITICAL(&customActionMux);
-  if (runningCustomActionIndex >= 0 || customActionStarting ||
+  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+      customActionStarting ||
       remoteControlStarting || remoteControlTaskHandle != nullptr ||
       walkingActionStarting || danceActionStarting || jointsPowerChanging ||
       !areJointsActive()) {
@@ -759,7 +917,8 @@ bool wifiCalibrationReady(void) {
                      chikoWalkAction.actionTaskHandle == nullptr &&
                      !danceActionStarting &&
                      chikoDanceAction.actionTaskHandle == nullptr &&
-                     runningCustomActionIndex < 0 && !customActionStarting;
+                     runningCustomActionIndex < 0 &&
+                     runningCustomActIndex < 0 && !customActionStarting;
   portEXIT_CRITICAL(&customActionMux);
   return ready;
 }
@@ -835,6 +994,7 @@ void initilize_chikobot(void){
   chikoLog(LOG_TAG,"Chiko Here!");
   initializeChikoSettings();
   initializeCustomActions();
+  initializeCustomActs();
   pinMode(POWER_BUTTON_PIN, INPUT_PULLDOWN);
 	attachInterrupt(digitalPinToInterrupt(POWER_BUTTON_PIN), handleButtonInterrupt, CHANGE);
   // Check if woke from deep sleep
@@ -883,6 +1043,7 @@ void initilize_chikobot(void){
     setWifiCustomActionHandlers(triggerCustomAction, stopCustomAction,
                                 getRunningCustomActionIndex,
                                 customActionConfigurationChanged);
+    setWifiCustomActHandlers(triggerCustomAct, getRunningCustomActIndex);
     initialize_Wifi();
     chikoLog(LOG_TAG,"WiFi Initialized.");
 

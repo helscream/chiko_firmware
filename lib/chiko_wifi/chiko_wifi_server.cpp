@@ -10,6 +10,7 @@
 #include <freertos/task.h>
 #include <errno.h>
 #include <math.h>
+#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,23 +40,28 @@ WifiRemoteControlHandler remoteControlHandler = nullptr;
 WifiCalibrationReadyHandler calibrationReadyHandler = nullptr;
 WifiJointPowerHandler jointPowerHandler = nullptr;
 WifiCustomActionRunHandler customActionRunHandler = nullptr;
+WifiCustomActRunHandler customActRunHandler = nullptr;
 WifiCustomActionStopHandler customActionStopHandler = nullptr;
 WifiCustomEyeHandler customEyeHandler = nullptr;
 WifiCustomActionStatusHandler customActionStatusHandler = nullptr;
+WifiCustomActStatusHandler customActStatusHandler = nullptr;
 WifiCustomActionConfigChangedHandler customActionConfigChangedHandler = nullptr;
 const char LOG_TAG[] = "WIFI_SERVER";
 constexpr unsigned long CAPTIVE_DNS_RETRY_INTERVAL_MS = 5000;
+constexpr uint32_t WIFI_SERVER_TASK_STACK_SIZE = 10000;
 constexpr uint8_t PLAYGROUND_BUTTON_COUNT = 3;
 constexpr uint8_t PLAYGROUND_BUTTONS_VERSION = 1;
 constexpr size_t PLAYGROUND_BUTTON_LABEL_CAPACITY = 25;
 constexpr uint8_t PLAYGROUND_BUTTON_DISABLED = 0;
 constexpr uint8_t PLAYGROUND_BUTTON_ACTION = 1;
 constexpr uint8_t PLAYGROUND_BUTTON_EYES = 2;
+constexpr uint8_t PLAYGROUND_BUTTON_ACT = 3;
 constexpr uint8_t DIRECTION_PAD_BINDING_COUNT = 4;
 constexpr uint8_t DIRECTION_PAD_BINDINGS_VERSION = 1;
 constexpr uint8_t DIRECTION_PAD_UNASSIGNED = 0;
 constexpr uint8_t DIRECTION_PAD_ACTION = 1;
 constexpr uint8_t DIRECTION_PAD_LEGACY_DISABLED = 2;
+constexpr uint8_t DIRECTION_PAD_ACT = 3;
 const char PLAYGROUND_BUTTONS_NAMESPACE[] = "chiko_play";
 const char PLAYGROUND_BUTTONS_KEY[] = "buttons";
 const char DIRECTION_PAD_NAMESPACE[] = "chiko_dpad";
@@ -82,6 +88,14 @@ struct StoredDirectionPadBindings {
   uint8_t version;
   DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT];
 };
+
+bool customActionExists(const CustomActionCollection& actions,
+                        const char* name, uint8_t* index);
+bool customActExists(const CustomActCollection& acts,
+                     const char* name, uint8_t* index);
+bool customSequenceIsRunning();
+bool customActionIsUsedByAct(const char* actionName);
+bool customActIsUsedInPlayground(const char* actName);
 
 size_t boundedStringLength(const char* value, size_t capacity) {
   size_t length = 0;
@@ -125,10 +139,11 @@ bool isValidPlaygroundButtons(const PlaygroundButton* buttons) {
   for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
     const PlaygroundButton& button = buttons[index];
     if (!isValidPlaygroundLabel(button.label) ||
-        button.type > PLAYGROUND_BUTTON_EYES) {
+        button.type > PLAYGROUND_BUTTON_ACT) {
       return false;
     }
-    if (button.type == PLAYGROUND_BUTTON_ACTION) {
+    if (button.type == PLAYGROUND_BUTTON_ACTION ||
+        button.type == PLAYGROUND_BUTTON_ACT) {
       const size_t actionNameLength =
           boundedStringLength(button.actionName, sizeof(button.actionName));
       if (actionNameLength == 0 ||
@@ -199,10 +214,11 @@ bool savePlaygroundButtons(const PlaygroundButton* buttons) {
 bool isValidDirectionPadBindings(const DirectionPadBinding* bindings) {
   for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
     const DirectionPadBinding& binding = bindings[index];
-    if (binding.type > DIRECTION_PAD_LEGACY_DISABLED) {
+    if (binding.type > DIRECTION_PAD_ACT) {
       return false;
     }
-    if (binding.type == DIRECTION_PAD_ACTION) {
+    if (binding.type == DIRECTION_PAD_ACTION ||
+        binding.type == DIRECTION_PAD_ACT) {
       const size_t actionNameLength =
           boundedStringLength(binding.actionName, sizeof(binding.actionName));
       if (actionNameLength == 0 ||
@@ -246,7 +262,8 @@ bool loadDirectionPadBindings(DirectionPadBinding* bindings) {
   }
   memcpy(bindings, stored.bindings, sizeof(stored.bindings));
   for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
-    if (bindings[index].type != DIRECTION_PAD_ACTION) {
+    if (bindings[index].type != DIRECTION_PAD_ACTION &&
+        bindings[index].type != DIRECTION_PAD_ACT) {
       bindings[index].type = DIRECTION_PAD_UNASSIGNED;
       bindings[index].actionName[0] = '\0';
     }
@@ -275,6 +292,28 @@ bool saveDirectionPadBindings(const DirectionPadBinding* bindings) {
     chikoLog(LOG_TAG, "Failed to write direction pad settings.");
   }
   return saved;
+}
+
+bool customActIsUsedInPlayground(const char* actName) {
+  PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
+  DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
+  if (!loadPlaygroundButtons(buttons) ||
+      !loadDirectionPadBindings(bindings)) {
+    return true;
+  }
+  for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
+    if (buttons[index].type == PLAYGROUND_BUTTON_ACT &&
+        strcmp(buttons[index].actionName, actName) == 0) {
+      return true;
+    }
+  }
+  for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
+    if (bindings[index].type == DIRECTION_PAD_ACT &&
+        strcmp(bindings[index].actionName, actName) == 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Keep only the newest unsaved value for each joint instead of queuing every tap.
@@ -524,6 +563,78 @@ bool parseActionRoutine(const String& source, CustomActionRoutine* routine) {
   return true;
 }
 
+bool parseCustomActSteps(const String& source,
+                         const CustomActionCollection& actions,
+                         CustomActDefinition* act) {
+  if (act == nullptr || source.length() == 0 || source.length() >= 512) {
+    return false;
+  }
+  char input[512];
+  memcpy(input, source.c_str(), source.length() + 1);
+  act->stepCount = 0;
+  memset(act->steps, 0, sizeof(act->steps));
+  char* stepStart = input;
+  while (stepStart != nullptr) {
+    if (act->stepCount >= CUSTOM_ACT_MAX_STEPS || stepStart[0] == '\0') {
+      return false;
+    }
+
+    char* nextStep = strchr(stepStart, ';');
+    if (nextStep != nullptr) {
+      *nextStep = '\0';
+      ++nextStep;
+      if (nextStep[0] == '\0') {
+        return false;
+      }
+    }
+
+    char* fields[4] = {};
+    uint8_t fieldCount = 0;
+    char* fieldStart = stepStart;
+    while (fieldStart != nullptr) {
+      if (fieldCount >= 4 || fieldStart[0] == '\0') {
+        return false;
+      }
+      fields[fieldCount++] = fieldStart;
+      char* separator = strchr(fieldStart, ':');
+      if (separator == nullptr) {
+        fieldStart = nullptr;
+      } else {
+        *separator = '\0';
+        fieldStart = separator + 1;
+      }
+    }
+    if (fieldCount != 4 ||
+        strlen(fields[0]) >= sizeof(act->steps[0].actionName)) {
+      return false;
+    }
+
+    uint8_t actionIndex = 0;
+    if (!customActionExists(actions, fields[0], &actionIndex)) {
+      return false;
+    }
+    long parsed = 0;
+    CustomActStep& step = act->steps[act->stepCount];
+    memcpy(step.actionName, fields[0], strlen(fields[0]) + 1);
+    if (!parseActionInteger(
+            fields[1], 0, CUSTOM_ACT_MAX_LOOP_COUNT, &parsed)) {
+      return false;
+    }
+    step.loopCount = static_cast<uint8_t>(parsed);
+    if (!parseActionInteger(fields[2], 0, 1, &parsed)) {
+      return false;
+    }
+    step.runEnter = static_cast<uint8_t>(parsed);
+    if (!parseActionInteger(fields[3], 0, 1, &parsed)) {
+      return false;
+    }
+    step.runExit = static_cast<uint8_t>(parsed);
+    ++act->stepCount;
+    stepStart = nextStep;
+  }
+  return act->stepCount > 0;
+}
+
 void appendActionRoutineJson(String& json,
                              const CustomActionRoutine& routine) {
   json += '[';
@@ -583,6 +694,12 @@ void handleGetCustomActions() {
   } else {
     response += String(static_cast<int>(customActionStatusHandler()));
   }
+  response += F(",\"runningActIndex\":");
+  if (customActStatusHandler == nullptr) {
+    response += F("-1");
+  } else {
+    response += String(static_cast<int>(customActStatusHandler()));
+  }
   response += F(",\"actions\":[");
   for (uint8_t index = 0; index < actions.count; ++index) {
     if (index != 0) {
@@ -609,9 +726,12 @@ void handleGetCustomActions() {
 void handleGetCustomActionStatus() {
   const int8_t runningIndex =
       customActionStatusHandler == nullptr ? -1 : customActionStatusHandler();
-  char response[32];
-  snprintf(response, sizeof(response), "{\"runningIndex\":%d}",
-           static_cast<int>(runningIndex));
+  const int8_t runningActIndex =
+      customActStatusHandler == nullptr ? -1 : customActStatusHandler();
+  char response[64];
+  snprintf(response, sizeof(response),
+           "{\"runningIndex\":%d,\"runningActIndex\":%d}",
+           static_cast<int>(runningIndex), static_cast<int>(runningActIndex));
   wifiServer.sendHeader("Cache-Control", "no-store");
   wifiServer.send(200, "application/json", response);
 }
@@ -633,10 +753,9 @@ bool routineWithinJointAngleLimits(const CustomActionRoutine& routine,
 }
 
 void handleSaveCustomAction() {
-  if (customActionStatusHandler != nullptr &&
-      customActionStatusHandler() >= 0) {
+  if (customSequenceIsRunning()) {
     wifiServer.send(409, "application/json",
-                    "{\"error\":\"stop the running custom action before editing\"}");
+                    "{\"error\":\"stop the running action or Act before editing\"}");
     return;
   }
 
@@ -679,6 +798,14 @@ void handleSaveCustomAction() {
   }
   definition.gestureFace = static_cast<int8_t>(gesture);
 
+  if (index >= 0 &&
+      strcmp(actions.actions[index].name, definition.name) != 0 &&
+      customActionIsUsedByAct(actions.actions[index].name)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"remove this action from its Acts before renaming it\"}");
+    return;
+  }
+
   ChikoSettings settings;
   if (!getChikoSettings(&settings)) {
     wifiServer.send(500, "application/json", "{\"error\":\"settings unavailable\"}");
@@ -717,10 +844,9 @@ void handleSaveCustomAction() {
 }
 
 void handleDeleteCustomAction() {
-  if (customActionStatusHandler != nullptr &&
-      customActionStatusHandler() >= 0) {
+  if (customSequenceIsRunning()) {
     wifiServer.send(409, "application/json",
-                    "{\"error\":\"stop the running custom action before editing\"}");
+                    "{\"error\":\"stop the running action or Act before editing\"}");
     return;
   }
   CustomActionCollection actions;
@@ -730,6 +856,11 @@ void handleDeleteCustomAction() {
                         CUSTOM_ACTION_MAX_ACTIONS - 1, &index) ||
       index >= actions.count) {
     wifiServer.send(400, "application/json", "{\"error\":\"invalid action index\"}");
+    return;
+  }
+  if (customActionIsUsedByAct(actions.actions[index].name)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"remove this action from its Acts before deleting it\"}");
     return;
   }
   for (uint8_t position = static_cast<uint8_t>(index);
@@ -763,6 +894,12 @@ void handleRunCustomAction() {
     return;
   }
   const int8_t runningIndex = customActionStatusHandler();
+  if (customActStatusHandler != nullptr &&
+      customActStatusHandler() >= 0) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"another Act is running\"}");
+    return;
+  }
   if (runningIndex >= 0 && runningIndex != index) {
     wifiServer.send(409, "application/json",
                     "{\"error\":\"another custom action is running\"}");
@@ -794,6 +931,252 @@ void handleStopCustomAction() {
   wifiServer.send(stopping ? 202 : 200, "application/json",
                   stopping ? "{\"ok\":true,\"stopping\":true}"
                            : "{\"ok\":true,\"stopping\":false}");
+}
+
+bool customSequenceIsRunning() {
+  return (customActionStatusHandler != nullptr &&
+          customActionStatusHandler() >= 0) ||
+         (customActStatusHandler != nullptr &&
+          customActStatusHandler() >= 0);
+}
+
+bool customActionIsUsedByAct(const char* actionName) {
+  CustomActCollection acts;
+  if (!getCustomActs(&acts)) {
+    return true;
+  }
+  for (uint8_t actIndex = 0; actIndex < acts.count; ++actIndex) {
+    const CustomActDefinition& act = acts.acts[actIndex];
+    for (uint8_t stepIndex = 0; stepIndex < act.stepCount; ++stepIndex) {
+      if (strcmp(act.steps[stepIndex].actionName, actionName) == 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void handleGetActs() {
+  CustomActCollection acts;
+  if (!getCustomActs(&acts)) {
+    wifiServer.send(500, "application/json", "{\"error\":\"Acts unavailable\"}");
+    return;
+  }
+  String response;
+  size_t capacity = 96;
+  for (uint8_t index = 0; index < acts.count; ++index) {
+    const CustomActDefinition& act = acts.acts[index];
+    capacity += 80 + strlen(act.name) +
+                act.stepCount * (100 + CUSTOM_ACT_NAME_CAPACITY);
+  }
+  if (!response.reserve(capacity)) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"not enough memory to list Acts\"}");
+    return;
+  }
+  response += F("{\"runningIndex\":");
+  if (customActStatusHandler == nullptr) {
+    response += F("-1");
+  } else {
+    response += String(static_cast<int>(customActStatusHandler()));
+  }
+  response += F(",\"runningActionIndex\":");
+  if (customActionStatusHandler == nullptr) {
+    response += F("-1");
+  } else {
+    response += String(static_cast<int>(customActionStatusHandler()));
+  }
+  response += F(",\"acts\":[");
+  for (uint8_t index = 0; index < acts.count; ++index) {
+    if (index != 0) {
+      response += ',';
+    }
+    const CustomActDefinition& act = acts.acts[index];
+    response += F("{\"name\":");
+    appendJsonString(response, act.name);
+    response += F(",\"steps\":[");
+    for (uint8_t stepIndex = 0; stepIndex < act.stepCount; ++stepIndex) {
+      if (stepIndex != 0) {
+        response += ',';
+      }
+      const CustomActStep& step = act.steps[stepIndex];
+      response += F("{\"actionName\":");
+      appendJsonString(response, step.actionName);
+      response += F(",\"loopCount\":");
+      response += String(step.loopCount);
+      response += F(",\"runEnter\":");
+      response += step.runEnter != 0 ? F("true") : F("false");
+      response += F(",\"runExit\":");
+      response += step.runExit != 0 ? F("true") : F("false");
+      response += '}';
+    }
+    response += F("]}");
+  }
+  response += F("]}");
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+void handleGetActStatus() {
+  const int8_t runningIndex =
+      customActStatusHandler == nullptr ? -1 : customActStatusHandler();
+  const int8_t runningActionIndex =
+      customActionStatusHandler == nullptr ? -1
+                                           : customActionStatusHandler();
+  char response[64];
+  snprintf(response, sizeof(response),
+           "{\"runningIndex\":%d,\"runningActionIndex\":%d}",
+           static_cast<int>(runningIndex),
+           static_cast<int>(runningActionIndex));
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+void handleSaveAct() {
+  if (customSequenceIsRunning()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"stop the running action or Act before editing\"}");
+    return;
+  }
+
+  struct ActSaveWorkspace {
+    CustomActCollection acts;
+    CustomActionCollection actions;
+    CustomActDefinition definition;
+  };
+  std::unique_ptr<ActSaveWorkspace, decltype(&free)> workspace(
+      static_cast<ActSaveWorkspace*>(malloc(sizeof(ActSaveWorkspace))), free);
+  if (!workspace) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"not enough memory to save Act\"}");
+    return;
+  }
+  memset(workspace.get(), 0, sizeof(*workspace));
+  CustomActCollection& acts = workspace->acts;
+  CustomActionCollection& actions = workspace->actions;
+  CustomActDefinition& definition = workspace->definition;
+
+  if (!getCustomActs(&acts) || !getCustomActions(&actions)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"custom actions or Acts unavailable\"}");
+    return;
+  }
+  long index;
+  if (!parseActionIndex(wifiServer.arg("index"), -1,
+                        CUSTOM_ACT_MAX_ACTS - 1, &index) ||
+      (index < 0 && acts.count >= CUSTOM_ACT_MAX_ACTS) ||
+      (index >= 0 && index >= acts.count)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"Act list is full or index is invalid\"}");
+    return;
+  }
+
+  const String name = wifiServer.arg("name");
+  if (name.length() == 0 || name.length() >= sizeof(definition.name)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"Act name must contain 1 to 24 characters\"}");
+    return;
+  }
+  memcpy(definition.name, name.c_str(), name.length() + 1);
+  if (!parseCustomActSteps(wifiServer.arg("steps"), actions, &definition)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"one or more Act steps are invalid\"}");
+    return;
+  }
+
+  if (index >= 0 &&
+      strcmp(acts.acts[index].name, definition.name) != 0 &&
+      customActIsUsedInPlayground(acts.acts[index].name)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"change Playground bindings before renaming this Act\"}");
+    return;
+  }
+
+  if (index < 0) {
+    acts.acts[acts.count++] = definition;
+  } else {
+    acts.acts[index] = definition;
+  }
+  if (!isValidCustomActCollection(acts)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"Act names must be unique and each Act needs valid steps\"}");
+    return;
+  }
+  if (!saveCustomActs(&acts)) {
+    wifiServer.send(500, "application/json", "{\"error\":\"could not save Act\"}");
+    return;
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleDeleteAct() {
+  if (customSequenceIsRunning()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"stop the running action or Act before editing\"}");
+    return;
+  }
+  CustomActCollection acts;
+  long index;
+  if (!getCustomActs(&acts) ||
+      !parseActionIndex(wifiServer.arg("index"), 0,
+                        CUSTOM_ACT_MAX_ACTS - 1, &index) ||
+      index >= acts.count) {
+    wifiServer.send(400, "application/json", "{\"error\":\"invalid Act index\"}");
+    return;
+  }
+  if (customActIsUsedInPlayground(acts.acts[index].name)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"unassign this Act from the Playground before deleting it\"}");
+    return;
+  }
+  for (uint8_t position = static_cast<uint8_t>(index);
+       position + 1 < acts.count; ++position) {
+    acts.acts[position] = acts.acts[position + 1];
+  }
+  --acts.count;
+  acts.acts[acts.count] = {};
+  if (!saveCustomActs(&acts)) {
+    wifiServer.send(500, "application/json", "{\"error\":\"could not delete Act\"}");
+    return;
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleRunAct() {
+  long index;
+  if (!parseActionIndex(wifiServer.arg("index"), 0,
+                        CUSTOM_ACT_MAX_ACTS - 1, &index)) {
+    wifiServer.send(400, "application/json", "{\"error\":\"invalid Act index\"}");
+    return;
+  }
+  if (customActRunHandler == nullptr || customActStatusHandler == nullptr ||
+      customActionStatusHandler == nullptr) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"Act control is unavailable\"}");
+    return;
+  }
+  const int8_t runningActionIndex = customActionStatusHandler();
+  const int8_t runningActIndex = customActStatusHandler();
+  if (runningActionIndex >= 0 ||
+      (runningActIndex >= 0 && runningActIndex != index)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"another action or Act is running\"}");
+    return;
+  }
+  if (runningActIndex < 0 && !areJointsActive()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"enable joints before running Acts\"}");
+    return;
+  }
+  if (!customActRunHandler(static_cast<uint8_t>(index))) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"Act could not be started\"}");
+    return;
+  }
+  wifiServer.send(202, "application/json",
+                  runningActIndex == index
+                      ? "{\"ok\":true,\"stopping\":true}"
+                      : "{\"ok\":true,\"stopping\":false}");
 }
 
 // Serve the small landing page. The larger pages below are stored in PROGMEM.
@@ -872,6 +1255,10 @@ void handleLandingPage() {
   page += F("<a class=\"button\" href=\"/actions\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
   page += F("<path d=\"M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4\"");
   page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></svg>Actions</a>");
+  page += F("<a class=\"button\" href=\"/acts\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
+  page += F("<path d=\"M4 5h16M4 12h16M4 19h16\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>");
+  page += F("<circle cx=\"7\" cy=\"5\" r=\"1.5\" fill=\"currentColor\"/><circle cx=\"7\" cy=\"12\" r=\"1.5\" fill=\"currentColor\"/>");
+  page += F("<circle cx=\"7\" cy=\"19\" r=\"1.5\" fill=\"currentColor\"/></svg>Acts</a>");
   page += F("<a class=\"button\" href=\"/calibrate\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
   page += F("<path d=\"M14 6a5 5 0 0 0-6.5 6.5L3 17l4 4 4.5-4.5A5 5 0 0 0 18 10l-3 3-4-4 3-3Z\"");
   page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Calibrate joints</a>");
@@ -1019,6 +1406,11 @@ void handleCustomActionsPage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
   sendCompressedPage(CUSTOM_ACTIONS_PAGE_GZIP,
                     sizeof(CUSTOM_ACTIONS_PAGE_GZIP));
+}
+
+void handleActsPage() {
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  sendCompressedPage(ACTS_PAGE_GZIP, sizeof(ACTS_PAGE_GZIP));
 }
 
 void handleCalibrationPage() {
@@ -1323,7 +1715,15 @@ void handleGetPlaygroundButtons() {
     response += F(",\"type\":");
     response += String(buttons[index].type);
     response += F(",\"actionName\":");
-    appendJsonString(response, buttons[index].actionName);
+    appendJsonString(response,
+                     buttons[index].type == PLAYGROUND_BUTTON_ACTION
+                         ? buttons[index].actionName
+                         : "");
+    response += F(",\"actName\":");
+    appendJsonString(response,
+                     buttons[index].type == PLAYGROUND_BUTTON_ACT
+                         ? buttons[index].actionName
+                         : "");
     response += F(",\"eyeTarget\":");
     response += String(buttons[index].eyeTarget);
     response += '}';
@@ -1338,6 +1738,17 @@ bool customActionExists(const CustomActionCollection& actions,
   for (uint8_t actionIndex = 0; actionIndex < actions.count; ++actionIndex) {
     if (strcmp(actions.actions[actionIndex].name, name) == 0) {
       *index = actionIndex;
+      return true;
+    }
+  }
+  return false;
+}
+
+bool customActExists(const CustomActCollection& acts,
+                     const char* name, uint8_t* index) {
+  for (uint8_t actIndex = 0; actIndex < acts.count; ++actIndex) {
+    if (strcmp(acts.acts[actIndex].name, name) == 0) {
+      *index = actIndex;
       return true;
     }
   }
@@ -1377,7 +1788,9 @@ void handleGetDirectionPadBindings() {
 void handleSaveDirectionPadBindings() {
   DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
   CustomActionCollection actions = {};
+  CustomActCollection acts = {};
   bool actionsLoaded = false;
+  bool actsLoaded = false;
   for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
     char fieldName[20];
     snprintf(fieldName, sizeof(fieldName), "type%u", index);
@@ -1386,33 +1799,50 @@ void handleSaveDirectionPadBindings() {
     const String actionName = wifiServer.arg(fieldName);
     long type;
     if (!parseSettingInteger(typeSource, &type) ||
-        type < DIRECTION_PAD_UNASSIGNED || type > DIRECTION_PAD_ACTION) {
+        type < DIRECTION_PAD_UNASSIGNED || type > DIRECTION_PAD_ACT) {
       wifiServer.send(400, "application/json",
                       "{\"error\":\"direction pad setting is invalid\"}");
       return;
     }
     bindings[index].type = static_cast<uint8_t>(type);
-    if (type == DIRECTION_PAD_ACTION) {
+    if (type == DIRECTION_PAD_ACTION || type == DIRECTION_PAD_ACT) {
       if (!copySettingString(actionName, bindings[index].actionName,
                              sizeof(bindings[index].actionName), false)) {
         wifiServer.send(400, "application/json",
-                        "{\"error\":\"choose a custom action for each linked direction\"}");
+                        "{\"error\":\"choose a saved item for each linked direction\"}");
         return;
       }
-      if (!actionsLoaded) {
-        if (!getCustomActions(&actions)) {
-          wifiServer.send(503, "application/json",
-                          "{\"error\":\"custom actions are unavailable\"}");
+      if (type == DIRECTION_PAD_ACTION) {
+        if (!actionsLoaded) {
+          if (!getCustomActions(&actions)) {
+            wifiServer.send(503, "application/json",
+                            "{\"error\":\"custom actions are unavailable\"}");
+            return;
+          }
+          actionsLoaded = true;
+        }
+        uint8_t actionIndex = 0;
+        if (!customActionExists(actions, bindings[index].actionName,
+                                &actionIndex)) {
+          wifiServer.send(400, "application/json",
+                          "{\"error\":\"a selected custom action no longer exists\"}");
           return;
         }
-        actionsLoaded = true;
-      }
-      uint8_t actionIndex = 0;
-      if (!customActionExists(actions, bindings[index].actionName,
-                              &actionIndex)) {
-        wifiServer.send(400, "application/json",
-                        "{\"error\":\"a selected custom action no longer exists\"}");
-        return;
+      } else {
+        if (!actsLoaded) {
+          if (!getCustomActs(&acts)) {
+            wifiServer.send(503, "application/json",
+                            "{\"error\":\"Acts are unavailable\"}");
+            return;
+          }
+          actsLoaded = true;
+        }
+        uint8_t actIndex = 0;
+        if (!customActExists(acts, bindings[index].actionName, &actIndex)) {
+          wifiServer.send(400, "application/json",
+                          "{\"error\":\"a selected Act no longer exists\"}");
+          return;
+        }
       }
     }
   }
@@ -1432,7 +1862,9 @@ void handleSaveDirectionPadBindings() {
 void handleSavePlaygroundButtons() {
   PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
   CustomActionCollection actions = {};
+  CustomActCollection acts = {};
   bool actionsLoaded = false;
+  bool actsLoaded = false;
   for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
     char fieldName[20];
     snprintf(fieldName, sizeof(fieldName), "label%u", index);
@@ -1449,7 +1881,7 @@ void handleSavePlaygroundButtons() {
                            sizeof(buttons[index].label), false) ||
         !parseSettingInteger(typeSource, &type) ||
         !parseSettingInteger(eyeTargetSource, &eyeTarget) ||
-        type < PLAYGROUND_BUTTON_DISABLED || type > PLAYGROUND_BUTTON_EYES ||
+        type < PLAYGROUND_BUTTON_DISABLED || type > PLAYGROUND_BUTTON_ACT ||
         eyeTarget < LOOK_STRAIGHT || eyeTarget > CUSTOM_ACTION_EYE_BLINK) {
       wifiServer.send(400, "application/json",
                       "{\"error\":\"custom button settings are invalid\"}");
@@ -1457,27 +1889,45 @@ void handleSavePlaygroundButtons() {
     }
     buttons[index].type = static_cast<uint8_t>(type);
     buttons[index].eyeTarget = static_cast<uint8_t>(eyeTarget);
-    if (type == PLAYGROUND_BUTTON_ACTION) {
+    if (type == PLAYGROUND_BUTTON_ACTION ||
+        type == PLAYGROUND_BUTTON_ACT) {
       if (!copySettingString(actionName, buttons[index].actionName,
                              sizeof(buttons[index].actionName), false)) {
         wifiServer.send(400, "application/json",
-                        "{\"error\":\"choose an action for each action button\"}");
+                        "{\"error\":\"choose a saved item for each button\"}");
         return;
       }
-      if (!actionsLoaded) {
-        if (!getCustomActions(&actions)) {
-          wifiServer.send(503, "application/json",
-                          "{\"error\":\"custom actions are unavailable\"}");
+      if (type == PLAYGROUND_BUTTON_ACTION) {
+        if (!actionsLoaded) {
+          if (!getCustomActions(&actions)) {
+            wifiServer.send(503, "application/json",
+                            "{\"error\":\"custom actions are unavailable\"}");
+            return;
+          }
+          actionsLoaded = true;
+        }
+        uint8_t actionIndex = 0;
+        if (!customActionExists(actions, buttons[index].actionName,
+                                &actionIndex)) {
+          wifiServer.send(400, "application/json",
+                          "{\"error\":\"a selected custom action no longer exists\"}");
           return;
         }
-        actionsLoaded = true;
-      }
-      uint8_t actionIndex = 0;
-      if (!customActionExists(actions, buttons[index].actionName,
-                              &actionIndex)) {
-        wifiServer.send(400, "application/json",
-                        "{\"error\":\"a selected custom action no longer exists\"}");
-        return;
+      } else {
+        if (!actsLoaded) {
+          if (!getCustomActs(&acts)) {
+            wifiServer.send(503, "application/json",
+                            "{\"error\":\"Acts are unavailable\"}");
+            return;
+          }
+          actsLoaded = true;
+        }
+        uint8_t actIndex = 0;
+        if (!customActExists(acts, buttons[index].actionName, &actIndex)) {
+          wifiServer.send(400, "application/json",
+                          "{\"error\":\"a selected Act no longer exists\"}");
+          return;
+        }
       }
     }
   }
@@ -1530,6 +1980,50 @@ void handleRunPlaygroundButton() {
     return;
   }
 
+  if (button.type == PLAYGROUND_BUTTON_ACT) {
+    CustomActCollection acts = {};
+    if (!getCustomActs(&acts)) {
+      wifiServer.send(503, "application/json",
+                      "{\"error\":\"Acts are unavailable\"}");
+      return;
+    }
+    uint8_t actIndex = 0;
+    if (!customActExists(acts, button.actionName, &actIndex)) {
+      wifiServer.send(409, "application/json",
+                      "{\"error\":\"linked Act no longer exists\"}");
+      return;
+    }
+    if (customActRunHandler == nullptr || customActStatusHandler == nullptr ||
+        customActionStatusHandler == nullptr) {
+      wifiServer.send(503, "application/json",
+                      "{\"error\":\"Act control is unavailable\"}");
+      return;
+    }
+    const int8_t runningActIndex = customActStatusHandler();
+    const int8_t runningActionIndex = customActionStatusHandler();
+    if (runningActionIndex >= 0 ||
+        (runningActIndex >= 0 && runningActIndex != actIndex)) {
+      wifiServer.send(409, "application/json",
+                      "{\"error\":\"another action or Act is running\"}");
+      return;
+    }
+    if (runningActIndex < 0 && !areJointsActive()) {
+      wifiServer.send(409, "application/json",
+                      "{\"error\":\"enable joints before running Acts\"}");
+      return;
+    }
+    if (!customActRunHandler(actIndex)) {
+      wifiServer.send(409, "application/json",
+                      "{\"error\":\"Act could not be started\"}");
+      return;
+    }
+    wifiServer.send(202, "application/json",
+                    runningActIndex == actIndex
+                        ? "{\"ok\":true,\"type\":\"act\",\"stopping\":true}"
+                        : "{\"ok\":true,\"type\":\"act\",\"stopping\":false}");
+    return;
+  }
+
   CustomActionCollection actions = {};
   if (!getCustomActions(&actions)) {
     wifiServer.send(503, "application/json",
@@ -1554,6 +2048,12 @@ void handleRunPlaygroundButton() {
     return;
   }
   const int8_t runningIndex = customActionStatusHandler();
+  if (customActStatusHandler != nullptr &&
+      customActStatusHandler() >= 0) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"another Act is running\"}");
+    return;
+  }
   if (runningIndex >= 0 && runningIndex != actionIndex) {
     wifiServer.send(409, "application/json",
                     "{\"error\":\"another custom action is running\"}");
@@ -1837,6 +2337,12 @@ void setWifiCustomActionHandlers(
   customActionConfigChangedHandler = configChangedHandler;
 }
 
+void setWifiCustomActHandlers(WifiCustomActRunHandler runHandler,
+                              WifiCustomActStatusHandler statusHandler) {
+  customActRunHandler = runHandler;
+  customActStatusHandler = statusHandler;
+}
+
 void setWifiCustomEyeHandler(WifiCustomEyeHandler eyeHandler) {
   customEyeHandler = eyeHandler;
 }
@@ -1854,6 +2360,7 @@ bool startWifiLandingPageServer() {
     wifiServer.on("/", HTTP_GET, handleLandingPage);
     wifiServer.on("/remote", HTTP_GET, handleRemotePage);
     wifiServer.on("/actions", HTTP_GET, handleCustomActionsPage);
+    wifiServer.on("/acts", HTTP_GET, handleActsPage);
     wifiServer.on("/calibrate", HTTP_GET, handleCalibrationPage);
     wifiServer.on("/settings", HTTP_GET, handleSettingsPage);
     wifiServer.on("/api/status", HTTP_GET, handleGetDashboardStatus);
@@ -1867,6 +2374,11 @@ bool startWifiLandingPageServer() {
     wifiServer.on("/api/actions/delete", HTTP_POST, handleDeleteCustomAction);
     wifiServer.on("/api/actions/run", HTTP_POST, handleRunCustomAction);
     wifiServer.on("/api/actions/stop", HTTP_POST, handleStopCustomAction);
+    wifiServer.on("/api/acts", HTTP_GET, handleGetActs);
+    wifiServer.on("/api/acts", HTTP_POST, handleSaveAct);
+    wifiServer.on("/api/acts/status", HTTP_GET, handleGetActStatus);
+    wifiServer.on("/api/acts/delete", HTTP_POST, handleDeleteAct);
+    wifiServer.on("/api/acts/run", HTTP_POST, handleRunAct);
     wifiServer.on("/api/playground/dpad", HTTP_GET,
                   handleGetDirectionPadBindings);
     wifiServer.on("/api/playground/dpad", HTTP_POST,
@@ -1888,7 +2400,8 @@ bool startWifiLandingPageServer() {
   wifiServer.begin();
 
   const BaseType_t result = xTaskCreatePinnedToCore(
-      WifiLandingPageServerTask, "WifiLandingPageServer", 5000, nullptr, 1,
+      WifiLandingPageServerTask, "WifiLandingPageServer",
+      WIFI_SERVER_TASK_STACK_SIZE, nullptr, 1,
       &wifiServerTaskHandle, 1);
   if (result != pdPASS) {
     wifiServerTaskHandle = nullptr;

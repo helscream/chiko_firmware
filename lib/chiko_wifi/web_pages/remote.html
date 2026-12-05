@@ -60,7 +60,7 @@ border-radius:14px;background:#8c3342;font-size:1rem}
 .power-button.enabled{background:#1a2e47}
 </style></head><body><main>
 <a class="back" href="/">&#8592; Home</a><h1>Playground</h1>
-<p>Use the arrow pad to run your linked custom actions. Stop remains available.</p>
+<p>Use the arrow pad to run linked actions or Acts. Stop remains available.</p>
 <div class="pad">
 <button data-direction="forward" aria-label="Forward" title="Forward" disabled>
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
@@ -76,7 +76,7 @@ border-radius:14px;background:#8c3342;font-size:1rem}
 <div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
 <button class="shortcut-button" type="button" disabled>Loading...</button></div>
 <details class="customize"><summary>Customize buttons</summary>
-<p>Link direction arrows to saved custom actions and set up the three extra buttons.</p>
+<p>Link direction arrows and the three extra buttons to saved actions, Acts, or eye movements.</p>
 <form id="playgroundControlsSettings">
 <h3>Direction pad</h3>
 <div id="directionPadSettingsRows"></div>
@@ -93,11 +93,19 @@ border-radius:14px;background:#8c3342;font-size:1rem}
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
 <a class="manage" href="/actions">Manage actions</a>
+</section>
+<section class="custom"><h2>Acts</h2>
+<p>Run a saved sequence of custom actions, or select it when customizing the buttons above.</p>
+<div id="playgroundActs" class="action-grid">Loading Acts...</div>
+<p id="actStatus" class="status" role="status"></p>
+<a class="manage" href="/acts">Manage Acts</a>
 </section></main>
 <script>
 const statusText=document.getElementById("status");
 const actionStatus=document.getElementById("actionStatus");
+const actStatus=document.getElementById("actStatus");
 const actionButtons=document.getElementById("playgroundActions");
+const actButtons=document.getElementById("playgroundActs");
 const playgroundShortcuts=document.getElementById("playgroundShortcuts");
 const controlSettingsForm=document.getElementById("playgroundControlsSettings");
 const controlSettingsStatus=document.getElementById("controlSettingsStatus");
@@ -107,9 +115,12 @@ const shortcutStatus=document.getElementById("shortcutStatus");
 const jointPowerButton=document.getElementById("jointPowerButton");
 const jointPowerStatus=document.getElementById("jointPowerStatus");
 let runningActionIndex=-1;
+let runningActIndex=-1;
 let actionStopRequested=false;
+let stopRequestedType="";
 let jointsEnabled=true;
 let playgroundActions=[];
+let playgroundActs=[];
 let controlSettingsReady=false;
 let directionPadBindings={
   forward:{type:0},left:{type:0},right:{type:0},backward:{type:0}
@@ -184,24 +195,29 @@ jointPowerButton.addEventListener("click",async()=>{
 function makeSelectOption(select,label,value){
   select.add(new Option(label,String(value)));
 }
-function makeDirectionPadSetting(direction,binding,actions){
+function makeDirectionPadSetting(direction,binding,actions,acts){
   const row=document.createElement("section");
   row.className="shortcut-setting";
   const title=document.createElement("strong");
   title.textContent=directionLabels[direction];
   const actionCaption=document.createElement("label");
-  actionCaption.textContent="Action";
+  actionCaption.textContent="Saved item";
   const actionSelect=document.createElement("select");
   actionSelect.id="directionAction_"+direction;
   actionCaption.htmlFor=actionSelect.id;
   makeSelectOption(actionSelect,"No action assigned","");
-  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  actions.forEach(action=>
+    makeSelectOption(actionSelect,"Action · "+action.name,"action:"+action.name));
+  acts.forEach(act=>
+    makeSelectOption(actionSelect,"Act · "+act.name,"act:"+act.name));
   const actionExists=actions.some(action=>action.name===binding.actionName);
-  actionSelect.value=binding.type===1&&actionExists?binding.actionName:"";
+  const actExists=acts.some(act=>act.name===binding.actionName);
+  actionSelect.value=binding.type===1&&actionExists?"action:"+binding.actionName:
+    binding.type===3&&actExists?"act:"+binding.actionName:"";
   row.append(title,actionCaption,actionSelect);
   return row;
 }
-async function loadDirectionPadSettings(actions){
+async function loadDirectionPadSettings(actions,acts){
   const response=await fetch("/api/playground/dpad",{cache:"no-store"});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
@@ -213,15 +229,19 @@ async function loadDirectionPadSettings(actions){
     const binding=result.bindings[index];
     bindings[direction]=binding;
     const button=document.querySelector('.pad [data-direction="'+direction+'"]');
-    const actionExists=actions.some(action=>action.name===binding.actionName);
-    button.disabled=binding.type!==1||!actionExists;
+    const actionExists=binding.type===1&&
+      actions.some(action=>action.name===binding.actionName);
+    const actExists=binding.type===3&&
+      acts.some(act=>act.name===binding.actionName);
+    button.disabled=!actionExists&&!actExists;
     const buttonLabel=directionLabels[direction];
-    const description=binding.type===1?
-      buttonLabel+" action: "+binding.actionName:buttonLabel+" (no action assigned)";
+    const description=actionExists?buttonLabel+" action: "+binding.actionName:
+      actExists?buttonLabel+" Act: "+binding.actionName:
+      buttonLabel+" (no action assigned)";
     button.title=description;
     button.setAttribute("aria-label",description);
     directionPadSettingsRows.appendChild(
-      makeDirectionPadSetting(direction,binding,actions));
+      makeDirectionPadSetting(direction,binding,actions,acts));
   });
   directionPadBindings=bindings;
 }
@@ -232,16 +252,28 @@ async function activateDirectionPadButton(button){
     return;
   }
   const binding=directionPadBindings[direction];
-  if(!binding||binding.type!==1)return;
-  const actionIndex=playgroundActions.findIndex(
-    action=>action.name===binding.actionName);
-  if(actionIndex<0){
-    actionStatus.textContent="The linked action is unavailable.";
+  if(!binding)return;
+  if(binding.type===1){
+    const actionIndex=playgroundActions.findIndex(
+      action=>action.name===binding.actionName);
+    if(actionIndex<0){
+      actionStatus.textContent="The linked action is unavailable.";
+      return;
+    }
+    await runPlaygroundAction(actionIndex);
     return;
   }
-  await runPlaygroundAction(actionIndex);
+  if(binding.type===3){
+    const actIndex=playgroundActs.findIndex(
+      act=>act.name===binding.actionName);
+    if(actIndex<0){
+      actStatus.textContent="The linked Act is unavailable.";
+      return;
+    }
+    await runPlaygroundAct(actIndex);
+  }
 }
-function makePlaygroundButtonSetting(button,index,actions){
+function makePlaygroundButtonSetting(button,index,actions,acts){
   const row=document.createElement("section");
   row.className="shortcut-setting";
   const title=document.createElement("strong");
@@ -255,7 +287,7 @@ function makePlaygroundButtonSetting(button,index,actions){
   typeCaption.textContent="Button action";
   const typeSelect=document.createElement("select");
   const typeId="shortcutType"+index;typeSelect.id=typeId;typeCaption.htmlFor=typeId;
-  [["Disabled",0],["Custom action",1],["Eye movement",2]].forEach(([name,value])=>
+  [["Disabled",0],["Custom action",1],["Eye movement",2],["Act",3]].forEach(([name,value])=>
     makeSelectOption(typeSelect,name,value));
   typeSelect.value=String(button.type);
 
@@ -272,6 +304,19 @@ function makePlaygroundButtonSetting(button,index,actions){
   actionSelect.value=button.actionName||"";
   actionWrap.append(actionCaption,actionSelect);
 
+  const actWrap=document.createElement("div");
+  const actCaption=document.createElement("label");
+  actCaption.textContent="Act";
+  const actSelect=document.createElement("select");
+  const actId="shortcutAct"+index;actSelect.id=actId;actCaption.htmlFor=actId;
+  makeSelectOption(actSelect,"Choose an Act","");
+  acts.forEach(act=>makeSelectOption(actSelect,act.name,act.name));
+  const savedActName=button.actName||"";
+  if(savedActName&&!acts.some(act=>act.name===savedActName))
+    makeSelectOption(actSelect,"Missing Act: "+savedActName,savedActName);
+  actSelect.value=savedActName;
+  actWrap.append(actCaption,actSelect);
+
   const eyeWrap=document.createElement("div");
   const eyeCaption=document.createElement("label");
   eyeCaption.textContent="Eye movement";
@@ -283,14 +328,16 @@ function makePlaygroundButtonSetting(button,index,actions){
 
   const updateTargetVisibility=()=>{
     actionWrap.hidden=typeSelect.value!=="1";
+    actWrap.hidden=typeSelect.value!=="3";
     eyeWrap.hidden=typeSelect.value!=="2";
   };
   typeSelect.addEventListener("change",updateTargetVisibility);
   updateTargetVisibility();
-  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,actionWrap,eyeWrap);
+  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,
+    actionWrap,actWrap,eyeWrap);
   return row;
 }
-async function loadPlaygroundButtonSettings(actions){
+async function loadPlaygroundButtonSettings(actions,acts){
   const response=await fetch("/api/playground/buttons",{cache:"no-store"});
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
@@ -298,16 +345,20 @@ async function loadPlaygroundButtonSettings(actions){
   shortcutSettingsRows.replaceChildren();
   result.buttons.forEach((button,index)=>{
     const actionExists=actions.some(action=>action.name===button.actionName);
+    const actName=button.actName||"";
+    const actExists=acts.some(act=>act.name===actName);
     const shortcut=document.createElement("button");
     shortcut.type="button";shortcut.className="shortcut-button";
     shortcut.textContent=button.label;
-    shortcut.disabled=button.type===0||(button.type===1&&!actionExists);
+    shortcut.disabled=button.type===0||
+      (button.type===1&&!actionExists)||(button.type===3&&!actExists);
     shortcut.setAttribute("aria-label",button.label);
     if(button.type===1&&!actionExists)shortcut.title="Linked action is unavailable";
+    if(button.type===3&&!actExists)shortcut.title="Linked Act is unavailable";
     shortcut.addEventListener("click",()=>runPlaygroundShortcut(index));
     playgroundShortcuts.appendChild(shortcut);
     shortcutSettingsRows.appendChild(
-      makePlaygroundButtonSetting(button,index,actions));
+      makePlaygroundButtonSetting(button,index,actions,acts));
   });
 }
 async function runPlaygroundShortcut(index){
@@ -319,8 +370,9 @@ async function runPlaygroundShortcut(index){
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     shortcutStatus.textContent=result.type==="eyes"?"Eye movement queued.":
-      (result.stopping?"Stopping action...":"Action started.");
-    if(result.type==="action")await refreshPlaygroundActionStatus();
+      (result.stopping?"Stopping...":result.type==="act"?"Act started.":"Action started.");
+    if(result.type==="action"||result.type==="act")
+      await refreshPlaygroundActionStatus();
   }catch(error){shortcutStatus.textContent="Custom command failed: "+error.message;}
 }
 async function saveButtonSettings(path,body){
@@ -336,11 +388,13 @@ controlSettingsForm.addEventListener("submit",async event=>{
   saveButton.disabled=true;
   const directionBody=new URLSearchParams();
   directionPadOrder.forEach((direction,index)=>{
-    const actionName=directionPadSettingsRows.querySelector(
+    const target=directionPadSettingsRows.querySelector(
       "#directionAction_"+direction).value;
-    const type=actionName?"1":"0";
+    const isAct=target.startsWith("act:");
+    const type=target.startsWith("action:")?"1":isAct?"3":"0";
     directionBody.set("type"+index,type);
-    directionBody.set("actionName"+index,actionName);
+    directionBody.set("actionName"+index,
+      type==="1"?target.slice(7):isAct?target.slice(4):"");
   });
   const shortcutBody=new URLSearchParams();
   [...shortcutSettingsRows.children].forEach((row,index)=>{
@@ -349,7 +403,8 @@ controlSettingsForm.addEventListener("submit",async event=>{
     shortcutBody.set("label"+index,label);
     shortcutBody.set("type"+index,type);
     shortcutBody.set("actionName"+index,type==="1"?
-      row.querySelector("#shortcutAction"+index).value:"");
+      row.querySelector("#shortcutAction"+index).value:
+      type==="3"?row.querySelector("#shortcutAct"+index).value:"");
     shortcutBody.set("eyeTarget"+index,type==="2"?
       row.querySelector("#shortcutEye"+index).value:"0");
   });
@@ -364,8 +419,8 @@ controlSettingsForm.addEventListener("submit",async event=>{
     controlSettingsStatus.textContent="Button settings saved.";
     try{
       await Promise.all([
-        loadDirectionPadSettings(playgroundActions),
-        loadPlaygroundButtonSettings(playgroundActions)
+        loadDirectionPadSettings(playgroundActions,playgroundActs),
+        loadPlaygroundButtonSettings(playgroundActions,playgroundActs)
       ]);
     }catch(error){
       controlSettingsStatus.textContent="Settings saved, but could not reload them: "+error.message;
@@ -373,17 +428,44 @@ controlSettingsForm.addEventListener("submit",async event=>{
   }catch(error){controlSettingsStatus.textContent="Button settings were not fully saved: "+error.message;}
   finally{saveButton.disabled=!controlSettingsReady;}
 });
+function renderPlaygroundActs(){
+  actButtons.replaceChildren();
+  if(playgroundActs.length===0){
+    actButtons.textContent="No saved Acts yet.";
+    return;
+  }
+  playgroundActs.forEach((act,index)=>{
+    const tile=document.createElement("div");tile.className="action-tile";
+    const name=document.createElement("strong");name.textContent=act.name;
+    const controls=document.createElement("div");controls.className="action-controls";
+    const running=index===runningActIndex;
+    const run=makeActionIconButton(running?"stop":"run",
+      (running?"Stop ":"Run ")+act.name,()=>runPlaygroundAct(index));
+    run.dataset.runActIndex=String(index);run.dataset.actName=act.name;
+    controls.appendChild(run);tile.append(name,controls);actButtons.appendChild(tile);
+  });
+  updatePlaygroundActButtons();
+}
 async function loadPlaygroundActions(){
   try{
-    const response=await fetch("/api/actions",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    playgroundActions=result.actions;
+    const [actionResponse,actResponse]=await Promise.all([
+      fetch("/api/actions",{cache:"no-store"}),
+      fetch("/api/acts",{cache:"no-store"})
+    ]);
+    const [actionResult,actResult]=await Promise.all([
+      actionResponse.json().catch(()=>({})),actResponse.json().catch(()=>({}))
+    ]);
+    if(!actionResponse.ok)throw new Error(actionResult.error||("HTTP "+actionResponse.status));
+    if(!actResponse.ok)throw new Error(actResult.error||("HTTP "+actResponse.status));
+    if(!Array.isArray(actionResult.actions)||!Array.isArray(actResult.acts))
+      throw new Error("invalid saved actions or Acts response");
+    playgroundActions=actionResult.actions;
+    playgroundActs=actResult.acts;
     actionButtons.replaceChildren();
-    if(result.actions.length===0){
+    if(actionResult.actions.length===0){
       actionButtons.textContent="No saved actions yet.";
     }else{
-      result.actions.forEach((action,index)=>{
+      actionResult.actions.forEach((action,index)=>{
         const tile=document.createElement("div");tile.className="action-tile";
         const name=document.createElement("strong");name.textContent=action.name;
         const controls=document.createElement("div");controls.className="action-controls";
@@ -402,16 +484,17 @@ async function loadPlaygroundActions(){
       });
       updatePlaygroundActionButtons();
     }
+    renderPlaygroundActs();
     let directionSettingsLoaded=false;
     let customSettingsLoaded=false;
     try{
-      await loadDirectionPadSettings(result.actions);
+      await loadDirectionPadSettings(actionResult.actions,actResult.acts);
       directionSettingsLoaded=true;
     }catch(error){
       controlSettingsStatus.textContent="Unable to load direction pad settings: "+error.message;
     }
     try{
-      await loadPlaygroundButtonSettings(result.actions);
+      await loadPlaygroundButtonSettings(actionResult.actions,actResult.acts);
       customSettingsLoaded=true;
     }catch(error){
       playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
@@ -437,8 +520,22 @@ async function runPlaygroundAction(index){
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
     actionStopRequested=Boolean(result.stopping);
+    stopRequestedType=result.stopping?"action":"";
     await refreshPlaygroundActionStatus();
   }catch(error){actionStatus.textContent="Action failed: "+error.message;}
+}
+async function runPlaygroundAct(index){
+  try{
+    const response=await fetch("/api/acts/run",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    actStatus.textContent=result.stopping?"Stopping Act...":"Act started.";
+    actionStopRequested=Boolean(result.stopping);
+    stopRequestedType=result.stopping?"act":"";
+    await refreshPlaygroundActionStatus();
+  }catch(error){actStatus.textContent="Act failed: "+error.message;}
 }
 async function stopActivePlaygroundAction(){
   try{
@@ -447,10 +544,13 @@ async function stopActivePlaygroundAction(){
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     if(result.stopping){
       actionStopRequested=true;
-      actionStatus.textContent="Stopping active action...";
+      stopRequestedType=runningActIndex>=0?"act":"action";
+      if(stopRequestedType==="act")actStatus.textContent="Stopping active Act...";
+      else actionStatus.textContent="Stopping active action...";
       await refreshPlaygroundActionStatus();
     }else{
       actionStopRequested=false;
+      stopRequestedType="";
       actionStatus.textContent="No active action; stopping movement.";
       await move("stop");
     }
@@ -480,21 +580,44 @@ function updatePlaygroundActionButtons(){
     button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
   });
 }
+function updatePlaygroundActButtons(){
+  actButtons.querySelectorAll("[data-run-act-index]").forEach(button=>{
+    const index=Number(button.dataset.runActIndex);
+    const name=button.dataset.actName;
+    const running=index===runningActIndex;
+    const type=running?"stop":"run";
+    button.dataset.action=type;
+    button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
+    button.title=(running?"Stop ":"Run ")+name;
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
+  });
+}
 async function refreshPlaygroundActionStatus(){
   try{
     const response=await fetch("/api/actions/status",{cache:"no-store"});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     runningActionIndex=result.runningIndex;
+    runningActIndex=result.runningActIndex;
     updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
     if(runningActionIndex>=0){
-      actionStatus.textContent=actionStopRequested?"Stopping active action.":
+      actionStatus.textContent=actionStopRequested&&stopRequestedType==="action"?"Stopping active action.":
         "Action running. Select its button again to stop.";
+      actStatus.textContent="";
+    }else if(runningActIndex>=0){
+      actStatus.textContent=actionStopRequested&&stopRequestedType==="act"?"Stopping active Act.":
+        "Act running. Select its button again to stop.";
+      actionStatus.textContent="";
     }else{
-      if(actionStopRequested)actionStatus.textContent="Action stopped.";
+      if(actionStopRequested&&stopRequestedType==="action")actionStatus.textContent="Action stopped.";
       else if(actionStatus.textContent==="Action running. Select its button again to stop.")
         actionStatus.textContent="No action running.";
+      if(actionStopRequested&&stopRequestedType==="act")actStatus.textContent="Act stopped.";
+      else if(actStatus.textContent==="Act running. Select its button again to stop.")
+        actStatus.textContent="No Act running.";
       actionStopRequested=false;
+      stopRequestedType="";
     }
     return runningActionIndex;
   }catch(error){
