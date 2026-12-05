@@ -906,13 +906,27 @@ a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24
 h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
 p{color:#aabbd0;line-height:1.5}
 .creator{margin-top:18px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
-.creator h2{margin:0 0 8px}.routine{margin:18px 0;padding:14px;border:1px solid #2b4560;border-radius:14px}
-.routine h3{margin:0 0 10px}.command{margin:9px 0;border:1px solid #38516d;
+.creator h2{margin:0 0 8px}.routine{--routine-accent:#38bdf8;margin:18px 0;padding:14px;
+border:1px solid #24647a;border-radius:14px;
+background:linear-gradient(135deg,rgba(56,189,248,.1),#12243a 70%)}
+.routine[data-routine="loop"]{--routine-accent:#a78bfa;border-color:#554486;
+background:linear-gradient(135deg,rgba(167,139,250,.12),#12243a 70%)}
+.routine[data-routine="exit"]{--routine-accent:#fb7185;border-color:#814653;
+background:linear-gradient(135deg,rgba(251,113,133,.11),#12243a 70%)}
+.routine h3{display:flex;align-items:center;gap:9px;margin:0 0 10px;color:var(--routine-accent)}
+.routine h3::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;
+background:var(--routine-accent);box-shadow:0 0 12px var(--routine-accent)}
+.command{margin:9px 0;border:1px solid #38516d;
 border-radius:12px;background:#0b1524}
-.command summary{padding:12px;cursor:pointer;font-weight:700;list-style:none}
+.command summary{display:flex;align-items:center;gap:8px;padding:12px;cursor:pointer;
+font-weight:700;list-style:none}
 .command summary::-webkit-details-marker{display:none}
 .command summary::before{content:"▸";display:inline-block;width:1.2em;color:#8ed8ff}
 .command[open] summary::before{content:"▾"}
+.command-number{flex:1;min-width:0}
+.blocking-state{flex:none;padding:4px 8px;border:1px solid #7159ad;border-radius:999px;
+background:rgba(167,139,250,.13);color:#d6c9ff;font-size:.72rem;line-height:1.2}
+.blocking-state.is-blocking{border-color:#2d8e6e;background:rgba(52,211,153,.13);color:#a7f3d0}
 .command-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
 gap:8px;padding:0 12px 12px}
 input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #38516d;
@@ -1044,7 +1058,9 @@ function makeCommandRow(routine,type,command){
   const summary=document.createElement("summary");
   const number=document.createElement("span");
   number.className="command-number";
-  summary.appendChild(number);
+  const blockingState=document.createElement("span");
+  blockingState.className="blocking-state";
+  summary.append(number,blockingState);
   const content=document.createElement("div");
   content.className="command-content";
   if(type==="joint"){
@@ -1115,6 +1131,11 @@ function updateRoutineNumbers(routine){
   const rows=document.querySelectorAll('[data-routine="'+routine+'"] .commands > .command');
   rows.forEach((row,index)=>{
     row.querySelector(".command-number").textContent="Command "+(index+1)+" · "+commandDescription(row);
+    const blocking=row.dataset.type==="joint"&&
+      row.querySelector('.command-content input[type="checkbox"]').checked;
+    const blockingState=row.querySelector(".blocking-state");
+    blockingState.textContent=blocking?"Blocking":"Non-blocking";
+    blockingState.classList.toggle("is-blocking",blocking);
     row.querySelector('[data-move="up"]').disabled=index===0;
     row.querySelector('[data-move="down"]').disabled=index===rows.length-1;
   });
