@@ -1,11 +1,10 @@
 
 # ChikoBot Firmware
 
-Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project includes main robot logic, hardware drivers, BLE gamepad support, face/eye animation, and a suite of test and example applications.
+Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project includes main robot logic, hardware drivers, face/eye animation, and a suite of test and example applications.
 
 ## Features
 - Modular code for robot control, sensors, and peripherals
-- BLE gamepad client for Xbox and other controllers
 - OLED face/eye animation with U8g2
 - Accelerometer (BMA250) support
 - Multiple test and example programs
@@ -16,11 +15,30 @@ Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project
 ```
 ├── src/main_code/        # Main application code
 ├── src/examples/         # Example sketches and test programs
-├── lib/                  # Libraries (BLE, face, sensors, etc.)
+├── lib/                  # Libraries (face, sensors, etc.)
 ├── platformio.ini        # PlatformIO configuration
 └── README.md             # This file
 ```
 
+## Embedded Web Pages
+
+The static Playground, Actions, Acts, Calibration, and Settings pages live in
+`lib/chiko_wifi/web_pages/`. PlatformIO gzips them into a generated header
+during the build and serves them with `Content-Encoding: gzip`; edit the HTML
+sources rather than generated build output.
+
+Acts are ordered sequences of saved custom actions. Each step can choose its
+loop count and whether to run that action's Enter and Exit routines. Acts can
+also be assigned to Playground direction or custom buttons.
+
+The Settings page includes a global joint-speed limit of 100-720 degrees per second,
+per-joint angle limits, Wi-Fi startup mode, captive-portal behavior, and
+configurable power-button stop/sleep behavior. The power button can stop
+actions on press and use a configurable hold duration for deep sleep and wake.
+Existing settings are migrated automatically when the stored format is upgraded.
+Actions and Acts can be copied; new actions have double-tap triggers disabled
+until explicitly enabled. The Actions editor can expand or collapse all
+commands and proportionally scale joint-command speeds across its routines.
 
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)
@@ -57,7 +75,7 @@ cd chiko_firmware
 
 ### 6. Build, Upload, and Monitor
 - Open the PlatformIO sidebar (alien icon on the left).
-- Under "PROJECT TASKS", expand your desired environment (e.g., `chiko_main`, `Example_XboxController`).
+- Under "PROJECT TASKS", expand your desired environment (e.g., `chiko_main`).
 - Click **Build** to compile, **Upload** to flash, and **Monitor** to view serial output.
 - Default serial baud rate is 115200.
 
@@ -71,7 +89,7 @@ cd chiko_firmware
 
 ## Running Examples
 - Each example or test has its own environment in `platformio.ini`.
-- To run an example, build/upload the corresponding environment (e.g., `Example_XboxController`).
+- To run an example, build/upload the corresponding environment.
 - You can add new examples in the `examples/` folder and create a new environment with a `build_src_filter` in `platformio.ini`.
 
 ## Test Your OWN Code

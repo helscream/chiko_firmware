@@ -3,7 +3,6 @@
 
 #include <Arduino.h>
 #include <ESP32Servo.h>
-#include <RTOS.h>
 #include <Preferences.h>
 #include <chiko_definations.h>
 
@@ -27,13 +26,10 @@
 */
 #define JOINT_TASK_PRIORITY    2 
 
-// Deafult speed of joint movement is set to 720°/second
-// Smaller joints are made with MG90 Servos which are quite fast and can acheive these speeds
-// while bigger joints are made of MG996r, which are slow. In the case of bigger joints the joint will
-// move at its maximum speed which might be lower than 720°/Second
-// This parameter only defines the maximum speed of the joint movemnt. There is no way to define the 
-// minimum speed.
-#define DEFAULT_JOINT_SPEED 300     
+constexpr uint16_t MIN_JOINT_SPEED_DEGREES_PER_SECOND = 100;
+constexpr uint16_t DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND = 300;
+constexpr uint16_t MAX_JOINT_SPEED_DEGREES_PER_SECOND = 720;
+#define DEFAULT_JOINT_SPEED MAX_JOINT_SPEED_DEGREES_PER_SECOND
 
 // Update rate of joint setpoint
 #define JOINT_UPDATE_RATE    20 //[mS] 20 mS is 50 Hz
@@ -64,9 +60,9 @@
 
 // Joint Servo Pins
 #define LEFTLEG_PIN     14
-#define RIGHTLEG_PIN    5
+#define RIGHTLEG_PIN    4
 #define LEFTFOOT_PIN    13
-#define RIGHTFOOT_PIN   4
+#define RIGHTFOOT_PIN   5
 
 #define SERVO_ENABLE_PIN 15
 
@@ -101,6 +97,9 @@ class Joint{
         float JointAngleSetPoint = 0; // Target angle for the joint
         float JointSpeed = DEFAULT_JOINT_SPEED; // Current speed of the joint
         float JointBaseSpeed = DEFAULT_JOINT_SPEED; // Base speed for the joint
+        uint8_t maxAngleDegrees = 90;
+        uint16_t maxSpeedDegreesPerSecond =
+            DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND;
         bool enableSweep = false; // Whether sweep mode is enabled
         bool isJointBusy = false; // Whether the joint is currently moving
 
@@ -154,6 +153,9 @@ class Joint{
          */
         void setAngle(float angle,int percentageSpeed=20, bool enable=true);
 
+        void setMotionLimits(uint8_t maxAngle,
+                             uint16_t speedLimitDegreesPerSecond);
+
         /**
          * @brief Set the speed of the joint.
          * @param speed Speed value to set.
@@ -206,6 +208,9 @@ class Joint{
  */
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint);
 
+void applyJointMotionLimits(uint16_t maxSpeedDegreesPerSecond,
+                            const uint8_t jointMaxAngles[4]);
+
 /**
  * @brief Enable all joints (power on or activate servos).
  */
@@ -217,11 +222,6 @@ void enable_joints(void);
 void disable_joints(void);
 
 bool areJointsActive(void);
-
-/**
- * @brief Run the joint calibration routine for all joints.
- */
-void jointCalibrationsRoutine(void);
 
 /**
  * @brief Get the status of a specific joint.
@@ -266,6 +266,10 @@ void setAllJointsBaseSpeed(float BaseSpeed);
 void waitTillAllJointsAvailable(void);
 
 float getJointOffset(SelectedJoint JN);
-
-void setJointOffset(SelectedJoint JN, float offset);
+// Update the live offset; the joint task applies it on its next PWM update.
+bool applyJointOffset(SelectedJoint JN, float offset);
+// Persist an already-applied offset; NVS may block and should run off the HTTP task.
+bool persistJointOffset(SelectedJoint JN, float offset);
+// Synchronous convenience function for non-time-sensitive callers.
+bool setJointOffset(SelectedJoint JN, float offset);
 #endif

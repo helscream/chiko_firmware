@@ -14,10 +14,6 @@ void setup() {
   Serial.println("Testing Stand Levelled");
   accelrometer.initialize();
  initialize_joints(&LeftFoot, &LeftLeg, &RightFoot, &RightLeg);
- LeftFoot.setToZero();
- LeftLeg.setToZero();
-    RightFoot.setToZero();
-    RightLeg.setToZero();
     delay(2000); // Wait for 2 seconds to ensure everything is initialized
 }
 void loop() {

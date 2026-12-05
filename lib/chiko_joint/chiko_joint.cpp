@@ -1,11 +1,10 @@
 #include "chiko_joint.h"
-#include "config.h"
-#include "chiko_keyboard.h"
 
+#include "chiko_settings.h"
 
-SelectedJoint SJ = NONE_SELECTED;
 Joint *LFJ, *LLJ, *RFJ, *RLJ;
 Preferences jointOffsets;
+static portMUX_TYPE jointOffsetMux = portMUX_INITIALIZER_UNLOCKED;
 
 
 void loadJointsOffsets(void) {
@@ -17,182 +16,166 @@ void loadJointsOffsets(void) {
   jointOffsets.end();
 }
 
-void saveJointOffsets(void) {
-  jointOffsets.begin("offsets", false);  //opening the Joint offset seetings as read write mode
-  jointOffsets.putFloat("LF_OFFSET", LFJ->JointOffset);
-  jointOffsets.putFloat("LL_OFFSET", LLJ->JointOffset);
-  jointOffsets.putFloat("RF_OFFSET", RFJ->JointOffset);
-  jointOffsets.putFloat("RL_OFFSET", RLJ->JointOffset);
+static bool saveSingleJointOffset(SelectedJoint joint, float offset) {
+  const char* key = nullptr;
+  switch (joint) {
+  case LEFTFOOT:
+    key = "LF_OFFSET";
+    break;
+  case LEFTLEG:
+    key = "LL_OFFSET";
+    break;
+  case RIGHTFOOT:
+    key = "RF_OFFSET";
+    break;
+  case RIGHTLEG:
+    key = "RL_OFFSET";
+    break;
+  default:
+    return false;
+  }
+
+  if (!jointOffsets.begin("offsets", false)) return false;
+  const bool saved = jointOffsets.putFloat(key, offset) == sizeof(float);
   jointOffsets.end();
+  return saved;
 }
 
 float getJointOffset(SelectedJoint JN){
+  Joint *joint = nullptr;
   switch (JN)
   {
   case LEFTFOOT:
-    return LFJ->JointOffset;
+    joint = LFJ;
+    break;
   case LEFTLEG:
-    return LLJ->JointOffset;
+    joint = LLJ;
+    break;
   case RIGHTFOOT:
-    return RFJ->JointOffset;
+    joint = RFJ;
+    break;
   case RIGHTLEG:
-    return RLJ->JointOffset;
+    joint = RLJ;
+    break;
   default:
     return 0;
   }
+  if (joint == nullptr) return 0;
+
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float offset = joint->JointOffset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return offset;
 }
 
-void setJointOffset(SelectedJoint JN,float offset){
+bool applyJointOffset(SelectedJoint JN, float offset) {
+  Joint *joint = nullptr;
   switch (JN)
   {
   case LEFTFOOT:
-    LFJ->JointOffset = offset;
+    joint = LFJ;
     break;
   case LEFTLEG:
-    LLJ->JointOffset = offset;
+    joint = LLJ;
     break;
   case RIGHTFOOT:
-    RFJ->JointOffset = offset;
+    joint = RFJ;
     break;
   case RIGHTLEG:
-    RLJ->JointOffset = offset;
+    joint = RLJ;
     break;
   default:
-    break;
+    return false;
   }
-  saveJointOffsets();
+  if (joint == nullptr) return false;
+
+  // Avoid a second LEDC writer; the joint task applies this on its next 20 ms tick.
+  portENTER_CRITICAL(&jointOffsetMux);
+  joint->JointOffset = offset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return true;
 }
 
-void jointCalibrationsRoutine(void) {
-  Serial.println("Joint Offset calibration!");
-  Serial.println("1. Left Foot");
-  Serial.println("2. Left Leg");
-  Serial.println("3. Right Foot");
-  Serial.println("4. Right Leg");
-  Serial.print("Select joint (1-4) to calibrate or press BACKSPACE to save and exit: ");
-  bool bContinuebLoop = 1;
-  while (bContinuebLoop) {
-    Joint *ActiveJoint;
-    switch (SJ) {
-      case LEFTFOOT:
-        ActiveJoint = LFJ;
-        break;
+bool persistJointOffset(SelectedJoint JN, float offset) {
+  return saveSingleJointOffset(JN, offset);
+}
 
-      case RIGHTFOOT:
-        ActiveJoint = RFJ;
-        break;
-
-      case LEFTLEG:
-        ActiveJoint = LLJ;
-        break;
-
-      case RIGHTLEG:
-        ActiveJoint = RLJ;
-        break;
-
-      default:
-        break;
-    }
-
-    if (SJ == NONE_SELECTED) {
-      switch (getKeyPressed()) {
-        case ONE:
-          Serial.println("Left Foot selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = LEFTFOOT;
-          break;
-        case TWO:
-          Serial.println("Left Leg selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = LEFTLEG;
-          break;
-        case THREE:
-          Serial.println("Right Foot selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = RIGHTFOOT;
-          break;
-        case FOUR:
-          Serial.println("Right Leg selected!");
-          Serial.println("BACKSPACE: Return to joint selection.");
-          Serial.println("+ to increase the offset & - to decrese the offset.");
-          SJ = RIGHTLEG;
-          break;
-        case BACKSPACE:
-          Serial.println("Exitting joint Offset calibration!");
-          saveJointOffsets();
-          bContinuebLoop = 0;
-          break;
-        default:
-          SJ = NONE_SELECTED;
-          break;
-      }
-    } else {
-      switch (getKeyPressed()) {
-        case BACKSPACE:
-          Serial.println("Joint Offset calibration!");
-          Serial.println("1. Left Foot");
-          Serial.println("2. Left Leg");
-          Serial.println("3. Right Foot");
-          Serial.println("4. Right Leg");
-          Serial.print("Select joint (1-4) to calibrate or press BACKSPACE to save and exit: ");
-          SJ = NONE_SELECTED;
-          break;
-        case PLUS:
-          //ActiveJoint->setAngle(ActiveJoint->getAngle() + 1);
-          ActiveJoint->JointOffset = ActiveJoint->JointOffset + 1;
-          Serial.print("Offset: ");
-          // Serial.print(ActiveJoint->getAngle());
-          Serial.print(ActiveJoint->JointOffset);
-          Serial.println(" Degree");
-          break;
-
-        case MINUS:
-          //ActiveJoint->setAngle(ActiveJoint->getAngle() - 1);
-          ActiveJoint->JointOffset = ActiveJoint->JointOffset - 1;
-          Serial.print("Offset: ");
-          //Serial.print(ActiveJoint->getAngle());
-          Serial.print(ActiveJoint->JointOffset);
-          Serial.println(" Degree");
-          break;
-
-        default:
-          break;
-      }
-    }
-  }
+bool setJointOffset(SelectedJoint JN,float offset){
+  if (!applyJointOffset(JN, offset)) return false;
+  return persistJointOffset(JN, offset);
 }
 
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint) {
 
   Serial.begin(115200);
+  Serial.println("Initializing Joints");
   pinMode(SERVO_ENABLE_PIN, OUTPUT);
   digitalWrite(SERVO_ENABLE_PIN, LOW);
   // Initilizing Joints
+  Serial.println("Enabeling Joints");
   delay(100);
   digitalWrite(SERVO_ENABLE_PIN, HIGH);
   delay(100);
+  Serial.println("Enabeling Joints Done");
   LLJ = LeftLegJoint;
   LFJ = LeftFootJoint;
   RLJ = RightLegJoint;
   RFJ = RightFootJoint;
   
+  Serial.println("Loading Joints Offsets");
   loadJointsOffsets();
+  Serial.println("Loading Joints Offsets Done");
 
+  Serial.println("Resetting Joints to Zero");
+  Serial.printf("Left foot init_joint: begin (GPIO %d)\n", LEFTFOOT_PIN);
   LFJ->init_joint(LEFTFOOT_PIN, 100, LFJ->JointOffset);
-  LFJ->setToZero();
+  Serial.println("Left foot init_joint: returned");
   delay(100);
+  Serial.println("Left foot delay: returned");
+  Serial.printf("Left leg init_joint: begin (GPIO %d)\n", LEFTLEG_PIN);
   LLJ->init_joint(LEFTLEG_PIN, 100, LLJ->JointOffset);
-  LLJ->setToZero();
+  Serial.println("Left leg init_joint: returned");
   delay(100);
+  Serial.println("Left leg delay: returned");
+  Serial.printf("Right foot init_joint: begin (GPIO %d)\n", RIGHTFOOT_PIN);
   RFJ->init_joint(RIGHTFOOT_PIN, 100, RFJ->JointOffset);
-  RFJ->setToZero();
+  Serial.println("Right foot init_joint: returned");
   delay(100);
+  Serial.println("Right foot delay: returned");
+  Serial.printf("Right leg init_joint: begin (GPIO %d)\n", RIGHTLEG_PIN);
   RLJ->init_joint(RIGHTLEG_PIN, 100, RLJ->JointOffset);
-  RLJ->setToZero();
+  Serial.println("Right leg init_joint: returned");
+  Serial.println("Done ... Resetting Joints to Zero");
+
+  ChikoSettings settings;
+  if (getChikoSettings(&settings)) {
+    applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
+                           settings.jointMaxAngles);
+  }
   
+}
+
+void applyJointMotionLimits(uint16_t maxSpeedDegreesPerSecond,
+                            const uint8_t jointMaxAngles[4]) {
+  if (jointMaxAngles == nullptr) {
+    return;
+  }
+  if (LFJ != nullptr) {
+    LFJ->setMotionLimits(jointMaxAngles[LEFTFOOT],
+                         maxSpeedDegreesPerSecond);
+  }
+  if (RFJ != nullptr) {
+    RFJ->setMotionLimits(jointMaxAngles[RIGHTFOOT],
+                         maxSpeedDegreesPerSecond);
+  }
+  if (LLJ != nullptr) {
+    LLJ->setMotionLimits(jointMaxAngles[LEFTLEG],
+                         maxSpeedDegreesPerSecond);
+  }
+  if (RLJ != nullptr) {
+    RLJ->setMotionLimits(jointMaxAngles[RIGHTLEG],
+                         maxSpeedDegreesPerSecond);
+  }
 }
 
 void waitTillAllJointsAvailable(void){
@@ -301,15 +284,26 @@ void JointSweepTask(void *param) {
 
 
 void Joint::ServoWrite(float angle) {
+  if (angle > maxAngleDegrees) {
+    angle = maxAngleDegrees;
+  } else if (angle < -maxAngleDegrees) {
+    angle = -maxAngleDegrees;
+  }
   JointAngle = angle;
-  JointServo.write(JointAngle + 90 + JointOffset);  // Servo Mid point
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float offset = JointOffset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  // processJointMovement is the normal runtime owner of this servo's PWM channel.
+  JointServo.write(JointAngle + 90 + offset);  // Servo Mid point
 }
 /*
     Set the Joint to zero position
     */
 void Joint::setToZero(void) {
   JointAngle = 0;
+  Serial.println("setToZero: ServoWrite begin");
   ServoWrite(JointAngle);
+  Serial.println("setToZero: ServoWrite returned");
 }
 
 
@@ -328,37 +322,46 @@ void Joint::enable_joint(void){
     Initilize the Joint
     */
 void Joint::init_joint(int JointPort, float speed, float offset) {
+  setSpeed(speed);
+  JointOffset = offset;
+  JointAngle = 0;
+  JointAngleSetPoint = 0;
+  isJointBusy = false;
+
+  Serial.printf("init_joint GPIO %d: setting PWM frequency\n", JointPort);
   JointServo.setFrequency(50);            // standard 50 hz servo
   JointServo.setResolution(10);           // 10 bit resolution
+  Serial.printf("init_joint GPIO %d: attaching servo\n", JointPort);
   JointServo.attach(JointPort, 0); // attaches the servo on pin to the servo object
+  Serial.printf("init_joint GPIO %d: servo attach returned\n", JointPort);
   ServoWrite(JointAngle);
-  JointSpeed = speed;
-  JointOffset = offset;
   // For unique task names
   char taskName[24];
   sprintf(taskName,"Joint Movement Task:%d",JointPort);
   // Creating indipendent tasks
-  xTaskCreate(processJointMovement, taskName, 5000, this, JOINT_TASK_PRIORITY, NULL);
+  Serial.printf("init_joint GPIO %d: creating movement task\n", JointPort);
+  const BaseType_t taskResult =
+      xTaskCreate(processJointMovement, taskName, 5000, this, JOINT_TASK_PRIORITY, NULL);
+  Serial.printf("init_joint GPIO %d: task creation %s (result %d)\n", JointPort,
+                taskResult == pdPASS ? "succeeded" : "failed", static_cast<int>(taskResult));
 }
 
 /*
         Make a fastest moment of the joint by making a step change in the joint angle
     */
 void Joint::stepAngle(DIRECTION direction) {
+  float nextAngle;
   if (direction == POSITIVE) {  // Positive Direction
-    if (JointAngle + STEP_ANGLE > 90) {
-      JointAngle = 90;
-    } else {
-      JointAngle = JointAngle + STEP_ANGLE;
-    }
+    nextAngle = JointAngle + STEP_ANGLE;
   } else {  // Negative Direction
-    if (JointAngle - STEP_ANGLE < -90) {
-      JointAngle = -90;
-    } else {
-      JointAngle = JointAngle - STEP_ANGLE;
-    }
+    nextAngle = JointAngle - STEP_ANGLE;
   }
-  ServoWrite(JointAngle);
+  if (nextAngle > maxAngleDegrees) {
+    nextAngle = maxAngleDegrees;
+  } else if (nextAngle < -maxAngleDegrees) {
+    nextAngle = -maxAngleDegrees;
+  }
+  ServoWrite(nextAngle);
 }
 
 /*
@@ -395,17 +398,66 @@ void Joint::startJointSweep(bool bindKey) {
     */
 void Joint::setAngle(float angle, int percentageSpeed, bool enable) {
   if (enable) {
+    if (angle > maxAngleDegrees) {
+      angle = maxAngleDegrees;
+    } else if (angle < -maxAngleDegrees) {
+      angle = -maxAngleDegrees;
+    }
+    if (percentageSpeed < 1) {
+      percentageSpeed = 1;
+    } else if (percentageSpeed > 100) {
+      percentageSpeed = 100;
+    }
     JointAngleSetPoint = angle;
-    JointSpeed = ((float)percentageSpeed) * getBaseSpeed() / 100;
+    const float baseSpeed = getBaseSpeed();
+    const float maximumSpeed =
+        baseSpeed < maxSpeedDegreesPerSecond
+            ? baseSpeed
+            : static_cast<float>(maxSpeedDegreesPerSecond);
+    JointSpeed = static_cast<float>(percentageSpeed) * maximumSpeed / 100.0f;
     isJointBusy = true ;
   }
 }
 
+void Joint::setMotionLimits(uint8_t maxAngle,
+                            uint16_t speedLimitDegreesPerSecond) {
+  maxAngleDegrees = maxAngle > 90 ? 90 : maxAngle;
+  if (speedLimitDegreesPerSecond <
+      MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
+    speedLimitDegreesPerSecond =
+        MIN_JOINT_SPEED_DEGREES_PER_SECOND;
+  } else if (speedLimitDegreesPerSecond >
+             MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
+    speedLimitDegreesPerSecond = MAX_JOINT_SPEED_DEGREES_PER_SECOND;
+  }
+  maxSpeedDegreesPerSecond = speedLimitDegreesPerSecond;
+  if (JointAngle > maxAngleDegrees) {
+    JointAngle = maxAngleDegrees;
+  } else if (JointAngle < -maxAngleDegrees) {
+    JointAngle = -maxAngleDegrees;
+  }
+  if (JointAngleSetPoint > maxAngleDegrees) {
+    JointAngleSetPoint = maxAngleDegrees;
+  } else if (JointAngleSetPoint < -maxAngleDegrees) {
+    JointAngleSetPoint = -maxAngleDegrees;
+  }
+  setSpeed(JointSpeed);
+}
 
 /*
     Set joint speed
     */
 void Joint::setSpeed(float speed) {
+  const float baseSpeed = getBaseSpeed();
+  const float maximumSpeed =
+      baseSpeed < maxSpeedDegreesPerSecond
+          ? baseSpeed
+          : static_cast<float>(maxSpeedDegreesPerSecond);
+  if (speed < 0) {
+    speed = 0;
+  } else if (speed > maximumSpeed) {
+    speed = maximumSpeed;
+  }
   JointSpeed = speed;
 }
 
@@ -415,6 +467,7 @@ float Joint::getSpeed(void){
 
 void Joint::setBaseSpeed(float BaseSpeed){
   JointBaseSpeed = BaseSpeed;
+  setSpeed(JointSpeed);
 }
 
 float Joint::getBaseSpeed(void){

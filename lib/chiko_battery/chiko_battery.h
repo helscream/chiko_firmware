@@ -4,12 +4,16 @@
 #include "Arduino.h"
 #include "chiko_definations.h"
 #include "chiko_logs.h"
-#include "chiko_displayUI.h"
+
+struct BatteryStatus {
+  float voltage;
+  bool charging;
+  bool available;
+};
 
 float readBatteryVoltage(void);
-void initilize_batteryMonitor(pages *_pages);
-bool isBatteryCharging();
-float getBatteryPercentage();
+bool getBatteryStatus(BatteryStatus* status);
+void initilize_batteryMonitor(void);
 
 
 #endif

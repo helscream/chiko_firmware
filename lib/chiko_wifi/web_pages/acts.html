@@ -1,0 +1,260 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12243a"><title>Acts</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
+main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
+a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:#aabbd0;line-height:1.5}.panel{margin-top:18px;padding:18px;border:1px solid #263d58;
+border-radius:18px;background:#12243a}.panel h2{margin:0 0 8px}
+label{display:block;margin:12px 0 5px;color:#aabbd0;font-size:.9rem}
+input,select{width:100%;min-height:44px;padding:9px 11px;border:1px solid #38516d;
+border-radius:10px;background:#0b1524;color:#edf4ff;font:inherit}
+.steps{margin:14px 0}.step{margin:10px 0;border:1px solid #38516d;border-radius:12px;
+background:#0b1524}.step summary{display:flex;align-items:center;gap:8px;padding:12px;
+cursor:pointer;list-style:none;font-weight:700}.step summary::-webkit-details-marker{display:none}
+.step summary:before{content:"▸";color:#8ed8ff}.step[open] summary:before{content:"▾"}
+.step-number{flex:1;min-width:0;overflow-wrap:anywhere}
+.step-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 12px 12px}
+.step-content .wide{grid-column:1/-1}
+.check{display:flex;align-items:center;gap:8px}.check input{width:20px;min-height:20px}
+.step-controls{display:flex;gap:8px;grid-column:1/-1}
+button{min-height:44px;padding:9px 12px;border:1px solid #38516d;border-radius:11px;
+background:#1a2e47;color:#edf4ff;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}.toolbar{display:flex;gap:8px;flex-wrap:wrap}
+.toolbar button{flex:1}.primary{background:#51c6f2;color:#071827;border-color:#51c6f2}
+.danger{background:#71303c}.saved{display:flex;align-items:center;justify-content:space-between;
+gap:12px;padding:12px 0;border-bottom:1px solid #263d58}.saved strong{overflow-wrap:anywhere}
+.saved small{display:block;color:#aabbd0;margin-top:3px}.saved-controls{display:flex;gap:7px;flex:none}
+.icon-button{display:grid;place-items:center;width:42px;height:42px;min-height:42px;padding:8px}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
+.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.status{text-align:center;min-height:24px}.hint{font-size:.87rem}
+</style></head><body><main>
+<a class="back" href="/">&#8592; Home</a><h1>Acts</h1>
+<p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
+<section class="panel"><h2>Saved Acts</h2><div id="savedActs">Loading...</div></section>
+<section class="panel" id="actEditor"><h2>Create or edit Act</h2>
+<label for="actName">Act name</label>
+<input id="actName" maxlength="24" pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
+<div id="actSteps" class="steps"></div>
+<div class="toolbar"><button id="addStep" type="button">Add action</button>
+<button id="saveAct" class="primary" type="button">Save Act</button>
+<button id="cancelEdit" type="button" hidden>Cancel edit</button></div>
+<p id="actStatus" class="status" role="status"></p></section>
+</main><script>
+const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100;
+const actionIcons={
+  run:'<path d="M8 5v14l11-7z"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>',
+  copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  up:'<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  down:'<path d="M12 5v14m-6-6 6 6 6-6"/>'
+};
+const actStatus=document.getElementById("actStatus");
+const stepRoot=document.getElementById("actSteps");
+let actions=[],acts=[],editingIndex=-1,runningActIndex=-1,runningActionIndex=-1;
+let stopRequested=false;
+function iconButton(kind,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button";
+  button.dataset.action=kind;button.title=label;button.setAttribute("aria-label",label);
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[kind]+'</svg>';
+  button.addEventListener("click",handler);return button;
+}
+function updateStepSummaries(){
+  [...stepRoot.children].forEach((row,index)=>{
+    const name=row.querySelector("select").selectedOptions[0]?.textContent||"Choose an action";
+    const count=row.querySelector('input[type="number"]').value;
+    const enter=row.querySelector('[data-option="enter"]').checked;
+    const exit=row.querySelector('[data-option="exit"]').checked;
+    row.querySelector(".step-number").textContent=
+      "Step "+(index+1)+" · "+name+" · "+count+" loop(s) · "+
+      (enter?"Enter":"No Enter")+" · "+(exit?"Exit":"No Exit");
+    row.querySelector('[data-move="up"]').disabled=index===0;
+    row.querySelector('[data-move="down"]').disabled=index===stepRoot.children.length-1;
+  });
+}
+function makeStep(step){
+  if(actions.length===0){actStatus.textContent="Create a custom action before adding Act steps.";return;}
+  if(stepRoot.children.length>=MAX_STEPS){actStatus.textContent="An Act can contain at most "+MAX_STEPS+" steps.";return;}
+  const row=document.createElement("details");row.className="step";row.open=!step;
+  const summary=document.createElement("summary");
+  const number=document.createElement("span");number.className="step-number";summary.appendChild(number);
+  const content=document.createElement("div");content.className="step-content";
+  const actionLabel=document.createElement("label");actionLabel.textContent="Custom action";
+  const actionSelect=document.createElement("select");
+  actions.forEach(action=>actionSelect.add(new Option(action.name,action.name)));
+  if(step)actionSelect.value=step.actionName;
+  actionLabel.appendChild(actionSelect);
+  const loopLabel=document.createElement("label");loopLabel.textContent="Loop routine count";
+  const loopInput=document.createElement("input");loopInput.type="number";
+  loopInput.min="0";loopInput.max=String(MAX_LOOP_COUNT);loopInput.step="1";
+  loopInput.value=String(step?step.loopCount:1);loopLabel.appendChild(loopInput);
+  const enterLabel=document.createElement("label");enterLabel.className="check wide";
+  const enterInput=document.createElement("input");enterInput.type="checkbox";
+  enterInput.dataset.option="enter";enterInput.checked=step?step.runEnter:true;
+  enterLabel.append(enterInput,document.createTextNode("Run Enter routine"));
+  const exitLabel=document.createElement("label");exitLabel.className="check wide";
+  const exitInput=document.createElement("input");exitInput.type="checkbox";
+  exitInput.dataset.option="exit";exitInput.checked=step?step.runExit:true;
+  exitLabel.append(exitInput,document.createTextNode("Run Exit routine"));
+  const controls=document.createElement("div");controls.className="step-controls";
+  const up=iconButton("up","Move step up",()=>{
+    const rows=[...stepRoot.children],index=rows.indexOf(row);
+    if(index>0)stepRoot.insertBefore(row,rows[index-1]);updateStepSummaries();
+  });up.dataset.move="up";
+  const down=iconButton("down","Move step down",()=>{
+    const rows=[...stepRoot.children],index=rows.indexOf(row);
+    if(index<rows.length-1)stepRoot.insertBefore(rows[index+1],row);updateStepSummaries();
+  });down.dataset.move="down";
+  const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
+  remove.classList.add("danger");controls.append(up,down,remove);
+  content.append(actionLabel,loopLabel,enterLabel,exitLabel,controls);
+  row.append(summary,content);stepRoot.appendChild(row);
+  content.addEventListener("input",updateStepSummaries);
+  content.addEventListener("change",updateStepSummaries);
+  updateStepSummaries();
+}
+function readSteps(){
+  const rows=[...stepRoot.children];
+  if(rows.length===0||rows.length>MAX_STEPS)throw new Error("Add between 1 and "+MAX_STEPS+" actions.");
+  return rows.map(row=>{
+    const actionName=row.querySelector("select").value;
+    const loopCount=Number(row.querySelector('input[type="number"]').value);
+    if(!actions.some(action=>action.name===actionName)||
+       !Number.isInteger(loopCount)||loopCount<0||loopCount>MAX_LOOP_COUNT)
+      throw new Error("Choose an existing action and use a loop count from 0 to "+MAX_LOOP_COUNT+".");
+    const runEnter=row.querySelector('[data-option="enter"]').checked;
+    const runExit=row.querySelector('[data-option="exit"]').checked;
+    return actionName+":"+loopCount+":"+(runEnter?1:0)+":"+(runExit?1:0);
+  }).join(";");
+}
+function clearEditor(){
+  editingIndex=-1;document.getElementById("actName").value="";
+  stepRoot.replaceChildren();document.getElementById("cancelEdit").hidden=true;
+  document.getElementById("saveAct").disabled=acts.length>=MAX_ACTS;
+}
+async function requestJson(path,values){
+  const options=values?{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams(values)}:{cache:"no-store"};
+  const response=await fetch(path,options);
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  return result;
+}
+async function loadActions(){
+  const result=await requestJson("/api/actions");
+  if(!Array.isArray(result.actions))throw new Error("invalid actions response");
+  actions=result.actions;
+}
+function renderActs(){
+  const root=document.getElementById("savedActs");root.replaceChildren();
+  document.getElementById("saveAct").disabled=
+    editingIndex<0&&acts.length>=MAX_ACTS;
+  if(!acts.length){root.textContent="No Acts yet.";return;}
+  acts.forEach((act,index)=>{
+    const row=document.createElement("div");row.className="saved";
+    const title=document.createElement("strong");title.textContent=act.name;
+    const detail=document.createElement("small");
+    detail.textContent=act.steps.length+" ordered action(s)";
+    title.appendChild(detail);
+    const controls=document.createElement("div");controls.className="saved-controls";
+    const running=runningActIndex===index;
+    const copy=iconButton("copy","Copy "+act.name,()=>copyAct(act));
+    copy.disabled=acts.length>=MAX_ACTS;
+    controls.append(
+      iconButton(running?"stop":"run",(running?"Stop ":"Run ")+act.name,()=>runAct(index)),
+      iconButton("edit","Edit "+act.name,()=>editAct(index,act)),
+      copy,
+      iconButton("delete","Delete "+act.name,()=>deleteAct(index,act.name)));
+    row.append(title,controls);root.appendChild(row);
+  });
+}
+function editAct(index,act){
+  editingIndex=index;document.getElementById("actName").value=act.name;
+  stepRoot.replaceChildren();act.steps.forEach(step=>makeStep(step));
+  document.getElementById("cancelEdit").hidden=false;
+  document.getElementById("saveAct").disabled=false;
+  actStatus.textContent="Editing "+act.name;
+  document.getElementById("actEditor").scrollIntoView({behavior:"smooth"});
+}
+function makeCopyName(name,names){
+  for(let copyIndex=1;copyIndex<=MAX_ACTS;copyIndex++){
+    const suffix=copyIndex===1?" copy":" copy "+copyIndex;
+    const candidate=name.slice(0,24-suffix.length).trimEnd()+suffix;
+    if(!names.includes(candidate))return candidate;
+  }
+  throw new Error("Unable to create a unique copy name.");
+}
+function copyAct(act){
+  if(acts.length>=MAX_ACTS){
+    actStatus.textContent="The Act list is full.";
+    return;
+  }
+  const copy={...act,name:makeCopyName(act.name,acts.map(saved=>saved.name))};
+  editAct(-1,copy);
+  actStatus.textContent="Copy ready to save as "+copy.name+".";
+}
+async function loadActs(){
+  const result=await requestJson("/api/acts");
+  if(!Array.isArray(result.acts))throw new Error("invalid Acts response");
+  acts=result.acts;renderActs();
+}
+async function refreshStatus(){
+  try{
+    const result=await requestJson("/api/acts/status");
+    runningActIndex=result.runningIndex;runningActionIndex=result.runningActionIndex;
+    renderActs();
+    if(runningActIndex>=0)
+      actStatus.textContent=stopRequested?"Stopping Act...":"Act running. Select its button again to stop.";
+    else if(runningActionIndex>=0)
+      actStatus.textContent="A custom action is running. Stop it in Actions or Playground before running an Act.";
+    else if(stopRequested){actStatus.textContent="Act stopped.";stopRequested=false;}
+  }catch(error){actStatus.textContent="Unable to check run status: "+error.message;}
+}
+async function runAct(index){
+  try{
+    const result=await requestJson("/api/acts/run",{index:String(index)});
+    stopRequested=Boolean(result.stopping);
+    actStatus.textContent=result.stopping?"Stopping Act...":"Act started.";
+    await refreshStatus();
+  }catch(error){actStatus.textContent="Unable to run Act: "+error.message;}
+}
+async function deleteAct(index,name){
+  if(!confirm("Delete Act \""+name+"\"?"))return;
+  try{
+    await requestJson("/api/acts/delete",{index:String(index)});
+    await loadActs();actStatus.textContent="Act deleted.";
+  }catch(error){actStatus.textContent="Unable to delete Act: "+error.message;}
+}
+document.getElementById("addStep").addEventListener("click",()=>makeStep());
+document.getElementById("saveAct").addEventListener("click",async()=>{
+  const name=document.getElementById("actName").value.trim();
+  if(!name){actStatus.textContent="Enter an Act name.";return;}
+  try{
+    const steps=readSteps();
+    await requestJson("/api/acts",{index:String(editingIndex),name,steps});
+    clearEditor();await loadActs();actStatus.textContent="Act saved.";
+  }catch(error){actStatus.textContent="Act not saved: "+error.message;}
+});
+document.getElementById("cancelEdit").addEventListener("click",()=>{
+  clearEditor();actStatus.textContent="Edit cancelled.";
+});
+async function initialize(){
+  try{
+    await loadActions();
+    document.getElementById("addStep").disabled=actions.length===0;
+    if(!actions.length)actStatus.textContent="Create a custom action before building an Act.";
+    await loadActs();
+  }catch(error){document.getElementById("savedActs").textContent="Unable to load Acts: "+error.message;}
+  await refreshStatus();
+}
+initialize();setInterval(refreshStatus,2000);
+</script></body></html>

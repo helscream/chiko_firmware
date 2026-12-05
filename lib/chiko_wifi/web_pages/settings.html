@@ -1,0 +1,173 @@
+
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12243a"><title>Settings</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
+main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
+a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:#aabbd0;line-height:1.5}.group{padding:16px;margin:14px 0;border:1px solid #263d58;
+border-radius:18px;background:#12243a}.group h2{font-size:1.1rem;margin:0 0 14px}
+label{display:block;margin:12px 0 6px;font-weight:650}
+input,select{width:100%;min-height:46px;padding:10px 12px;border:1px solid #38516d;
+border-radius:12px;background:#0b1524;color:#edf4ff;font:inherit}
+.hint{font-size:.88rem;margin:5px 0 0}.check{display:flex;align-items:center;gap:10px;
+font-weight:500}.check input{width:20px;min-height:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+button{width:100%;min-height:52px;margin-top:12px;border:0;border-radius:14px;
+background:#51c6f2;color:#071827;font:inherit;font-weight:750}
+button:disabled{opacity:.55}.status{min-height:24px;text-align:center}
+</style></head><body><main>
+<a class="back" href="/">&#8592; Home</a><h1>Settings</h1>
+<p>Changes are saved on the robot. Wi-Fi changes may disconnect this page.</p>
+<form id="settings">
+<section class="group"><h2>Robot and Wi-Fi</h2>
+<label for="robotName">Robot name</label>
+<input id="robotName" name="robotName" required maxlength="32"
+pattern="[A-Za-z0-9 _\-]+" autocomplete="off">
+<p class="hint">Used as the Wi-Fi access point name and page title. Spaces are removed from the device hostname.</p>
+<label for="apPassword">Access point password</label>
+<input id="apPassword" name="apPassword" type="password" minlength="8" maxlength="63"
+autocomplete="new-password" placeholder="Leave blank to keep current password">
+<label class="check"><input id="showApPassword" type="checkbox">
+Show access point password</label>
+<label class="check"><input id="clearApPassword" type="checkbox">
+Use an open access point (no password)</label>
+<p class="hint">To keep the current password, leave the field blank.</p>
+<label for="stationSsid">Station Wi-Fi network name</label>
+<input id="stationSsid" name="stationSsid" required maxlength="32" autocomplete="off">
+<label for="stationPassword">Station Wi-Fi password</label>
+<input id="stationPassword" name="stationPassword" type="password" maxlength="63"
+autocomplete="new-password" placeholder="Leave blank to keep current password">
+<label class="check"><input id="clearStationPassword" type="checkbox">
+Clear station password (use an open network)</label>
+<label for="wifiBootMode">Wi-Fi mode after reboot</label>
+<select id="wifiBootMode" name="wifiBootMode">
+<option value="0">Station (connect to saved network)</option>
+<option value="1">Access point</option>
+</select>
+<p class="hint">Station mode still falls back to the access point if it cannot connect.</p>
+<label class="check"><input id="captivePortalEnabled" type="checkbox">
+Enable captive portal when in access point mode</label>
+</section>
+<section class="group"><h2>Power button</h2>
+<label class="check"><input id="powerButtonStopEnabled" type="checkbox">
+Stop active actions and Acts when pressed</label>
+<label class="check"><input id="powerButtonSleepEnabled" type="checkbox">
+Enable long-press deep sleep and wake</label>
+<label for="powerButtonHoldSeconds">Hold duration (seconds)</label>
+<input id="powerButtonHoldSeconds" name="powerButtonHoldSeconds" type="number"
+min="1" max="30" step="1" required>
+<p class="hint">The same hold duration applies to entering sleep and staying awake after a deep-sleep wake.</p>
+</section>
+<section class="group"><h2>Servo limits</h2>
+<label for="maxJointSpeedDegreesPerSecond">Maximum joint speed (degrees/second)</label>
+<input id="maxJointSpeedDegreesPerSecond" name="maxJointSpeedDegreesPerSecond" type="number"
+min="100" max="720" step="1" required>
+<p class="hint">Set a maximum speed from 100 to 720 degrees/second. Per-command action speeds remain percentages of this limit.</p>
+<div class="grid">
+<div><label for="leftFootMaxAngle">Left foot maximum angle (degrees)</label>
+<input id="leftFootMaxAngle" name="leftFootMaxAngle" type="number" min="0" max="90" step="1" required></div>
+<div><label for="rightFootMaxAngle">Right foot maximum angle (degrees)</label>
+<input id="rightFootMaxAngle" name="rightFootMaxAngle" type="number" min="0" max="90" step="1" required></div>
+<div><label for="leftLegMaxAngle">Left leg maximum angle (degrees)</label>
+<input id="leftLegMaxAngle" name="leftLegMaxAngle" type="number" min="0" max="90" step="1" required></div>
+<div><label for="rightLegMaxAngle">Right leg maximum angle (degrees)</label>
+<input id="rightLegMaxAngle" name="rightLegMaxAngle" type="number" min="0" max="90" step="1" required></div>
+</div>
+<p class="hint">Limits are symmetric, so a 45° limit allows movement from -45° to +45°.</p>
+</section>
+<section class="group"><h2>Time and battery</h2>
+<div class="grid">
+<div><label for="timezoneOffsetMinutes">UTC offset (minutes)</label>
+<input id="timezoneOffsetMinutes" name="timezoneOffsetMinutes" type="number"
+min="-720" max="840" step="15" required></div>
+<div><label for="daylightOffsetMinutes">Daylight offset (minutes)</label>
+<input id="daylightOffsetMinutes" name="daylightOffsetMinutes" type="number"
+min="-120" max="120" step="15" required></div>
+</div>
+<label for="batteryMinVoltage">Low-battery threshold (volts)</label>
+<input id="batteryMinVoltage" name="batteryMinVoltage" type="number"
+min="2.5" max="4.2" step="0.1" required>
+</section>
+<button id="save" type="submit">Save settings</button>
+</form><p id="status" class="status" role="status">Loading settings...</p>
+</main><script>
+const form=document.getElementById("settings");
+const statusText=document.getElementById("status");
+const saveButton=document.getElementById("save");
+const stationPasswordInput=form.elements.stationPassword;
+const clearStationPassword=document.getElementById("clearStationPassword");
+const apPasswordInput=form.elements.apPassword;
+const clearApPassword=document.getElementById("clearApPassword");
+const captivePortalEnabled=document.getElementById("captivePortalEnabled");
+const powerButtonStopEnabled=document.getElementById("powerButtonStopEnabled");
+const powerButtonSleepEnabled=document.getElementById("powerButtonSleepEnabled");
+const powerButtonHoldSeconds=document.getElementById("powerButtonHoldSeconds");
+const jointAngleFields=["leftFootMaxAngle","rightFootMaxAngle",
+  "leftLegMaxAngle","rightLegMaxAngle"];
+document.getElementById("showApPassword").addEventListener("change",event=>{
+  apPasswordInput.type=event.target.checked?"text":"password";
+});
+clearApPassword.addEventListener("change",()=>{
+  if(clearApPassword.checked)apPasswordInput.value="";
+  apPasswordInput.disabled=clearApPassword.checked;
+});
+clearStationPassword.addEventListener("change",()=>{
+  if(clearStationPassword.checked)stationPasswordInput.value="";
+  stationPasswordInput.disabled=clearStationPassword.checked;
+});
+powerButtonSleepEnabled.addEventListener("change",()=>{
+  powerButtonHoldSeconds.disabled=!powerButtonSleepEnabled.checked;
+});
+async function loadSettings(){
+  const response=await fetch("/api/settings",{cache:"no-store"});
+  const settings=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(settings.error||("HTTP "+response.status));
+  ["robotName","stationSsid","timezoneOffsetMinutes","daylightOffsetMinutes",
+   "batteryMinVoltage","maxJointSpeedDegreesPerSecond","wifiBootMode",
+   "powerButtonHoldSeconds"]
+    .forEach(name=>form.elements[name].value=settings[name]);
+  jointAngleFields.forEach((name,index)=>
+    form.elements[name].value=settings.jointMaxAngles[index]);
+  captivePortalEnabled.checked=settings.captivePortalEnabled;
+  powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
+  powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+  powerButtonHoldSeconds.disabled=!powerButtonSleepEnabled.checked;
+  clearApPassword.checked=settings.apOpen;
+  apPasswordInput.disabled=clearApPassword.checked;
+  document.title=settings.robotName+" Settings";
+  statusText.textContent="Ready";
+}
+form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  saveButton.disabled=true;
+  statusText.textContent="Saving settings...";
+  const body=new URLSearchParams();
+  ["robotName","apPassword","stationSsid","stationPassword",
+   "timezoneOffsetMinutes","daylightOffsetMinutes","batteryMinVoltage",
+   "maxJointSpeedDegreesPerSecond","wifiBootMode","powerButtonHoldSeconds",
+   ...jointAngleFields]
+    .forEach(name=>body.set(name,form.elements[name].value));
+  body.set("clearApPassword",clearApPassword.checked?"1":"0");
+  body.set("clearStationPassword",clearStationPassword.checked?"1":"0");
+  body.set("captivePortalEnabled",captivePortalEnabled.checked?"1":"0");
+  body.set("powerButtonStopEnabled",powerButtonStopEnabled.checked?"1":"0");
+  body.set("powerButtonSleepEnabled",powerButtonSleepEnabled.checked?"1":"0");
+  try{
+    const response=await fetch("/api/settings",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    form.elements.apPassword.value="";
+    form.elements.stationPassword.value="";
+    statusText.textContent="Saved. Wi-Fi changes are applying; reconnect if disconnected.";
+    document.title=form.elements.robotName.value+" Settings";
+  }catch(error){
+    statusText.textContent="Settings were not saved: "+error.message;
+  }finally{saveButton.disabled=false;}
+});
+loadSettings().catch(error=>{statusText.textContent="Unable to load settings: "+error.message;});
+</script></body></html>
