@@ -32,6 +32,35 @@ bool networkSettingsChanged(const ChikoSettings& current,
          strcmp(current.stationPassword, previous.stationPassword) != 0;
 }
 
+void makeWifiHostname(const char* robotName, char* hostname,
+                      size_t hostnameCapacity) {
+  size_t hostnameLength = 0;
+  for (size_t index = 0; robotName[index] != '\0' &&
+                          hostnameLength + 1 < hostnameCapacity;
+       ++index) {
+    const char character = robotName[index];
+    if ((character >= 'A' && character <= 'Z') ||
+        (character >= 'a' && character <= 'z') ||
+        (character >= '0' && character <= '9')) {
+      hostname[hostnameLength++] = character;
+    } else if (character == '-' && hostnameLength > 0) {
+      hostname[hostnameLength++] = character;
+    }
+  }
+  while (hostnameLength > 0 && hostname[hostnameLength - 1] == '-') {
+    --hostnameLength;
+  }
+  if (hostnameLength == 0 && hostnameCapacity > 1) {
+    const char fallback[] = "CHIKO";
+    hostnameLength = sizeof(fallback) - 1;
+    if (hostnameLength >= hostnameCapacity) {
+      hostnameLength = hostnameCapacity - 1;
+    }
+    memcpy(hostname, fallback, hostnameLength);
+  }
+  hostname[hostnameLength] = '\0';
+}
+
 void WifiConnectionTask(void*) {
   bool modeInitialized = false;
   bool activeAccessPointMode = false;
@@ -79,7 +108,10 @@ void WifiConnectionTask(void*) {
         activeAccessPointMode = true;
       } else {
         WiFi.mode(WIFI_STA);
-        WiFi.setHostname(requestedSettings.robotName);
+        char hostname[sizeof(requestedSettings.robotName)];
+        makeWifiHostname(requestedSettings.robotName, hostname,
+                         sizeof(hostname));
+        WiFi.setHostname(hostname);
         WiFi.begin(requestedSettings.stationSsid,
                    requestedSettings.stationPassword);
         chikoLog(LOG_TAG, "Connecting to station network: %s",

@@ -12,6 +12,7 @@
 #include "chiko_action.h"
 #include "chiko_battery.h"
 #include "chiko_clock.h"
+#include "chiko_custom_actions.h"
 #include "chiko_definations.h"
 #include "chiko_face.h"
 #include "chiko_joint.h"
@@ -55,10 +56,22 @@ action chikoWalkAction;
 action chikoDanceAction;
 volatile ScreenPage currentScreen = ScreenPage::Eyes;
 volatile EyeDirection eyeDirection = LOOK_STRAIGHT;
+volatile uint8_t customEyeState = LOOK_STRAIGHT;
+volatile bool customEyeStateActive = false;
 volatile bool displayPowerDownRequested = false;
 TaskHandle_t displayTaskHandle = nullptr;
 volatile RemoteCommand pendingRemoteCommand = RemoteCommand::Stop;
 TaskHandle_t remoteControlTaskHandle = nullptr;
+TaskHandle_t customActionTaskHandle = nullptr;
+portMUX_TYPE customActionMux = portMUX_INITIALIZER_UNLOCKED;
+int8_t runningCustomActionIndex = -1;
+bool customActionStarting = false;
+bool customActionStopRequested = false;
+bool remoteControlStarting = false;
+bool walkingActionStarting = false;
+bool danceActionStarting = false;
+bool jointsPowerChanging = false;
+CustomActionDefinition activeCustomAction = {};
 // Variables for interrupt and timing
 //volatile bool actionReady = false;
 
@@ -68,6 +81,17 @@ void walkExitRoutine(void);
 void danceEnterRoutine(void);
 void danceLoopRoutine(void);
 void danceExitRoutine(void);
+void toggleWalkingAction(void);
+void startDanceAction(void);
+void handleTopDoubleTap(void);
+void handleBottomDoubleTap(void);
+void handleLeftDoubleTap(void);
+void handleRightDoubleTap(void);
+void handleFrontDoubleTap(void);
+void handleBackDoubleTap(void);
+bool triggerCustomAction(uint8_t index);
+bool setWifiJointPower(bool enabled);
+void bindCustomActionGestures(void);
 
 void drawPageIndicator(ScreenPage selectedPage) {
   const uint8_t pagePositions[] = {55, 64, 73};
@@ -147,6 +171,37 @@ void drawWifiPage(void) {
   u8g2.sendBuffer();
 }
 
+void drawEyesDirection(EyeDirection direction) {
+  switch (direction) {
+  case LOOK_LEFT:
+    eyes_saccade(-1, 0);
+    break;
+  case LOOK_RIGHT:
+    eyes_saccade(1, 0);
+    break;
+  case LOOK_UP:
+    eyes_saccade(0, -1);
+    break;
+  case LOOK_DOWN:
+    eyes_saccade(0, 1);
+    break;
+  default:
+    eyes_reset(true);
+    break;
+  }
+}
+
+void drawCustomEyesState(uint8_t state) {
+  if (state <= LOOK_DOWN) {
+    drawEyesDirection(static_cast<EyeDirection>(state));
+  } else if (state == CUSTOM_ACTION_EYE_HAPPY) {
+    eyes_reset(false);
+    eyes_happy();
+  } else if (state == CUSTOM_ACTION_EYE_SLEEPY) {
+    eyes_sleep();
+  }
+}
+
 // Keep OLED writes in one task so eye animations and text views cannot race.
 void DisplayTask(void*) {
   initialize_face(u8g2);
@@ -155,6 +210,8 @@ void DisplayTask(void*) {
   unsigned long lastBlink = millis();
   unsigned long eyePoseUntil = 0;
   bool eyePoseVisible = false;
+  bool customPoseVisible = false;
+  uint8_t lastCustomPose = LOOK_STRAIGHT;
 
   while (true) {
     if (displayPowerDownRequested) {
@@ -169,6 +226,7 @@ void DisplayTask(void*) {
       if (screen == ScreenPage::Eyes) {
         eyes_reset(true);
         eyePoseVisible = false;
+        customPoseVisible = false;
         lastBlink = millis();
       }
       lastScreen = screen;
@@ -185,25 +243,40 @@ void DisplayTask(void*) {
       continue;
     }
 
+    if (customEyeStateActive) {
+      const uint8_t desiredPose = customEyeState;
+      if (desiredPose == CUSTOM_ACTION_EYE_BLINK) {
+        eyes_blink(12);
+        if (customEyeState == desiredPose) {
+          customEyeStateActive = false;
+        }
+        customPoseVisible = false;
+        eyePoseVisible = false;
+        lastBlink = millis();
+        vTaskDelay(pdMS_TO_TICKS(50));
+        continue;
+      }
+      if (!customPoseVisible || desiredPose != lastCustomPose) {
+        drawCustomEyesState(desiredPose);
+        lastCustomPose = desiredPose;
+        customPoseVisible = true;
+      }
+      eyePoseVisible = false;
+      lastBlink = millis();
+      vTaskDelay(pdMS_TO_TICKS(50));
+      continue;
+    }
+
+    if (customPoseVisible) {
+      eyes_reset(true);
+      customPoseVisible = false;
+      eyePoseVisible = false;
+      lastBlink = millis();
+    }
+
     const EyeDirection direction = eyeDirection;
     if (direction != LOOK_STRAIGHT) {
-      switch (direction) {
-      case LOOK_LEFT:
-        eyes_saccade(-1, 0);
-        break;
-      case LOOK_RIGHT:
-        eyes_saccade(1, 0);
-        break;
-      case LOOK_UP:
-        eyes_saccade(0, -1);
-        break;
-      case LOOK_DOWN:
-        eyes_saccade(0, 1);
-        break;
-      default:
-        eyes_reset(true);
-        break;
-      }
+      drawEyesDirection(direction);
       eyeDirection = LOOK_STRAIGHT;
       eyePoseUntil = millis() + 500;
       eyePoseVisible = true;
@@ -220,30 +293,287 @@ void DisplayTask(void*) {
   }
 }
 
+Joint* getCustomActionJoint(uint8_t target) {
+  switch (target) {
+  case LEFTFOOT:
+    return &LeftFoot;
+  case RIGHTFOOT:
+    return &RightFoot;
+  case LEFTLEG:
+    return &LeftLeg;
+  case RIGHTLEG:
+    return &RightLeg;
+  default:
+    return nullptr;
+  }
+}
+
+bool customActionShouldContinue(void) {
+  portENTER_CRITICAL(&customActionMux);
+  const bool shouldContinue = !customActionStopRequested;
+  portEXIT_CRITICAL(&customActionMux);
+  return shouldContinue;
+}
+
+void setCustomEyesState(uint8_t state) {
+  customEyeState = state;
+  customEyeStateActive = true;
+  currentScreen = ScreenPage::Eyes;
+}
+
+bool setWifiCustomEyes(uint8_t target) {
+  if (target > CUSTOM_ACTION_EYE_BLINK) {
+    return false;
+  }
+  setCustomEyesState(target);
+  return true;
+}
+
+void clearCustomEyesState(void) {
+  customEyeState = LOOK_STRAIGHT;
+  customEyeStateActive = false;
+  eyeDirection = LOOK_STRAIGHT;
+}
+
+bool executeCustomActionRoutine(const CustomActionRoutine& routine,
+                                bool checkStopRequest) {
+  for (uint8_t index = 0; index < routine.commandCount; ++index) {
+    if (checkStopRequest && !customActionShouldContinue()) {
+      return false;
+    }
+
+    const CustomActionCommand& command = routine.commands[index];
+    if (command.type == CUSTOM_ACTION_EYES_COMMAND) {
+      setCustomEyesState(command.target);
+      continue;
+    }
+
+    Joint* joint = getCustomActionJoint(command.target);
+    if (joint == nullptr) {
+      chikoLog(LOG_TAG, "Custom action contains an invalid joint.");
+      continue;
+    }
+    joint->setAngle(command.angleDegrees, command.speedPercent);
+    if (command.blocking != 0) {
+      waitTillAllJointsAvailable();
+    }
+  }
+  return true;
+}
+
+void customActionTask(void*) {
+  const CustomActionDefinition action = activeCustomAction;
+  executeCustomActionRoutine(action.enterRoutine, true);
+  while (customActionShouldContinue()) {
+    executeCustomActionRoutine(action.loopRoutine, true);
+    vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+  }
+  executeCustomActionRoutine(action.exitRoutine, false);
+  waitTillAllJointsAvailable();
+  clearCustomEyesState();
+
+  portENTER_CRITICAL(&customActionMux);
+  runningCustomActionIndex = -1;
+  customActionTaskHandle = nullptr;
+  customActionStopRequested = false;
+  portEXIT_CRITICAL(&customActionMux);
+  chikoLog(LOG_TAG, "Custom action stopped.");
+  vTaskDelete(nullptr);
+}
+
+int8_t getRunningCustomActionIndex(void) {
+  portENTER_CRITICAL(&customActionMux);
+  const int8_t index = runningCustomActionIndex;
+  portEXIT_CRITICAL(&customActionMux);
+  return index;
+}
+
+bool stopCustomAction(void) {
+  portENTER_CRITICAL(&customActionMux);
+  const bool stopping = runningCustomActionIndex >= 0;
+  if (stopping) {
+    customActionStopRequested = true;
+  }
+  portEXIT_CRITICAL(&customActionMux);
+  return stopping;
+}
+
+bool triggerCustomAction(uint8_t index) {
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0) {
+    const bool isSameAction =
+        runningCustomActionIndex == static_cast<int8_t>(index);
+    if (isSameAction && !customActionStarting) {
+      customActionStopRequested = true;
+    }
+    portEXIT_CRITICAL(&customActionMux);
+    return isSameAction && !customActionStarting;
+  }
+  portEXIT_CRITICAL(&customActionMux);
+
+  CustomActionCollection actions;
+  if (!getCustomActions(&actions) || index >= actions.count) {
+    return false;
+  }
+
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0 || customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || danceActionStarting ||
+      chikoWalkAction.actionTaskHandle != nullptr ||
+      chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
+      !areJointsActive()) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  activeCustomAction = actions.actions[index];
+  runningCustomActionIndex = static_cast<int8_t>(index);
+  customActionStarting = true;
+  customActionStopRequested = false;
+  portEXIT_CRITICAL(&customActionMux);
+
+  TaskHandle_t taskHandle = nullptr;
+  const BaseType_t result = xTaskCreatePinnedToCore(
+      customActionTask, "CustomAction", 8192, nullptr, 1, &taskHandle, 0);
+
+  portENTER_CRITICAL(&customActionMux);
+  customActionStarting = false;
+  if (result == pdPASS) {
+    customActionTaskHandle = taskHandle;
+  } else {
+    runningCustomActionIndex = -1;
+    customActionStopRequested = false;
+  }
+  portEXIT_CRITICAL(&customActionMux);
+
+  if (result != pdPASS) {
+    chikoLog(LOG_TAG, "Failed to create custom action task.");
+    return false;
+  }
+  chikoLog(LOG_TAG, "Started custom action: %s", activeCustomAction.name);
+  return true;
+}
+
+void triggerCustomActionForFace(TapFace face) {
+  CustomActionCollection actions;
+  if (!getCustomActions(&actions)) {
+    return;
+  }
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    if (actions.actions[index].gestureFace == static_cast<int8_t>(face)) {
+      triggerCustomAction(index);
+      return;
+    }
+  }
+}
+
+void customTapTop(void) { triggerCustomActionForFace(TOP); }
+void customTapBottom(void) { triggerCustomActionForFace(BOTTOM); }
+void customTapLeft(void) { triggerCustomActionForFace(LEFT); }
+void customTapRight(void) { triggerCustomActionForFace(RIGHT); }
+void customTapBack(void) { triggerCustomActionForFace(BACK); }
+void customTapFront(void) { triggerCustomActionForFace(FRONT); }
+
+void bindCustomActionGestures(void) {
+  CustomActionCollection actions;
+  getCustomActions(&actions);
+  bool customFace[6] = {};
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    const int8_t face = actions.actions[index].gestureFace;
+    if (face >= TOP && face <= FRONT) {
+      customFace[face] = true;
+    }
+  }
+
+  accelerometer.attachDoubleTapToAction(
+      TOP, customFace[TOP] ? customTapTop : handleTopDoubleTap);
+  accelerometer.attachDoubleTapToAction(
+      BOTTOM, customFace[BOTTOM] ? customTapBottom : handleBottomDoubleTap);
+  accelerometer.attachDoubleTapToAction(
+      LEFT, customFace[LEFT] ? customTapLeft : handleLeftDoubleTap);
+  accelerometer.attachDoubleTapToAction(
+      RIGHT, customFace[RIGHT] ? customTapRight : handleRightDoubleTap);
+  accelerometer.attachDoubleTapToAction(
+      BACK, customFace[BACK] ? customTapBack : handleBackDoubleTap);
+  accelerometer.attachDoubleTapToAction(
+      FRONT, customFace[FRONT] ? customTapFront : handleFrontDoubleTap);
+}
+
+void customActionConfigurationChanged(void) {
+  bindCustomActionGestures();
+}
+
+void handleTopDoubleTap(void) {
+  customEyeStateActive = false;
+  currentScreen = ScreenPage::Eyes;
+  eyeDirection = LOOK_UP;
+}
+
+void handleBottomDoubleTap(void) {
+  customEyeStateActive = false;
+  currentScreen = ScreenPage::Eyes;
+  eyeDirection = LOOK_DOWN;
+}
+
+void handleLeftDoubleTap(void) {
+  currentScreen = ScreenPage::Clock;
+}
+
+void handleRightDoubleTap(void) {
+  currentScreen = ScreenPage::Wifi;
+}
+
+void handleBackDoubleTap(void) {
+  toggleWalkingAction();
+}
+
+void handleFrontDoubleTap(void) {
+  startDanceAction();
+}
+
 void toggleWalkingAction(void) {
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0 || customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || danceActionStarting ||
+      chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
+      !areJointsActive()) {
+    portEXIT_CRITICAL(&customActionMux);
+    chikoLog(LOG_TAG, "Stop the custom action before starting walking.");
+    return;
+  }
   if (chikoWalkAction.actionTaskHandle != nullptr) {
+    portEXIT_CRITICAL(&customActionMux);
     chikoLog(LOG_TAG, "Stopping walking action.");
     chikoWalkAction.stop();
     return;
   }
-
-  if (chikoDanceAction.actionTaskHandle != nullptr) {
-    chikoLog(LOG_TAG, "Cannot start walking while the dance action is running.");
-    return;
-  }
+  walkingActionStarting = true;
+  portEXIT_CRITICAL(&customActionMux);
 
   chikoLog(LOG_TAG, "Starting walking action.");
   chikoWalkAction.begin();
+  portENTER_CRITICAL(&customActionMux);
+  walkingActionStarting = false;
+  portEXIT_CRITICAL(&customActionMux);
   if (chikoWalkAction.actionTaskHandle == nullptr) {
     chikoLog(LOG_TAG, "Failed to create walking action task.");
   }
 }
 
 void startDanceAction(void) {
-  if (chikoDanceAction.actionTaskHandle != nullptr) {
-    chikoLog(LOG_TAG, "Dance action is already running.");
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0 || customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || danceActionStarting ||
+      chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
+      !areJointsActive()) {
+    portEXIT_CRITICAL(&customActionMux);
+    chikoLog(LOG_TAG, "Stop the custom action before starting the dance.");
     return;
   }
+  danceActionStarting = true;
+  portEXIT_CRITICAL(&customActionMux);
 
   if (chikoWalkAction.actionTaskHandle != nullptr) {
     chikoLog(LOG_TAG, "Stopping walking before starting the dance.");
@@ -255,6 +585,9 @@ void startDanceAction(void) {
 
   chikoLog(LOG_TAG, "Starting dance action.");
   chikoDanceAction.begin(0);
+  portENTER_CRITICAL(&customActionMux);
+  danceActionStarting = false;
+  portEXIT_CRITICAL(&customActionMux);
   if (chikoDanceAction.actionTaskHandle == nullptr) {
     chikoLog(LOG_TAG, "Failed to create dance action task.");
   }
@@ -310,36 +643,107 @@ void executeWifiRemoteCommand(RemoteCommand command) {
 }
 
 void WifiRemoteControlTask(void*) {
+  for (;;) {
+    portENTER_CRITICAL(&customActionMux);
+    const bool starting = remoteControlStarting;
+    portEXIT_CRITICAL(&customActionMux);
+    if (!starting) {
+      break;
+    }
+    vTaskDelay(1);
+  }
+
   const RemoteCommand command = pendingRemoteCommand;
   executeWifiRemoteCommand(command);
+  portENTER_CRITICAL(&customActionMux);
   remoteControlTaskHandle = nullptr;
+  portEXIT_CRITICAL(&customActionMux);
   vTaskDelete(nullptr);
 }
 
+bool setWifiJointPower(bool enabled) {
+  portENTER_CRITICAL(&customActionMux);
+  if (jointsPowerChanging) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  if (areJointsActive() == enabled) {
+    portEXIT_CRITICAL(&customActionMux);
+    return true;
+  }
+  if (runningCustomActionIndex >= 0 || customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || chikoWalkAction.actionTaskHandle != nullptr ||
+      danceActionStarting || chikoDanceAction.actionTaskHandle != nullptr) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  jointsPowerChanging = true;
+  portEXIT_CRITICAL(&customActionMux);
+
+  if (allJointsStatus()) {
+    portENTER_CRITICAL(&customActionMux);
+    jointsPowerChanging = false;
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  if (enabled) {
+    enable_joints();
+  } else {
+    disable_joints();
+  }
+
+  portENTER_CRITICAL(&customActionMux);
+  jointsPowerChanging = false;
+  portEXIT_CRITICAL(&customActionMux);
+  chikoLog(LOG_TAG, "Joint servos %s from the web interface.",
+           enabled ? "enabled" : "disabled");
+  return true;
+}
+
 bool applyWifiRemoteCommand(const char* direction) {
-  if (direction == nullptr || remoteControlTaskHandle != nullptr) {
+  if (direction == nullptr) {
     return false;
   }
 
+  RemoteCommand command;
   if (strcmp(direction, "forward") == 0) {
-    pendingRemoteCommand = RemoteCommand::Forward;
+    command = RemoteCommand::Forward;
   } else if (strcmp(direction, "backward") == 0) {
-    pendingRemoteCommand = RemoteCommand::Backward;
+    command = RemoteCommand::Backward;
   } else if (strcmp(direction, "left") == 0) {
-    pendingRemoteCommand = RemoteCommand::Left;
+    command = RemoteCommand::Left;
   } else if (strcmp(direction, "right") == 0) {
-    pendingRemoteCommand = RemoteCommand::Right;
+    command = RemoteCommand::Right;
   } else if (strcmp(direction, "stop") == 0) {
-    pendingRemoteCommand = RemoteCommand::Stop;
+    command = RemoteCommand::Stop;
   } else {
     return false;
   }
 
+  portENTER_CRITICAL(&customActionMux);
+  if (runningCustomActionIndex >= 0 || customActionStarting ||
+      remoteControlStarting || remoteControlTaskHandle != nullptr ||
+      walkingActionStarting || danceActionStarting || jointsPowerChanging ||
+      !areJointsActive()) {
+    portEXIT_CRITICAL(&customActionMux);
+    return false;
+  }
+  remoteControlStarting = true;
+  pendingRemoteCommand = command;
+  portEXIT_CRITICAL(&customActionMux);
+
+  TaskHandle_t taskHandle = nullptr;
   const BaseType_t result = xTaskCreatePinnedToCore(
       WifiRemoteControlTask, "WifiRemoteControl", 4096, nullptr, 1,
-      &remoteControlTaskHandle, 1);
+      &taskHandle, 1);
+  portENTER_CRITICAL(&customActionMux);
+  if (result == pdPASS) {
+    remoteControlTaskHandle = taskHandle;
+  }
+  remoteControlStarting = false;
+  portEXIT_CRITICAL(&customActionMux);
   if (result != pdPASS) {
-    remoteControlTaskHandle = nullptr;
     chikoLog(LOG_TAG, "Failed to create Wi-Fi remote command task.");
     return false;
   }
@@ -347,9 +751,17 @@ bool applyWifiRemoteCommand(const char* direction) {
 }
 
 bool wifiCalibrationReady(void) {
-  return remoteControlTaskHandle == nullptr &&
-         chikoWalkAction.actionTaskHandle == nullptr &&
-         chikoDanceAction.actionTaskHandle == nullptr;
+  portENTER_CRITICAL(&customActionMux);
+  const bool ready = !remoteControlStarting &&
+                     remoteControlTaskHandle == nullptr &&
+                     !jointsPowerChanging &&
+                     !walkingActionStarting &&
+                     chikoWalkAction.actionTaskHandle == nullptr &&
+                     !danceActionStarting &&
+                     chikoDanceAction.actionTaskHandle == nullptr &&
+                     runningCustomActionIndex < 0 && !customActionStarting;
+  portEXIT_CRITICAL(&customActionMux);
+  return ready;
 }
 
 void goToDeepSleep() {
@@ -422,6 +834,7 @@ void initilize_chikobot(void){
   Serial.begin(115200);
   chikoLog(LOG_TAG,"Chiko Here!");
   initializeChikoSettings();
+  initializeCustomActions();
   pinMode(POWER_BUTTON_PIN, INPUT_PULLDOWN);
 	attachInterrupt(digitalPinToInterrupt(POWER_BUTTON_PIN), handleButtonInterrupt, CHANGE);
   // Check if woke from deep sleep
@@ -456,33 +869,20 @@ void initilize_chikobot(void){
   initilize_batteryMonitor();
 
     accelerometer.initialize();
-    
-    accelerometer.attachDoubleTapToAction(TOP, [](){
-      chikoLog(LOG_TAG, "Top face double-tapped: eyes view.");
-      currentScreen = ScreenPage::Eyes;
-      eyeDirection = LOOK_UP;
-    });
-
-    accelerometer.attachDoubleTapToAction(BOTTOM, [](){
-      chikoLog(LOG_TAG, "Bottom face double-tapped: eyes view.");
-      currentScreen = ScreenPage::Eyes;
-      eyeDirection = LOOK_DOWN;
-    });
-
-    accelerometer.attachDoubleTapToAction(LEFT, [](){
-      chikoLog(LOG_TAG, "Left face double-tapped: clock view.");
-      currentScreen = ScreenPage::Clock;
-    });
-
-    accelerometer.attachDoubleTapToAction(RIGHT, [](){
-      chikoLog(LOG_TAG, "Right face double-tapped: Wi-Fi view.");
-      currentScreen = ScreenPage::Wifi;
-    });
-
-    accelerometer.attachDoubleTapToAction(BACK, toggleWalkingAction);
-    accelerometer.attachDoubleTapToAction(FRONT, startDanceAction);
+    accelerometer.attachDoubleTapToAction(TOP, handleTopDoubleTap);
+    accelerometer.attachDoubleTapToAction(BOTTOM, handleBottomDoubleTap);
+    accelerometer.attachDoubleTapToAction(LEFT, handleLeftDoubleTap);
+    accelerometer.attachDoubleTapToAction(RIGHT, handleRightDoubleTap);
+    accelerometer.attachDoubleTapToAction(BACK, handleBackDoubleTap);
+    accelerometer.attachDoubleTapToAction(FRONT, handleFrontDoubleTap);
+    bindCustomActionGestures();
 
     setWifiRobotControlHandlers(applyWifiRemoteCommand, wifiCalibrationReady);
+    setWifiJointPowerHandler(setWifiJointPower);
+    setWifiCustomEyeHandler(setWifiCustomEyes);
+    setWifiCustomActionHandlers(triggerCustomAction, stopCustomAction,
+                                getRunningCustomActionIndex,
+                                customActionConfigurationChanged);
     initialize_Wifi();
     chikoLog(LOG_TAG,"WiFi Initialized.");
 

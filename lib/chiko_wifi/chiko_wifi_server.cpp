@@ -1,6 +1,8 @@
 #include "chiko_wifi_server.h"
 
 #include <Arduino.h>
+#include <DNSServer.h>
+#include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -14,7 +16,9 @@
 #include <time.h>
 
 #include <chiko_battery.h>
+#include <chiko_BMA250.h>
 #include <chiko_clock.h>
+#include <chiko_custom_actions.h>
 #include <chiko_joint.h>
 #include <chiko_logs.h>
 #include <chiko_settings.h>
@@ -23,12 +27,253 @@
 namespace {
 
 WebServer wifiServer(80);
+DNSServer captiveDnsServer;
 TaskHandle_t wifiServerTaskHandle = nullptr;
 TaskHandle_t offsetSaveTaskHandle = nullptr;
 bool wifiServerConfigured = false;
+bool captiveDnsStarted = false;
+unsigned long lastCaptiveDnsStartAttempt = 0;
 WifiRemoteControlHandler remoteControlHandler = nullptr;
 WifiCalibrationReadyHandler calibrationReadyHandler = nullptr;
+WifiJointPowerHandler jointPowerHandler = nullptr;
+WifiCustomActionRunHandler customActionRunHandler = nullptr;
+WifiCustomActionStopHandler customActionStopHandler = nullptr;
+WifiCustomEyeHandler customEyeHandler = nullptr;
+WifiCustomActionStatusHandler customActionStatusHandler = nullptr;
+WifiCustomActionConfigChangedHandler customActionConfigChangedHandler = nullptr;
 const char LOG_TAG[] = "WIFI_SERVER";
+constexpr unsigned long CAPTIVE_DNS_RETRY_INTERVAL_MS = 5000;
+constexpr uint8_t PLAYGROUND_BUTTON_COUNT = 3;
+constexpr uint8_t PLAYGROUND_BUTTONS_VERSION = 1;
+constexpr size_t PLAYGROUND_BUTTON_LABEL_CAPACITY = 25;
+constexpr uint8_t PLAYGROUND_BUTTON_DISABLED = 0;
+constexpr uint8_t PLAYGROUND_BUTTON_ACTION = 1;
+constexpr uint8_t PLAYGROUND_BUTTON_EYES = 2;
+constexpr uint8_t DIRECTION_PAD_BINDING_COUNT = 4;
+constexpr uint8_t DIRECTION_PAD_BINDINGS_VERSION = 1;
+constexpr uint8_t DIRECTION_PAD_UNASSIGNED = 0;
+constexpr uint8_t DIRECTION_PAD_ACTION = 1;
+constexpr uint8_t DIRECTION_PAD_LEGACY_DISABLED = 2;
+const char PLAYGROUND_BUTTONS_NAMESPACE[] = "chiko_play";
+const char PLAYGROUND_BUTTONS_KEY[] = "buttons";
+const char DIRECTION_PAD_NAMESPACE[] = "chiko_dpad";
+const char DIRECTION_PAD_KEY[] = "bindings";
+
+struct PlaygroundButton {
+  char label[PLAYGROUND_BUTTON_LABEL_CAPACITY];
+  char actionName[CUSTOM_ACTION_NAME_CAPACITY];
+  uint8_t type;
+  uint8_t eyeTarget;
+};
+
+struct StoredPlaygroundButtons {
+  uint8_t version;
+  PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT];
+};
+
+struct DirectionPadBinding {
+  char actionName[CUSTOM_ACTION_NAME_CAPACITY];
+  uint8_t type;
+};
+
+struct StoredDirectionPadBindings {
+  uint8_t version;
+  DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT];
+};
+
+size_t boundedStringLength(const char* value, size_t capacity) {
+  size_t length = 0;
+  while (length < capacity && value[length] != '\0') {
+    ++length;
+  }
+  return length;
+}
+
+bool isValidPlaygroundLabel(const char* label) {
+  const size_t length =
+      boundedStringLength(label, PLAYGROUND_BUTTON_LABEL_CAPACITY);
+  if (length == 0 || length >= PLAYGROUND_BUTTON_LABEL_CAPACITY) {
+    return false;
+  }
+  bool hasNonSpace = false;
+  for (size_t index = 0; index < length; ++index) {
+    const unsigned char character = static_cast<unsigned char>(label[index]);
+    if (character < 0x20 || character > 0x7e) {
+      return false;
+    }
+    hasNonSpace = hasNonSpace || character != ' ';
+  }
+  return hasNonSpace;
+}
+
+void makeDefaultPlaygroundButtons(PlaygroundButton* buttons) {
+  memset(buttons, 0, sizeof(PlaygroundButton) * PLAYGROUND_BUTTON_COUNT);
+  snprintf(buttons[0].label, sizeof(buttons[0].label), "%s", "Happy");
+  snprintf(buttons[1].label, sizeof(buttons[1].label), "%s", "Sleepy");
+  snprintf(buttons[2].label, sizeof(buttons[2].label), "%s", "Blink");
+  for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
+    buttons[index].type = PLAYGROUND_BUTTON_EYES;
+  }
+  buttons[0].eyeTarget = CUSTOM_ACTION_EYE_HAPPY;
+  buttons[1].eyeTarget = CUSTOM_ACTION_EYE_SLEEPY;
+  buttons[2].eyeTarget = CUSTOM_ACTION_EYE_BLINK;
+}
+
+bool isValidPlaygroundButtons(const PlaygroundButton* buttons) {
+  for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
+    const PlaygroundButton& button = buttons[index];
+    if (!isValidPlaygroundLabel(button.label) ||
+        button.type > PLAYGROUND_BUTTON_EYES) {
+      return false;
+    }
+    if (button.type == PLAYGROUND_BUTTON_ACTION) {
+      const size_t actionNameLength =
+          boundedStringLength(button.actionName, sizeof(button.actionName));
+      if (actionNameLength == 0 ||
+          actionNameLength >= sizeof(button.actionName)) {
+        return false;
+      }
+    }
+    if (button.type == PLAYGROUND_BUTTON_EYES &&
+        button.eyeTarget > CUSTOM_ACTION_EYE_BLINK) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool loadPlaygroundButtons(PlaygroundButton* buttons) {
+  Preferences preferences;
+  if (!preferences.begin(PLAYGROUND_BUTTONS_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open Playground button settings.");
+    return false;
+  }
+  const size_t storedSize = preferences.getBytesLength(PLAYGROUND_BUTTONS_KEY);
+  if (storedSize == 0) {
+    makeDefaultPlaygroundButtons(buttons);
+    preferences.end();
+    return true;
+  }
+
+  StoredPlaygroundButtons stored = {};
+  const bool loaded =
+      storedSize == sizeof(stored) &&
+      preferences.getBytes(PLAYGROUND_BUTTONS_KEY, &stored, sizeof(stored)) ==
+          sizeof(stored) &&
+      stored.version == PLAYGROUND_BUTTONS_VERSION &&
+      isValidPlaygroundButtons(stored.buttons);
+  preferences.end();
+  if (!loaded) {
+    chikoLog(LOG_TAG, "Stored Playground button settings are invalid.");
+    return false;
+  }
+  memcpy(buttons, stored.buttons, sizeof(stored.buttons));
+  return true;
+}
+
+bool savePlaygroundButtons(const PlaygroundButton* buttons) {
+  if (!isValidPlaygroundButtons(buttons)) {
+    return false;
+  }
+  StoredPlaygroundButtons stored = {};
+  stored.version = PLAYGROUND_BUTTONS_VERSION;
+  memcpy(stored.buttons, buttons, sizeof(stored.buttons));
+
+  Preferences preferences;
+  if (!preferences.begin(PLAYGROUND_BUTTONS_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open Playground button settings for writing.");
+    return false;
+  }
+  const bool saved =
+      preferences.putBytes(PLAYGROUND_BUTTONS_KEY, &stored, sizeof(stored)) ==
+      sizeof(stored);
+  preferences.end();
+  if (!saved) {
+    chikoLog(LOG_TAG, "Failed to write Playground button settings.");
+  }
+  return saved;
+}
+
+bool isValidDirectionPadBindings(const DirectionPadBinding* bindings) {
+  for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
+    const DirectionPadBinding& binding = bindings[index];
+    if (binding.type > DIRECTION_PAD_LEGACY_DISABLED) {
+      return false;
+    }
+    if (binding.type == DIRECTION_PAD_ACTION) {
+      const size_t actionNameLength =
+          boundedStringLength(binding.actionName, sizeof(binding.actionName));
+      if (actionNameLength == 0 ||
+          actionNameLength >= sizeof(binding.actionName)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+void makeDefaultDirectionPadBindings(DirectionPadBinding* bindings) {
+  memset(bindings, 0, sizeof(DirectionPadBinding) *
+                          DIRECTION_PAD_BINDING_COUNT);
+}
+
+bool loadDirectionPadBindings(DirectionPadBinding* bindings) {
+  Preferences preferences;
+  if (!preferences.begin(DIRECTION_PAD_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open direction pad settings.");
+    return false;
+  }
+  const size_t storedSize = preferences.getBytesLength(DIRECTION_PAD_KEY);
+  if (storedSize == 0) {
+    makeDefaultDirectionPadBindings(bindings);
+    preferences.end();
+    return true;
+  }
+
+  StoredDirectionPadBindings stored = {};
+  const bool loaded =
+      storedSize == sizeof(stored) &&
+      preferences.getBytes(DIRECTION_PAD_KEY, &stored, sizeof(stored)) ==
+          sizeof(stored) &&
+      stored.version == DIRECTION_PAD_BINDINGS_VERSION &&
+      isValidDirectionPadBindings(stored.bindings);
+  preferences.end();
+  if (!loaded) {
+    chikoLog(LOG_TAG, "Stored direction pad settings are invalid.");
+    return false;
+  }
+  memcpy(bindings, stored.bindings, sizeof(stored.bindings));
+  for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
+    if (bindings[index].type != DIRECTION_PAD_ACTION) {
+      bindings[index].type = DIRECTION_PAD_UNASSIGNED;
+      bindings[index].actionName[0] = '\0';
+    }
+  }
+  return true;
+}
+
+bool saveDirectionPadBindings(const DirectionPadBinding* bindings) {
+  if (!isValidDirectionPadBindings(bindings)) {
+    return false;
+  }
+  StoredDirectionPadBindings stored = {};
+  stored.version = DIRECTION_PAD_BINDINGS_VERSION;
+  memcpy(stored.bindings, bindings, sizeof(stored.bindings));
+
+  Preferences preferences;
+  if (!preferences.begin(DIRECTION_PAD_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open direction pad settings for writing.");
+    return false;
+  }
+  const bool saved =
+      preferences.putBytes(DIRECTION_PAD_KEY, &stored, sizeof(stored)) ==
+      sizeof(stored);
+  preferences.end();
+  if (!saved) {
+    chikoLog(LOG_TAG, "Failed to write direction pad settings.");
+  }
+  return saved;
+}
 
 // Keep only the newest unsaved value for each joint instead of queuing every tap.
 constexpr uint8_t JOINT_OFFSET_COUNT = 4;
@@ -140,43 +385,900 @@ bool scheduleOffsetSave(SelectedJoint joint, float offset) {
 const char REMOTE_PAGE[] PROGMEM = R"HTML(
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#12243a"><title>ChikoBot Remote</title>
+<meta name="theme-color" content="#12243a"><title>ChikoBot Playground</title>
 <style>
 :root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
 main{width:min(100%,520px);margin:auto;padding:24px 18px 40px}
 a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
 h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:#aabbd0;line-height:1.5}.pad{display:grid;grid-template-columns:repeat(3,1fr);
+p{color:#aabbd0;line-height:1.5}.pad{display:grid;
+grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,82px);
 gap:12px;width:min(100%,380px);margin:30px auto}
+.pad button{display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0}
+.pad button:disabled{opacity:.42;cursor:not-allowed}
+.pad [data-direction="forward"]{grid-column:2;grid-row:1}
+.pad [data-direction="left"]{grid-column:1;grid-row:2}
+.pad [data-direction="stop"]{grid-column:2;grid-row:2}
+.pad [data-direction="right"]{grid-column:3;grid-row:2}
+.pad [data-direction="backward"]{grid-column:2;grid-row:3}
+.pad svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2;
+stroke-linecap:round;stroke-linejoin:round}
+.pad [data-direction="stop"] svg{fill:currentColor;stroke:none}
 button{min-height:82px;border:1px solid #38516d;border-radius:22px;background:#1a2e47;
 color:#fff;font-size:1.05rem;font-weight:700;touch-action:manipulation}
 button:active{background:#24618a;transform:scale(.97)}.stop{background:#8c3342}
-.empty{visibility:hidden}.status{text-align:center;min-height:24px}
+.status{text-align:center;min-height:24px}
+.shortcut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+width:min(100%,380px);margin:-12px auto 20px}
+.shortcut-button{min-width:0;min-height:54px;padding:8px 4px;border-radius:14px;
+font-size:.92rem;overflow-wrap:anywhere}
+.shortcut-button:disabled{opacity:.5;cursor:not-allowed}
+.customize{margin:0 auto 20px;width:min(100%,420px);padding:12px 14px;
+border:1px solid #263d58;border-radius:14px;background:#0b1524}
+.customize summary{cursor:pointer;font-weight:700}
+.customize h3{margin:18px 0 8px}
+.shortcut-setting{margin:12px 0;padding:12px;border:1px solid #263d58;border-radius:12px}
+.shortcut-setting label{display:block;margin:8px 0 4px;font-size:.88rem;color:#aabbd0}
+.shortcut-setting input,.shortcut-setting select{width:100%;min-height:42px;padding:8px 10px;
+border:1px solid #38516d;border-radius:10px;background:#12243a;color:#edf4ff;font:inherit}
+#playgroundControlsSettings>button{width:100%;min-height:50px;
+margin-top:12px;border:0;border-radius:12px;
+background:#51c6f2;color:#071827;font:inherit;font-weight:750}
+.custom{margin-top:34px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
+.custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:10px;width:min(100%,380px);margin:14px auto}
+.action-tile{min-width:0;padding:12px;border:1px solid #38516d;border-radius:14px;background:#0b1524}
+.action-tile strong{display:block;overflow-wrap:anywhere}
+.action-controls{display:flex;gap:8px;margin-top:10px}
+.icon-button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;padding:9px;
+border:1px solid #38516d;border-radius:12px;background:#1a2e47;color:#edf4ff}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
+.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.icon-button.delete{background:#71303c}
+.manage{display:block;text-align:center;margin:10px 0}
+.power-button{display:block;width:min(100%,380px);min-height:54px;margin:10px auto;
+border-radius:14px;background:#8c3342;font-size:1rem}
+.power-button.enabled{background:#1a2e47}
 </style></head><body><main>
-<a class="back" href="/">&#8592; Home</a><h1>Remote control</h1>
-<p>Tap a direction for a gentle pose. Use Stop to return to neutral.</p>
+<a class="back" href="/">&#8592; Home</a><h1>Playground</h1>
+<p>Use the arrow pad to run your linked custom actions. Stop remains available.</p>
 <div class="pad">
-<span class="empty"></span><button data-direction="forward">Forward</button><span class="empty"></span>
-<button data-direction="left">Left</button><button class="stop" data-direction="stop">Stop</button>
-<button data-direction="right">Right</button><span class="empty"></span>
-<button data-direction="backward">Back</button><span class="empty"></span>
-</div><p id="status" class="status" role="status"></p></main>
+<button data-direction="forward" aria-label="Forward" title="Forward" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+<button data-direction="left" aria-label="Left" title="Left" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+<button class="stop" data-direction="stop" aria-label="Stop" title="Stop">
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+<button data-direction="right" aria-label="Right" title="Right" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+<button data-direction="backward" aria-label="Back" title="Back" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+</div>
+<div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
+<button class="shortcut-button" type="button" disabled>Loading...</button></div>
+<details class="customize"><summary>Customize buttons</summary>
+<p>Link direction arrows to saved custom actions and set up the three extra buttons.</p>
+<form id="playgroundControlsSettings">
+<h3>Direction pad</h3>
+<div id="directionPadSettingsRows"></div>
+<h3>Extra custom buttons</h3>
+<div id="playgroundButtonSettingsRows"></div>
+<button type="submit" disabled>Save button settings</button>
+</form><p id="controlSettingsStatus" class="status" role="status"></p></details>
+<p id="shortcutStatus" class="status" role="status"></p>
+<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
+<p id="jointPowerStatus" class="status" role="status"></p>
+<p id="status" class="status" role="status"></p>
+<section class="custom"><h2>Actions</h2>
+<p>Tap an action to run it. Tap it again to stop and run its Exit routine.</p>
+<div id="playgroundActions" class="action-grid">Loading actions...</div>
+<p id="actionStatus" class="status" role="status"></p>
+<a class="manage" href="/actions">Manage actions</a>
+</section></main>
 <script>
 const statusText=document.getElementById("status");
+const actionStatus=document.getElementById("actionStatus");
+const actionButtons=document.getElementById("playgroundActions");
+const playgroundShortcuts=document.getElementById("playgroundShortcuts");
+const controlSettingsForm=document.getElementById("playgroundControlsSettings");
+const controlSettingsStatus=document.getElementById("controlSettingsStatus");
+const directionPadSettingsRows=document.getElementById("directionPadSettingsRows");
+const shortcutSettingsRows=document.getElementById("playgroundButtonSettingsRows");
+const shortcutStatus=document.getElementById("shortcutStatus");
+const jointPowerButton=document.getElementById("jointPowerButton");
+const jointPowerStatus=document.getElementById("jointPowerStatus");
+let runningActionIndex=-1;
+let actionStopRequested=false;
+let jointsEnabled=true;
+let playgroundActions=[];
+let controlSettingsReady=false;
+let directionPadBindings={
+  forward:{type:0},left:{type:0},right:{type:0},backward:{type:0}
+};
+const directionPadOrder=["forward","left","right","backward"];
+const directionLabels={
+  forward:"Forward",left:"Left",right:"Right",backward:"Back"
+};
+const eyeTargets=[
+  ["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
+  ["Happy",5],["Sleepy",6],["Blink",7]
+];
+const actionIcons={
+  run:'<path d="M8 5v14l11-7z"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
+};
+function makeActionIconButton(action,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button";
+  if(action==="delete")button.classList.add("delete");
+  button.dataset.action=action;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
+  button.addEventListener("click",handler);
+  return button;
+}
 async function move(direction){
   statusText.textContent="Sending command...";
   try{
     const response=await fetch("/api/remote",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
       body:new URLSearchParams({direction})});
-    if(!response.ok)throw new Error("Command rejected");
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     statusText.textContent=direction==="stop"?"Stop command queued":"Command queued: "+direction;
-  }catch(error){statusText.textContent="Unable to reach ChikoBot";}
+  }catch(error){statusText.textContent="Command failed: "+error.message;}
 }
 document.querySelectorAll("[data-direction]").forEach(button=>{
-  button.addEventListener("click",()=>move(button.dataset.direction));
+  button.addEventListener("click",()=>activateDirectionPadButton(button));
 });
+function updateJointPowerButton(){
+  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
+  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
+}
+async function refreshJointPower(){
+  try{
+    const response=await fetch("/api/joints/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;
+    updateJointPowerButton();
+    jointPowerButton.disabled=false;
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
+}
+jointPowerButton.addEventListener("click",async()=>{
+  jointPowerButton.disabled=true;
+  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
+  try{
+    const response=await fetch("/api/joints/power",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;updateJointPowerButton();
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
+  finally{jointPowerButton.disabled=false;}
+});
+function makeSelectOption(select,label,value){
+  select.add(new Option(label,String(value)));
+}
+function makeDirectionPadSetting(direction,binding,actions){
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent=directionLabels[direction];
+  const actionCaption=document.createElement("label");
+  actionCaption.textContent="Action";
+  const actionSelect=document.createElement("select");
+  actionSelect.id="directionAction_"+direction;
+  actionCaption.htmlFor=actionSelect.id;
+  makeSelectOption(actionSelect,"No action assigned","");
+  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  const actionExists=actions.some(action=>action.name===binding.actionName);
+  actionSelect.value=binding.type===1&&actionExists?binding.actionName:"";
+  row.append(title,actionCaption,actionSelect);
+  return row;
+}
+async function loadDirectionPadSettings(actions){
+  const response=await fetch("/api/playground/dpad",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(!Array.isArray(result.bindings)||result.bindings.length!==directionPadOrder.length)
+    throw new Error("invalid direction pad settings");
+  const bindings={};
+  directionPadSettingsRows.replaceChildren();
+  directionPadOrder.forEach((direction,index)=>{
+    const binding=result.bindings[index];
+    bindings[direction]=binding;
+    const button=document.querySelector('.pad [data-direction="'+direction+'"]');
+    const actionExists=actions.some(action=>action.name===binding.actionName);
+    button.disabled=binding.type!==1||!actionExists;
+    const buttonLabel=directionLabels[direction];
+    const description=binding.type===1?
+      buttonLabel+" action: "+binding.actionName:buttonLabel+" (no action assigned)";
+    button.title=description;
+    button.setAttribute("aria-label",description);
+    directionPadSettingsRows.appendChild(
+      makeDirectionPadSetting(direction,binding,actions));
+  });
+  directionPadBindings=bindings;
+}
+async function activateDirectionPadButton(button){
+  const direction=button.dataset.direction;
+  if(direction==="stop"){
+    await stopActivePlaygroundAction();
+    return;
+  }
+  const binding=directionPadBindings[direction];
+  if(!binding||binding.type!==1)return;
+  const actionIndex=playgroundActions.findIndex(
+    action=>action.name===binding.actionName);
+  if(actionIndex<0){
+    actionStatus.textContent="The linked action is unavailable.";
+    return;
+  }
+  await runPlaygroundAction(actionIndex);
+}
+function makePlaygroundButtonSetting(button,index,actions){
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent="Button "+(index+1);
+  const labelCaption=document.createElement("label");
+  labelCaption.textContent="Button label";
+  const labelInput=document.createElement("input");
+  labelInput.required=true;labelInput.maxLength=24;labelInput.value=button.label;
+  const labelId="shortcutLabel"+index;labelInput.id=labelId;labelCaption.htmlFor=labelId;
+  const typeCaption=document.createElement("label");
+  typeCaption.textContent="Button action";
+  const typeSelect=document.createElement("select");
+  const typeId="shortcutType"+index;typeSelect.id=typeId;typeCaption.htmlFor=typeId;
+  [["Disabled",0],["Custom action",1],["Eye movement",2]].forEach(([name,value])=>
+    makeSelectOption(typeSelect,name,value));
+  typeSelect.value=String(button.type);
+
+  const actionWrap=document.createElement("div");
+  const actionCaption=document.createElement("label");
+  actionCaption.textContent="Saved action";
+  const actionSelect=document.createElement("select");
+  const actionId="shortcutAction"+index;actionSelect.id=actionId;actionCaption.htmlFor=actionId;
+  makeSelectOption(actionSelect,"Choose an action", "");
+  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  if(button.actionName&&!actions.some(action=>action.name===button.actionName)){
+    makeSelectOption(actionSelect,"Missing action: "+button.actionName,button.actionName);
+  }
+  actionSelect.value=button.actionName||"";
+  actionWrap.append(actionCaption,actionSelect);
+
+  const eyeWrap=document.createElement("div");
+  const eyeCaption=document.createElement("label");
+  eyeCaption.textContent="Eye movement";
+  const eyeSelect=document.createElement("select");
+  const eyeId="shortcutEye"+index;eyeSelect.id=eyeId;eyeCaption.htmlFor=eyeId;
+  eyeTargets.forEach(([name,value])=>makeSelectOption(eyeSelect,name,value));
+  eyeSelect.value=String(button.eyeTarget);
+  eyeWrap.append(eyeCaption,eyeSelect);
+
+  const updateTargetVisibility=()=>{
+    actionWrap.hidden=typeSelect.value!=="1";
+    eyeWrap.hidden=typeSelect.value!=="2";
+  };
+  typeSelect.addEventListener("change",updateTargetVisibility);
+  updateTargetVisibility();
+  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,actionWrap,eyeWrap);
+  return row;
+}
+async function loadPlaygroundButtonSettings(actions){
+  const response=await fetch("/api/playground/buttons",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  playgroundShortcuts.replaceChildren();
+  shortcutSettingsRows.replaceChildren();
+  result.buttons.forEach((button,index)=>{
+    const actionExists=actions.some(action=>action.name===button.actionName);
+    const shortcut=document.createElement("button");
+    shortcut.type="button";shortcut.className="shortcut-button";
+    shortcut.textContent=button.label;
+    shortcut.disabled=button.type===0||(button.type===1&&!actionExists);
+    shortcut.setAttribute("aria-label",button.label);
+    if(button.type===1&&!actionExists)shortcut.title="Linked action is unavailable";
+    shortcut.addEventListener("click",()=>runPlaygroundShortcut(index));
+    playgroundShortcuts.appendChild(shortcut);
+    shortcutSettingsRows.appendChild(
+      makePlaygroundButtonSetting(button,index,actions));
+  });
+}
+async function runPlaygroundShortcut(index){
+  shortcutStatus.textContent="Sending custom command...";
+  try{
+    const response=await fetch("/api/playground/buttons/run",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    shortcutStatus.textContent=result.type==="eyes"?"Eye movement queued.":
+      (result.stopping?"Stopping action...":"Action started.");
+    if(result.type==="action")await refreshPlaygroundActionStatus();
+  }catch(error){shortcutStatus.textContent="Custom command failed: "+error.message;}
+}
+async function saveButtonSettings(path,body){
+  const response=await fetch(path,{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+}
+controlSettingsForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!controlSettingsReady)return;
+  const saveButton=controlSettingsForm.querySelector('button[type="submit"]');
+  saveButton.disabled=true;
+  const directionBody=new URLSearchParams();
+  directionPadOrder.forEach((direction,index)=>{
+    const actionName=directionPadSettingsRows.querySelector(
+      "#directionAction_"+direction).value;
+    const type=actionName?"1":"0";
+    directionBody.set("type"+index,type);
+    directionBody.set("actionName"+index,actionName);
+  });
+  const shortcutBody=new URLSearchParams();
+  [...shortcutSettingsRows.children].forEach((row,index)=>{
+    const label=row.querySelector("#shortcutLabel"+index).value.trim();
+    const type=row.querySelector("#shortcutType"+index).value;
+    shortcutBody.set("label"+index,label);
+    shortcutBody.set("type"+index,type);
+    shortcutBody.set("actionName"+index,type==="1"?
+      row.querySelector("#shortcutAction"+index).value:"");
+    shortcutBody.set("eyeTarget"+index,type==="2"?
+      row.querySelector("#shortcutEye"+index).value:"0");
+  });
+  controlSettingsStatus.textContent="Saving button settings...";
+  try{
+    await saveButtonSettings("/api/playground/dpad",directionBody);
+    try{
+      await saveButtonSettings("/api/playground/buttons",shortcutBody);
+    }catch(error){
+      throw new Error("Direction pad saved, but extra buttons were not: "+error.message);
+    }
+    controlSettingsStatus.textContent="Button settings saved.";
+    try{
+      await Promise.all([
+        loadDirectionPadSettings(playgroundActions),
+        loadPlaygroundButtonSettings(playgroundActions)
+      ]);
+    }catch(error){
+      controlSettingsStatus.textContent="Settings saved, but could not reload them: "+error.message;
+    }
+  }catch(error){controlSettingsStatus.textContent="Button settings were not fully saved: "+error.message;}
+  finally{saveButton.disabled=!controlSettingsReady;}
+});
+async function loadPlaygroundActions(){
+  try{
+    const response=await fetch("/api/actions",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    playgroundActions=result.actions;
+    actionButtons.replaceChildren();
+    if(result.actions.length===0){
+      actionButtons.textContent="No saved actions yet.";
+    }else{
+      result.actions.forEach((action,index)=>{
+        const tile=document.createElement("div");tile.className="action-tile";
+        const name=document.createElement("strong");name.textContent=action.name;
+        const controls=document.createElement("div");controls.className="action-controls";
+        const run=makeActionIconButton(index===runningActionIndex?"stop":"run",
+          (index===runningActionIndex?"Stop ":"Run ")+action.name,
+          ()=>runPlaygroundAction(index));
+        run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
+        const edit=makeActionIconButton("edit","Edit "+action.name,()=>{
+          location.href="/actions?edit="+index;
+        });
+        const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
+          deletePlaygroundAction(index,action.name);
+        });
+        controls.append(run,edit,remove);tile.append(name,controls);
+        actionButtons.appendChild(tile);
+      });
+      updatePlaygroundActionButtons();
+    }
+    let directionSettingsLoaded=false;
+    let customSettingsLoaded=false;
+    try{
+      await loadDirectionPadSettings(result.actions);
+      directionSettingsLoaded=true;
+    }catch(error){
+      controlSettingsStatus.textContent="Unable to load direction pad settings: "+error.message;
+    }
+    try{
+      await loadPlaygroundButtonSettings(result.actions);
+      customSettingsLoaded=true;
+    }catch(error){
+      playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
+      controlSettingsStatus.textContent="Unable to load custom button settings: "+error.message;
+    }
+    controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded;
+    controlSettingsForm.querySelector('button[type="submit"]').disabled=
+      !controlSettingsReady;
+  }catch(error){
+    actionButtons.textContent="Unable to load actions: "+error.message;
+    playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
+    controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
+    controlSettingsReady=false;
+    controlSettingsForm.querySelector('button[type="submit"]').disabled=true;
+  }
+}
+async function runPlaygroundAction(index){
+  try{
+    const response=await fetch("/api/actions/run",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
+    actionStopRequested=Boolean(result.stopping);
+    await refreshPlaygroundActionStatus();
+  }catch(error){actionStatus.textContent="Action failed: "+error.message;}
+}
+async function stopActivePlaygroundAction(){
+  try{
+    const response=await fetch("/api/actions/stop",{method:"POST"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    if(result.stopping){
+      actionStopRequested=true;
+      actionStatus.textContent="Stopping active action...";
+      await refreshPlaygroundActionStatus();
+    }else{
+      actionStopRequested=false;
+      actionStatus.textContent="No active action; stopping movement.";
+      await move("stop");
+    }
+  }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
+}
+async function deletePlaygroundAction(index,name){
+  if(!confirm("Delete action \""+name+"\"?"))return;
+  try{
+    const response=await fetch("/api/actions/delete",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({index:String(index)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    actionStatus.textContent="Action deleted.";
+    await loadPlaygroundActions();
+  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
+}
+function updatePlaygroundActionButtons(){
+  actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
+    const index=Number(button.dataset.runIndex);
+    const name=button.dataset.actionName;
+    const running=index===runningActionIndex;
+    const type=running?"stop":"run";
+    button.dataset.action=type;
+    button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
+    button.title=(running?"Stop ":"Run ")+name;
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
+  });
+}
+async function refreshPlaygroundActionStatus(){
+  try{
+    const response=await fetch("/api/actions/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    runningActionIndex=result.runningIndex;
+    updatePlaygroundActionButtons();
+    if(runningActionIndex>=0){
+      actionStatus.textContent=actionStopRequested?"Stopping active action.":
+        "Action running. Select its button again to stop.";
+    }else{
+      if(actionStopRequested)actionStatus.textContent="Action stopped.";
+      else if(actionStatus.textContent==="Action running. Select its button again to stop.")
+        actionStatus.textContent="No action running.";
+      actionStopRequested=false;
+    }
+    return runningActionIndex;
+  }catch(error){
+    actionStatus.textContent="Unable to check action status: "+error.message;
+    return null;
+  }
+}
+loadPlaygroundActions();
+refreshJointPower();
+refreshPlaygroundActionStatus();
+setInterval(refreshPlaygroundActionStatus,2000);
+</script></body></html>
+)HTML";
+
+// Keep action editing separate from the live remote-control page.
+const char CUSTOM_ACTIONS_PAGE[] PROGMEM = R"HTML(
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12243a"><title>Actions</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#0b1524;color:#edf4ff}
+main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
+a{color:#8ed8ff;text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:#aabbd0;line-height:1.5}
+.creator{margin-top:18px;padding:18px;border:1px solid #263d58;border-radius:18px;background:#12243a}
+.creator h2{margin:0 0 8px}.routine{margin:18px 0;padding:14px;border:1px solid #2b4560;border-radius:14px}
+.routine h3{margin:0 0 10px}.command{margin:9px 0;border:1px solid #38516d;
+border-radius:12px;background:#0b1524}
+.command summary{padding:12px;cursor:pointer;font-weight:700;list-style:none}
+.command summary::-webkit-details-marker{display:none}
+.command summary::before{content:"▸";display:inline-block;width:1.2em;color:#8ed8ff}
+.command[open] summary::before{content:"▾"}
+.command-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:8px;padding:0 12px 12px}
+input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid #38516d;
+border-radius:10px;background:#0b1524;color:#edf4ff;font:inherit}
+label{display:block;margin:10px 0 5px}
+.command label{font-size:.8rem;color:#aabbd0}.command label input,.command label select{display:block;margin-top:3px}
+.command .wide{grid-column:1/-1}.small,.saved button{min-height:42px;padding:8px 12px;border:1px solid #38516d;
+border-radius:10px;background:#1a2e47;color:#fff;font:inherit;font-weight:650}
+.saved{display:flex;align-items:center;justify-content:space-between;gap:12px;
+padding:12px 0;border-bottom:1px solid #263d58}.saved strong{overflow-wrap:anywhere}
+.action-controls{display:flex;gap:7px;flex:none}.icon-button{display:inline-grid;place-items:center;
+width:42px;height:42px;min-height:42px;padding:9px;border:1px solid #38516d;
+border-radius:12px;background:#1a2e47;color:#edf4ff}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.icon-button[data-action="run"] svg,.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.icon-button.delete{background:#71303c}
+.command-controls{display:flex;gap:8px;grid-column:1/-1}
+.command-controls button{min-height:42px;padding:9px}
+.command-icon-button{width:42px;height:42px}
+.command-remove{background:#71303c}
+.routine-add-controls{display:flex;gap:8px;flex-wrap:wrap}
+button:disabled{opacity:.45;cursor:not-allowed}
+.warning{font-size:.88rem;color:#ffd18a}
+.status{text-align:center;min-height:24px}
+.power-button{width:100%;min-height:50px;margin:12px 0;border:1px solid #38516d;
+border-radius:14px;background:#8c3342;color:#fff;font:inherit;font-weight:700}
+.power-button.enabled{background:#1a2e47}
+</style></head><body><main>
+<a class="back" href="/">&#8592; Home</a><h1>Actions</h1>
+<p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
+<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
+<p id="jointPowerStatus" class="status" role="status">Checking servo power...</p>
+<section class="creator"><h2>Saved actions</h2>
+<div id="savedActions">Loading...</div>
+</section>
+<p>Build Enter, Loop, and Exit routines from joint movements and eye directions. Loop repeats until you stop the action. Blocking joint commands wait for all joints to finish.</p>
+<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Only one action can use each face.</p>
+<section class="creator" id="create-actions"><h2>Create or edit action</h2>
+<label for="actionName">Action name</label><input id="actionName" maxlength="24"
+pattern="[A-Za-z0-9 _-]{1,24}" autocomplete="off">
+<label for="actionFace">Optional double-tap trigger</label>
+<select id="actionFace"><option value="-1">Not assigned</option><option value="0">Top</option>
+<option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
+<option value="4">Back</option><option value="5">Front</option></select>
+<div id="routines"></div>
+<button id="saveAction" class="small" type="button">Save action</button>
+<button id="cancelEdit" class="small" type="button" hidden>Cancel edit</button>
+<p id="actionStatus" class="status" role="status"></p>
+</section></main>
+<script>
+const actionStatus=document.getElementById("actionStatus");
+const jointPowerButton=document.getElementById("jointPowerButton");
+const jointPowerStatus=document.getElementById("jointPowerStatus");
+const routineNames=["enter","loop","exit"];
+const jointNames=["Left foot","Right foot","Left leg","Right leg"];
+let editingIndex=-1;
+let runningActionIndex=-1;
+let jointsEnabled=true;
+const actionIcons={
+  run:'<path d="M8 5v14l11-7z"/>',
+  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
+};
+const commandIcons={
+  up:'<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  down:'<path d="M12 5v14m-6-6 6 6 6-6"/>',
+  remove:actionIcons.delete,
+  addJoint:'<path d="M12 5v14m-7-7h14"/>',
+  addEyes:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M19 3v4m-2-2h4"/>'
+};
+function makeActionIconButton(action,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button";
+  if(action==="delete")button.classList.add("delete");
+  button.dataset.action=action;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
+  button.addEventListener("click",handler);
+  return button;
+}
+function makeCommandIconButton(icon,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button command-icon-button";
+  button.dataset.action=icon;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+commandIcons[icon]+'</svg>';
+  button.addEventListener("click",handler);
+  if(icon==="remove")button.classList.add("command-remove");
+  return button;
+}
+
+function updateJointPowerButton(){
+  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
+  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
+}
+async function refreshJointPower(){
+  try{
+    const response=await fetch("/api/joints/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;updateJointPowerButton();
+    jointPowerButton.disabled=false;
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
+}
+jointPowerButton.addEventListener("click",async()=>{
+  jointPowerButton.disabled=true;
+  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
+  try{
+    const response=await fetch("/api/joints/power",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    jointsEnabled=result.enabled;updateJointPowerButton();
+    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
+  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
+  finally{jointPowerButton.disabled=false;}
+});
+refreshJointPower();
+
+function makeCommandRow(routine,type,command){
+  const row=document.createElement("details");
+  row.className="command";
+  row.dataset.type=type;
+  row.open=!command;
+  const summary=document.createElement("summary");
+  const number=document.createElement("span");
+  number.className="command-number";
+  summary.appendChild(number);
+  const content=document.createElement("div");
+  content.className="command-content";
+  if(type==="joint"){
+    const joint=document.createElement("label");
+    joint.textContent="Joint";
+    const jointSelect=document.createElement("select");
+    jointNames.forEach((name,index)=>jointSelect.add(new Option(name,String(index))));
+    joint.appendChild(jointSelect);
+    const angle=document.createElement("label");
+    angle.textContent="Angle (-90 to 90)";
+    const angleInput=document.createElement("input");
+    angleInput.type="number";angleInput.min="-90";angleInput.max="90";angleInput.step="1";
+    angleInput.value="0";angle.appendChild(angleInput);
+    const speed=document.createElement("label");
+    speed.textContent="Speed (1 to 100%)";
+    const speedInput=document.createElement("input");
+    speedInput.type="number";speedInput.min="1";speedInput.max="100";speedInput.value="50";
+    speed.appendChild(speedInput);
+    const blocking=document.createElement("label");
+    blocking.className="wide";
+    const blockingInput=document.createElement("input");
+    blockingInput.type="checkbox";blockingInput.style.width="auto";blockingInput.style.minHeight="0";
+    blocking.append(blockingInput,document.createTextNode(" Wait until movement completes"));
+    content.append(joint,angle,speed,blocking);
+    if(command){
+      jointSelect.value=String(command.target);angleInput.value=String(command.angle);
+      speedInput.value=String(command.speed);blockingInput.checked=command.blocking;
+    }
+  }else{
+    const eyes=document.createElement("label");
+    eyes.textContent="Eyes";
+    const eyeSelect=document.createElement("select");
+    [["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
+     ["Happy",5],["Sleepy",6],["Blink",7]].forEach(([name,value])=>
+      eyeSelect.add(new Option(name,String(value))));
+    eyes.appendChild(eyeSelect);eyes.className="wide";
+    content.appendChild(eyes);
+    if(command)eyeSelect.value=String(command.target);
+  }
+  const controls=document.createElement("div");
+  controls.className="command-controls";
+  const moveUp=makeCommandIconButton("up","Move command up",()=>moveCommand(routine,row,-1));
+  moveUp.dataset.move="up";
+  const moveDown=makeCommandIconButton("down","Move command down",()=>moveCommand(routine,row,1));
+  moveDown.dataset.move="down";
+  const remove=makeCommandIconButton("remove","Remove command",()=>{
+    row.remove();updateRoutineNumbers(routine);
+  });
+  controls.append(moveUp,moveDown,remove);
+  content.appendChild(controls);
+  row.append(summary,content);
+  content.addEventListener("input",()=>updateRoutineNumbers(routine));
+  content.addEventListener("change",()=>updateRoutineNumbers(routine));
+  document.querySelector('[data-routine="'+routine+'"] .commands').appendChild(row);
+  updateRoutineNumbers(routine);
+}
+function commandDescription(row){
+  if(row.dataset.type==="eyes"){
+    const state=row.querySelector(".command-content select").selectedOptions[0].textContent;
+    return state+" eyes";
+  }
+  const fields=row.querySelectorAll(".command-content select,.command-content input[type=number]");
+  const joint=fields[0].selectedOptions[0].textContent;
+  const angle=fields[1].value;
+  return joint+" · "+(angle===""?"unset":angle+"°");
+}
+function updateRoutineNumbers(routine){
+  const rows=document.querySelectorAll('[data-routine="'+routine+'"] .commands > .command');
+  rows.forEach((row,index)=>{
+    row.querySelector(".command-number").textContent="Command "+(index+1)+" · "+commandDescription(row);
+    row.querySelector('[data-move="up"]').disabled=index===0;
+    row.querySelector('[data-move="down"]').disabled=index===rows.length-1;
+  });
+}
+function moveCommand(routine,row,direction){
+  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
+  const rows=[...commands.children];
+  const currentIndex=rows.indexOf(row);
+  const targetIndex=currentIndex+direction;
+  if(targetIndex<0||targetIndex>=rows.length)return;
+  if(direction<0)commands.insertBefore(row,rows[targetIndex]);
+  else commands.insertBefore(rows[targetIndex],row);
+  updateRoutineNumbers(routine);
+}
+
+function initializeRoutines(){
+  const root=document.getElementById("routines");
+  root.replaceChildren();
+  routineNames.forEach(name=>{
+    const section=document.createElement("section");
+    section.className="routine";section.dataset.routine=name;
+    const heading=document.createElement("h3");
+    heading.textContent=name[0].toUpperCase()+name.slice(1)+" routine";
+    const commands=document.createElement("div");commands.className="commands";
+    const addControls=document.createElement("div");
+    addControls.className="routine-add-controls";
+    const addJoint=makeCommandIconButton("addJoint","Add joint command",
+      ()=>addCommand(name,"joint"));
+    const addEyes=makeCommandIconButton("addEyes","Add eye command",
+      ()=>addCommand(name,"eyes"));
+    addControls.append(addJoint,addEyes);
+    section.append(heading,commands,addControls);root.appendChild(section);
+  });
+}
+function addCommand(routine,type,command){
+  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
+  if(commands.children.length>=12){actionStatus.textContent="Each routine is limited to 12 commands.";return;}
+  makeCommandRow(routine,type,command);
+}
+function routinePayload(name){
+  const commands=[...document.querySelector('[data-routine="'+name+'"] .commands').children];
+  return commands.map(row=>{
+    if(row.dataset.type==="eyes"){
+      const target=row.querySelector(".command-content select").value;
+      return "e:"+target;
+    }
+    const fields=row.querySelectorAll(".command-content select,.command-content input[type=number],.command-content input[type=checkbox]");
+    const target=fields[0].value,angle=Number(fields[1].value),speed=Number(fields[2].value);
+    if(!Number.isInteger(angle)||angle < -90||angle > 90||
+       !Number.isInteger(speed)||speed < 1||speed > 100)
+      throw new Error("Joint angles must be -90 to 90 and speeds 1 to 100.");
+    return "j:"+target+":"+angle+":"+speed+":"+(fields[3].checked?1:0);
+  }).join(";");
+}
+async function loadActions(){
+  const response=await fetch("/api/actions",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  const list=document.getElementById("savedActions");list.replaceChildren();
+  if(!result.actions.length){list.textContent="No custom actions yet.";return result.actions;}
+  result.actions.forEach((action,index)=>{
+    const item=document.createElement("div");item.className="saved";
+    const title=document.createElement("strong");
+    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back","front"][action.gestureFace]);
+    title.textContent=action.name+face;item.appendChild(title);
+    const controls=document.createElement("div");controls.className="action-controls";
+    const running=runningActionIndex===index;
+    const run=makeActionIconButton(running?"stop":"run",
+      (running?"Stop ":"Run ")+action.name,()=>runAction(index));
+    run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
+    const edit=makeActionIconButton("edit","Edit "+action.name,()=>editAction(index,action));
+    const remove=makeActionIconButton("delete","Delete "+action.name,()=>deleteAction(index));
+    controls.append(run,edit,remove);
+    item.appendChild(controls);
+    list.appendChild(item);
+  });
+  return result.actions;
+}
+function editAction(index,action){
+  editingIndex=index;document.getElementById("actionName").value=action.name;
+  document.getElementById("actionFace").value=String(action.gestureFace);
+  initializeRoutines();
+  routineNames.forEach(name=>(action[name]||[]).forEach(command=>
+    addCommand(name,command.type,command)));
+  document.getElementById("cancelEdit").hidden=false;
+  actionStatus.textContent="Editing "+action.name;
+  document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
+}
+function clearEditor(){
+  editingIndex=-1;document.getElementById("actionName").value="";
+  document.getElementById("actionFace").value="-1";initializeRoutines();
+  document.getElementById("cancelEdit").hidden=true;
+}
+async function postAction(path,values){
+  const body=new URLSearchParams(values);
+  const response=await fetch(path,{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  return result;
+}
+document.getElementById("saveAction").addEventListener("click",async()=>{
+  const name=document.getElementById("actionName").value.trim();
+  if(!name){actionStatus.textContent="Enter an action name.";return;}
+  try{
+    actionStatus.textContent="Saving action...";
+    await postAction("/api/actions",{index:String(editingIndex),name,
+      gesture:document.getElementById("actionFace").value,
+      enter:routinePayload("enter"),loop:routinePayload("loop"),exit:routinePayload("exit")});
+    clearEditor();await loadActions();actionStatus.textContent="Action saved.";
+  }catch(error){actionStatus.textContent="Action not saved: "+error.message;}
+});
+document.getElementById("cancelEdit").addEventListener("click",()=>{
+  clearEditor();actionStatus.textContent="Edit cancelled.";
+});
+async function runAction(index){
+  try{
+    const result=await postAction("/api/actions/run",{index:String(index)});
+    actionStatus.textContent=result.stopping?"Stopping action...":"Action started.";
+  }catch(error){actionStatus.textContent="Unable to run action: "+error.message;}
+}
+async function updateActionStatus(){
+  try{
+    const response=await fetch("/api/actions/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    const previousActionIndex=runningActionIndex;
+    runningActionIndex=result.runningIndex;
+    document.querySelectorAll("[data-run-index]").forEach(button=>{
+      const running=Number(button.dataset.runIndex)===runningActionIndex;
+      const name=button.dataset.actionName;
+      const icon=running?"stop":"run";
+      button.dataset.action=icon;
+      button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
+      button.title=(running?"Stop ":"Run ")+name;
+      button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[icon]+'</svg>';
+    });
+    if(runningActionIndex>=0)actionStatus.textContent="An action is running. Select Stop to run its Exit routine.";
+    else if(previousActionIndex>=0)actionStatus.textContent="Action stopped.";
+  }catch(error){actionStatus.textContent="Unable to check action status: "+error.message;}
+}
+async function deleteAction(index){
+  if(!confirm("Delete this action?"))return;
+  try{
+    await postAction("/api/actions/delete",{index:String(index)});
+    await loadActions();actionStatus.textContent="Action deleted.";
+  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
+}
+initializeRoutines();
+async function initializeActionsPage(){
+  try{
+    const actions=await loadActions();
+    const editParameter=new URLSearchParams(location.search).get("edit");
+    if(editParameter!==null){
+      const editIndex=Number(editParameter);
+      if(Number.isInteger(editIndex)&&editIndex>=0&&editIndex<actions.length)
+        editAction(editIndex,actions[editIndex]);
+    }
+  }catch(error){
+    document.getElementById("savedActions").textContent="Unable to load actions: "+error.message;
+  }
+}
+initializeActionsPage();
+updateActionStatus();setInterval(updateActionStatus,2000);
 </script></body></html>
 )HTML";
 
@@ -383,8 +1485,8 @@ button:disabled{opacity:.55}.status{min-height:24px;text-align:center}
 <section class="group"><h2>Robot and Wi-Fi</h2>
 <label for="robotName">Robot name</label>
 <input id="robotName" name="robotName" required maxlength="32"
-pattern="[A-Za-z0-9_-]+" autocomplete="off">
-<p class="hint">Used as the Wi-Fi access point name, device hostname, and page title.</p>
+pattern="[A-Za-z0-9 _-]+" autocomplete="off">
+<p class="hint">Used as the Wi-Fi access point name and page title. Spaces are removed from the device hostname.</p>
 <label for="apPassword">Access point password</label>
 <input id="apPassword" name="apPassword" type="password" minlength="8" maxlength="63"
 autocomplete="new-password" placeholder="Leave blank to keep current password">
@@ -509,6 +1611,343 @@ void appendJsonString(String& json, const char* value) {
   json += '"';
 }
 
+bool parseActionInteger(const char* text, long minimum, long maximum,
+                       long* value) {
+  if (text == nullptr || text[0] == '\0') {
+    return false;
+  }
+  char* end = nullptr;
+  errno = 0;
+  const long parsed = strtol(text, &end, 10);
+  if (end == text || *end != '\0' || errno == ERANGE ||
+      parsed < minimum || parsed > maximum) {
+    return false;
+  }
+  *value = parsed;
+  return true;
+}
+
+bool parseActionRoutine(const String& source, CustomActionRoutine* routine) {
+  if (routine == nullptr || source.length() >= 512) {
+    return false;
+  }
+  *routine = {};
+  if (source.length() == 0) {
+    return true;
+  }
+
+  char input[512];
+  memcpy(input, source.c_str(), source.length() + 1);
+  char* commandStart = input;
+  while (commandStart != nullptr) {
+    if (routine->commandCount >= CUSTOM_ACTION_MAX_COMMANDS ||
+        commandStart[0] == '\0') {
+      return false;
+    }
+
+    char* nextCommand = strchr(commandStart, ';');
+    if (nextCommand != nullptr) {
+      *nextCommand = '\0';
+      ++nextCommand;
+      if (nextCommand[0] == '\0') {
+        return false;
+      }
+    }
+
+    char* fields[5] = {};
+    uint8_t fieldCount = 0;
+    char* fieldStart = commandStart;
+    while (fieldStart != nullptr) {
+      if (fieldCount >= 5 || fieldStart[0] == '\0') {
+        return false;
+      }
+      fields[fieldCount++] = fieldStart;
+      char* separator = strchr(fieldStart, ':');
+      if (separator == nullptr) {
+        fieldStart = nullptr;
+      } else {
+        *separator = '\0';
+        fieldStart = separator + 1;
+      }
+    }
+
+    CustomActionCommand command = {};
+    long parsed = 0;
+    if (strcmp(fields[0], "j") == 0 && fieldCount == 5) {
+      command.type = CUSTOM_ACTION_JOINT_COMMAND;
+      if (!parseActionInteger(fields[1], LEFTFOOT, RIGHTLEG, &parsed)) {
+        return false;
+      }
+      command.target = static_cast<uint8_t>(parsed);
+      if (!parseActionInteger(fields[2], -90, 90, &parsed)) {
+        return false;
+      }
+      command.angleDegrees = static_cast<int8_t>(parsed);
+      if (!parseActionInteger(fields[3], 1, 100, &parsed)) {
+        return false;
+      }
+      command.speedPercent = static_cast<uint8_t>(parsed);
+      if (!parseActionInteger(fields[4], 0, 1, &parsed)) {
+        return false;
+      }
+      command.blocking = static_cast<uint8_t>(parsed);
+    } else if (strcmp(fields[0], "e") == 0 && fieldCount == 2) {
+      command.type = CUSTOM_ACTION_EYES_COMMAND;
+      if (!parseActionInteger(fields[1], LOOK_STRAIGHT,
+                              CUSTOM_ACTION_EYE_BLINK,
+                              &parsed)) {
+        return false;
+      }
+      command.target = static_cast<uint8_t>(parsed);
+    } else {
+      return false;
+    }
+    routine->commands[routine->commandCount++] = command;
+    commandStart = nextCommand;
+  }
+  return true;
+}
+
+void appendActionRoutineJson(String& json,
+                             const CustomActionRoutine& routine) {
+  json += '[';
+  for (uint8_t index = 0; index < routine.commandCount; ++index) {
+    if (index != 0) {
+      json += ',';
+    }
+    const CustomActionCommand& command = routine.commands[index];
+    json += F("{\"type\":\"");
+    json += command.type == CUSTOM_ACTION_JOINT_COMMAND ? F("joint") : F("eyes");
+    json += F("\",\"target\":");
+    json += String(command.target);
+    json += F(",\"angle\":");
+    json += String(static_cast<int>(command.angleDegrees));
+    json += F(",\"speed\":");
+    json += String(command.speedPercent);
+    json += F(",\"blocking\":");
+    json += command.blocking ? F("true") : F("false");
+    json += '}';
+  }
+  json += ']';
+}
+
+bool parseActionIndex(const String& source, long minimum, long maximum,
+                      long* index) {
+  if (source.length() == 0) {
+    return false;
+  }
+  return parseActionInteger(source.c_str(), minimum, maximum, index);
+}
+
+void handleGetCustomActions() {
+  CustomActionCollection actions;
+  if (!getCustomActions(&actions)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"custom actions unavailable\"}");
+    return;
+  }
+
+  String response;
+  size_t responseCapacity = 64;
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    const CustomActionDefinition& action = actions.actions[index];
+    const size_t commandCount =
+        action.enterRoutine.commandCount + action.loopRoutine.commandCount +
+        action.exitRoutine.commandCount;
+    responseCapacity += 100 + strlen(action.name) + commandCount * 80;
+  }
+  if (!response.reserve(responseCapacity)) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"not enough memory to list custom actions\"}");
+    return;
+  }
+  response += F("{\"runningIndex\":");
+  if (customActionStatusHandler == nullptr) {
+    response += F("-1");
+  } else {
+    response += String(static_cast<int>(customActionStatusHandler()));
+  }
+  response += F(",\"actions\":[");
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    if (index != 0) {
+      response += ',';
+    }
+    const CustomActionDefinition& action = actions.actions[index];
+    response += F("{\"name\":");
+    appendJsonString(response, action.name);
+    response += F(",\"gestureFace\":");
+    response += String(static_cast<int>(action.gestureFace));
+    response += F(",\"enter\":");
+    appendActionRoutineJson(response, action.enterRoutine);
+    response += F(",\"loop\":");
+    appendActionRoutineJson(response, action.loopRoutine);
+    response += F(",\"exit\":");
+    appendActionRoutineJson(response, action.exitRoutine);
+    response += '}';
+  }
+  response += F("]}");
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+void handleGetCustomActionStatus() {
+  const int8_t runningIndex =
+      customActionStatusHandler == nullptr ? -1 : customActionStatusHandler();
+  char response[32];
+  snprintf(response, sizeof(response), "{\"runningIndex\":%d}",
+           static_cast<int>(runningIndex));
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+void handleSaveCustomAction() {
+  if (customActionStatusHandler != nullptr &&
+      customActionStatusHandler() >= 0) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"stop the running custom action before editing\"}");
+    return;
+  }
+
+  CustomActionCollection actions;
+  if (!getCustomActions(&actions)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"custom actions unavailable\"}");
+    return;
+  }
+  long index;
+  const String rawIndex = wifiServer.arg("index");
+  if (!parseActionIndex(rawIndex, -1, CUSTOM_ACTION_MAX_ACTIONS - 1, &index)) {
+    wifiServer.send(400, "application/json", "{\"error\":\"invalid action index\"}");
+    return;
+  }
+  if ((index < 0 && actions.count >= CUSTOM_ACTION_MAX_ACTIONS) ||
+      (index >= 0 && index >= actions.count)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"action list is full or index is invalid\"}");
+    return;
+  }
+
+  CustomActionDefinition definition = {};
+  const String name = wifiServer.arg("name");
+  if (name.length() == 0 || name.length() >= sizeof(definition.name)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"action name must contain 1 to 24 characters\"}");
+    return;
+  }
+  memcpy(definition.name, name.c_str(), name.length() + 1);
+
+  long gesture;
+  if (!parseActionIndex(wifiServer.arg("gesture"), -1, FRONT, &gesture) ||
+      !parseActionRoutine(wifiServer.arg("enter"), &definition.enterRoutine) ||
+      !parseActionRoutine(wifiServer.arg("loop"), &definition.loopRoutine) ||
+      !parseActionRoutine(wifiServer.arg("exit"), &definition.exitRoutine)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"gesture or routine command is invalid\"}");
+    return;
+  }
+  definition.gestureFace = static_cast<int8_t>(gesture);
+
+  if (index < 0) {
+    actions.actions[actions.count++] = definition;
+  } else {
+    actions.actions[index] = definition;
+  }
+  if (!isValidCustomActionCollection(actions)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"action name or double-tap face is already used\"}");
+    return;
+  }
+  if (!saveCustomActions(&actions)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"could not save custom action\"}");
+    return;
+  }
+  if (customActionConfigChangedHandler != nullptr) {
+    customActionConfigChangedHandler();
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleDeleteCustomAction() {
+  if (customActionStatusHandler != nullptr &&
+      customActionStatusHandler() >= 0) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"stop the running custom action before editing\"}");
+    return;
+  }
+  CustomActionCollection actions;
+  long index;
+  if (!getCustomActions(&actions) ||
+      !parseActionIndex(wifiServer.arg("index"), 0,
+                        CUSTOM_ACTION_MAX_ACTIONS - 1, &index) ||
+      index >= actions.count) {
+    wifiServer.send(400, "application/json", "{\"error\":\"invalid action index\"}");
+    return;
+  }
+  for (uint8_t position = static_cast<uint8_t>(index);
+       position + 1 < actions.count; ++position) {
+    actions.actions[position] = actions.actions[position + 1];
+  }
+  --actions.count;
+  actions.actions[actions.count] = {};
+  if (!saveCustomActions(&actions)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"could not delete custom action\"}");
+    return;
+  }
+  if (customActionConfigChangedHandler != nullptr) {
+    customActionConfigChangedHandler();
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleRunCustomAction() {
+  long index;
+  if (!parseActionIndex(wifiServer.arg("index"), 0,
+                        CUSTOM_ACTION_MAX_ACTIONS - 1, &index)) {
+    wifiServer.send(400, "application/json", "{\"error\":\"invalid action index\"}");
+    return;
+  }
+  if (customActionRunHandler == nullptr ||
+      customActionStatusHandler == nullptr) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"custom actions are unavailable\"}");
+    return;
+  }
+  const int8_t runningIndex = customActionStatusHandler();
+  if (runningIndex >= 0 && runningIndex != index) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"another custom action is running\"}");
+    return;
+  }
+  if (runningIndex < 0 && !areJointsActive()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"enable joints before running actions\"}");
+    return;
+  }
+  if (!customActionRunHandler(static_cast<uint8_t>(index))) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"action could not be started\"}");
+    return;
+  }
+  wifiServer.send(202, "application/json",
+                  runningIndex == index
+                      ? "{\"ok\":true,\"stopping\":true}"
+                      : "{\"ok\":true,\"stopping\":false}");
+}
+
+void handleStopCustomAction() {
+  if (customActionStopHandler == nullptr) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"custom action control is unavailable\"}");
+    return;
+  }
+  const bool stopping = customActionStopHandler();
+  wifiServer.send(stopping ? 202 : 200, "application/json",
+                  stopping ? "{\"ok\":true,\"stopping\":true}"
+                           : "{\"ok\":true,\"stopping\":false}");
+}
+
 // Serve the small landing page. The larger pages below are stored in PROGMEM.
 void handleLandingPage() {
   ChikoSettings settings;
@@ -581,13 +2020,16 @@ void handleLandingPage() {
   page += F("<nav class=\"actions\" aria-label=\"Robot controls\">");
   page += F("<a class=\"button primary\" href=\"/remote\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
   page += F("<path d=\"M12 3v18m0-18L7 8m5-5 5 5M3 12h18m-18 0 5-5m-5 5 5 5m13-5-5-5m5 5-5 5\"");
-  page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Remote control</a>");
+  page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Playground</a>");
+  page += F("<a class=\"button\" href=\"/actions\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
+  page += F("<path d=\"M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4\"");
+  page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"/></svg>Actions</a>");
   page += F("<a class=\"button\" href=\"/calibrate\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
   page += F("<path d=\"M14 6a5 5 0 0 0-6.5 6.5L3 17l4 4 4.5-4.5A5 5 0 0 0 18 10l-3 3-4-4 3-3Z\"");
   page += F(" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Calibrate joints</a>");
   page += F("<a class=\"button\" href=\"/settings\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\">");
   page += F("<circle cx=\"12\" cy=\"12\" r=\"3\" stroke=\"currentColor\" stroke-width=\"1.8\"/>");
-  page += F("<path d=\"m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.8 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.8-1l-1.7.7-1.4-2.4L7.1 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.8-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.8 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z\"");
+  page += F("<path d=\"M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.28 7.28 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.88 2h-3.76a.49.49 0 0 0-.49.42L9.27 4.96a7.28 7.28 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.61.22L2.72 8.48a.5.5 0 0 0 .12.64l2.03 1.58c-.05.3-.07.61-.07.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.21.37.29.61.22l2.39-.96c.5.39 1.05.71 1.63.94l.36 2.54c.04.24.25.42.49.42h3.76c.24 0 .45-.18.49-.42l.36-2.54a7.28 7.28 0 0 0 1.63-.94l2.39.96c.24.09.49-.01.61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58Z\"");
   page += F(" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Settings</a>");
   page += F("</nav><p class=\"network\" id=\"networkDetail\">Loading robot status...</p>");
   page += F("</main><script>");
@@ -603,7 +2045,7 @@ void handleLandingPage() {
   page += F("const hasSignal=s.wifiSignalAvailable;");
   page += F("const rssi=Number(s.rssi);const strength=rssi>=-55?3:rssi>=-67?2:rssi>=-80?1:0;");
   page += F("document.querySelectorAll('[data-wave]').forEach(w=>{const n=Number(w.dataset.wave);");
-  page += F("w.classList.toggle('active',hasSignal&&n<=strength);});");
+  page += F("w.classList.toggle('active',hasSignal&&n>=4-strength);});");
   page += F("document.querySelector('.wifi-dot').classList.toggle('active',ap||hasSignal);");
   page += F("document.getElementById('wifiValue').textContent=hasSignal?rssi+' dBm':ap?'AP':'--';");
   page += F("document.getElementById('wifiDetail').textContent=ap?(hasSignal?'Client signal':'Access point ready'):connected?'Station signal':'Connecting';");
@@ -718,6 +2160,11 @@ void handleGetDashboardStatus() {
 void handleRemotePage() {
   wifiServer.sendHeader("Cache-Control", "no-store");
   wifiServer.send_P(200, "text/html; charset=utf-8", REMOTE_PAGE);
+}
+
+void handleCustomActionsPage() {
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send_P(200, "text/html; charset=utf-8", CUSTOM_ACTIONS_PAGE);
 }
 
 void handleCalibrationPage() {
@@ -952,11 +2399,287 @@ void handleSaveSettings() {
   notifySystemClockSettingsChanged();
 }
 
+void handleGetPlaygroundButtons() {
+  PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
+  if (!loadPlaygroundButtons(buttons)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"Playground button settings unavailable\"}");
+    return;
+  }
+
+  String response;
+  if (!response.reserve(512)) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"not enough memory to load Playground buttons\"}");
+    return;
+  }
+  response += F("{\"buttons\":[");
+  for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
+    if (index != 0) {
+      response += ',';
+    }
+    response += F("{\"label\":");
+    appendJsonString(response, buttons[index].label);
+    response += F(",\"type\":");
+    response += String(buttons[index].type);
+    response += F(",\"actionName\":");
+    appendJsonString(response, buttons[index].actionName);
+    response += F(",\"eyeTarget\":");
+    response += String(buttons[index].eyeTarget);
+    response += '}';
+  }
+  response += F("]}");
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+bool customActionExists(const CustomActionCollection& actions,
+                        const char* name, uint8_t* index) {
+  for (uint8_t actionIndex = 0; actionIndex < actions.count; ++actionIndex) {
+    if (strcmp(actions.actions[actionIndex].name, name) == 0) {
+      *index = actionIndex;
+      return true;
+    }
+  }
+  return false;
+}
+
+void handleGetDirectionPadBindings() {
+  DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
+  if (!loadDirectionPadBindings(bindings)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"direction pad settings unavailable\"}");
+    return;
+  }
+
+  String response;
+  if (!response.reserve(384)) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"not enough memory to load direction pad\"}");
+    return;
+  }
+  response += F("{\"bindings\":[");
+  for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
+    if (index != 0) {
+      response += ',';
+    }
+    response += F("{\"type\":");
+    response += String(bindings[index].type);
+    response += F(",\"actionName\":");
+    appendJsonString(response, bindings[index].actionName);
+    response += '}';
+  }
+  response += F("]}");
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json", response);
+}
+
+void handleSaveDirectionPadBindings() {
+  DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
+  CustomActionCollection actions = {};
+  bool actionsLoaded = false;
+  for (uint8_t index = 0; index < DIRECTION_PAD_BINDING_COUNT; ++index) {
+    char fieldName[20];
+    snprintf(fieldName, sizeof(fieldName), "type%u", index);
+    const String typeSource = wifiServer.arg(fieldName);
+    snprintf(fieldName, sizeof(fieldName), "actionName%u", index);
+    const String actionName = wifiServer.arg(fieldName);
+    long type;
+    if (!parseSettingInteger(typeSource, &type) ||
+        type < DIRECTION_PAD_UNASSIGNED || type > DIRECTION_PAD_ACTION) {
+      wifiServer.send(400, "application/json",
+                      "{\"error\":\"direction pad setting is invalid\"}");
+      return;
+    }
+    bindings[index].type = static_cast<uint8_t>(type);
+    if (type == DIRECTION_PAD_ACTION) {
+      if (!copySettingString(actionName, bindings[index].actionName,
+                             sizeof(bindings[index].actionName), false)) {
+        wifiServer.send(400, "application/json",
+                        "{\"error\":\"choose a custom action for each linked direction\"}");
+        return;
+      }
+      if (!actionsLoaded) {
+        if (!getCustomActions(&actions)) {
+          wifiServer.send(503, "application/json",
+                          "{\"error\":\"custom actions are unavailable\"}");
+          return;
+        }
+        actionsLoaded = true;
+      }
+      uint8_t actionIndex = 0;
+      if (!customActionExists(actions, bindings[index].actionName,
+                              &actionIndex)) {
+        wifiServer.send(400, "application/json",
+                        "{\"error\":\"a selected custom action no longer exists\"}");
+        return;
+      }
+    }
+  }
+  if (!isValidDirectionPadBindings(bindings)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"direction pad bindings are invalid\"}");
+    return;
+  }
+  if (!saveDirectionPadBindings(bindings)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"failed to save direction pad settings\"}");
+    return;
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleSavePlaygroundButtons() {
+  PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
+  CustomActionCollection actions = {};
+  bool actionsLoaded = false;
+  for (uint8_t index = 0; index < PLAYGROUND_BUTTON_COUNT; ++index) {
+    char fieldName[20];
+    snprintf(fieldName, sizeof(fieldName), "label%u", index);
+    const String label = wifiServer.arg(fieldName);
+    snprintf(fieldName, sizeof(fieldName), "type%u", index);
+    const String typeSource = wifiServer.arg(fieldName);
+    snprintf(fieldName, sizeof(fieldName), "actionName%u", index);
+    const String actionName = wifiServer.arg(fieldName);
+    snprintf(fieldName, sizeof(fieldName), "eyeTarget%u", index);
+    const String eyeTargetSource = wifiServer.arg(fieldName);
+    long type;
+    long eyeTarget;
+    if (!copySettingString(label, buttons[index].label,
+                           sizeof(buttons[index].label), false) ||
+        !parseSettingInteger(typeSource, &type) ||
+        !parseSettingInteger(eyeTargetSource, &eyeTarget) ||
+        type < PLAYGROUND_BUTTON_DISABLED || type > PLAYGROUND_BUTTON_EYES ||
+        eyeTarget < LOOK_STRAIGHT || eyeTarget > CUSTOM_ACTION_EYE_BLINK) {
+      wifiServer.send(400, "application/json",
+                      "{\"error\":\"custom button settings are invalid\"}");
+      return;
+    }
+    buttons[index].type = static_cast<uint8_t>(type);
+    buttons[index].eyeTarget = static_cast<uint8_t>(eyeTarget);
+    if (type == PLAYGROUND_BUTTON_ACTION) {
+      if (!copySettingString(actionName, buttons[index].actionName,
+                             sizeof(buttons[index].actionName), false)) {
+        wifiServer.send(400, "application/json",
+                        "{\"error\":\"choose an action for each action button\"}");
+        return;
+      }
+      if (!actionsLoaded) {
+        if (!getCustomActions(&actions)) {
+          wifiServer.send(503, "application/json",
+                          "{\"error\":\"custom actions are unavailable\"}");
+          return;
+        }
+        actionsLoaded = true;
+      }
+      uint8_t actionIndex = 0;
+      if (!customActionExists(actions, buttons[index].actionName,
+                              &actionIndex)) {
+        wifiServer.send(400, "application/json",
+                        "{\"error\":\"a selected custom action no longer exists\"}");
+        return;
+      }
+    }
+  }
+  if (!isValidPlaygroundButtons(buttons)) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"custom button labels or targets are invalid\"}");
+    return;
+  }
+  if (!savePlaygroundButtons(buttons)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"failed to save custom button settings\"}");
+    return;
+  }
+  wifiServer.send(200, "application/json", "{\"ok\":true}");
+}
+
+void handleRunPlaygroundButton() {
+  long index;
+  if (!parseSettingInteger(wifiServer.arg("index"), &index) || index < 0 ||
+      index >= PLAYGROUND_BUTTON_COUNT) {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"invalid custom button index\"}");
+    return;
+  }
+  PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
+  if (!loadPlaygroundButtons(buttons)) {
+    wifiServer.send(500, "application/json",
+                    "{\"error\":\"Playground button settings unavailable\"}");
+    return;
+  }
+  const PlaygroundButton& button = buttons[index];
+  if (button.type == PLAYGROUND_BUTTON_DISABLED) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"custom button is disabled\"}");
+    return;
+  }
+  if (button.type == PLAYGROUND_BUTTON_EYES) {
+    if (customEyeHandler == nullptr) {
+      wifiServer.send(503, "application/json",
+                      "{\"error\":\"eye control is unavailable\"}");
+      return;
+    }
+    if (!customEyeHandler(button.eyeTarget)) {
+      wifiServer.send(409, "application/json",
+                      "{\"error\":\"eye command was rejected\"}");
+      return;
+    }
+    wifiServer.send(202, "application/json",
+                    "{\"ok\":true,\"type\":\"eyes\"}");
+    return;
+  }
+
+  CustomActionCollection actions = {};
+  if (!getCustomActions(&actions)) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"custom actions are unavailable\"}");
+    return;
+  }
+  uint8_t actionIndex = 0;
+  if (!customActionExists(actions, button.actionName, &actionIndex)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"linked custom action no longer exists\"}");
+    return;
+  }
+  if (!areJointsActive()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"enable joints before running actions\"}");
+    return;
+  }
+  if (customActionRunHandler == nullptr ||
+      customActionStatusHandler == nullptr) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"custom action control is unavailable\"}");
+    return;
+  }
+  const int8_t runningIndex = customActionStatusHandler();
+  if (runningIndex >= 0 && runningIndex != actionIndex) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"another custom action is running\"}");
+    return;
+  }
+  if (!customActionRunHandler(actionIndex)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"action could not be started\"}");
+    return;
+  }
+  wifiServer.send(202, "application/json",
+                  runningIndex == actionIndex
+                      ? "{\"ok\":true,\"type\":\"action\",\"stopping\":true}"
+                      : "{\"ok\":true,\"type\":\"action\",\"stopping\":false}");
+}
+
 void handleRemoteCommand() {
   const String direction = wifiServer.arg("direction");
   if (direction != "forward" && direction != "backward" &&
       direction != "left" && direction != "right" && direction != "stop") {
     wifiServer.send(400, "application/json", "{\"error\":\"invalid direction\"}");
+    return;
+  }
+  if (!areJointsActive()) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"enable joints before sending movement commands\"}");
     return;
   }
   if (remoteControlHandler == nullptr) {
@@ -968,6 +2691,37 @@ void handleRemoteCommand() {
     return;
   }
   wifiServer.send(202, "application/json", "{\"ok\":true,\"queued\":true}");
+}
+
+void handleGetJointPowerStatus() {
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json",
+                  areJointsActive() ? "{\"enabled\":true}"
+                                    : "{\"enabled\":false}");
+}
+
+void handleSetJointPower() {
+  const String enabledArgument = wifiServer.arg("enabled");
+  if (enabledArgument != "0" && enabledArgument != "1") {
+    wifiServer.send(400, "application/json",
+                    "{\"error\":\"enabled must be 0 or 1\"}");
+    return;
+  }
+  if (jointPowerHandler == nullptr) {
+    wifiServer.send(503, "application/json",
+                    "{\"error\":\"joint power control unavailable\"}");
+    return;
+  }
+  const bool enabled = enabledArgument == "1";
+  if (!jointPowerHandler(enabled)) {
+    wifiServer.send(409, "application/json",
+                    "{\"error\":\"stop robot movement and wait for joints before changing power\"}");
+    return;
+  }
+  wifiServer.sendHeader("Cache-Control", "no-store");
+  wifiServer.send(200, "application/json",
+                  enabled ? "{\"ok\":true,\"enabled\":true}"
+                          : "{\"ok\":true,\"enabled\":false}");
 }
 
 // Return the live offsets; the page uses this after loading or a failed request.
@@ -1111,10 +2865,41 @@ void handleUnknownPage() {
   wifiServer.send(302, "text/plain", "");
 }
 
+void serviceCaptivePortalDns() {
+  if (WiFi.getMode() != WIFI_AP) {
+    if (captiveDnsStarted) {
+      captiveDnsServer.stop();
+      captiveDnsStarted = false;
+    }
+    lastCaptiveDnsStartAttempt = 0;
+    return;
+  }
+
+  if (!captiveDnsStarted &&
+      (lastCaptiveDnsStartAttempt == 0 ||
+       millis() - lastCaptiveDnsStartAttempt >=
+           CAPTIVE_DNS_RETRY_INTERVAL_MS)) {
+    lastCaptiveDnsStartAttempt = millis();
+    const IPAddress apAddress = WiFi.softAPIP();
+    if (apAddress[0] != 0) {
+      captiveDnsStarted =
+          captiveDnsServer.start(53, "*", apAddress);
+      if (!captiveDnsStarted) {
+        chikoLog(LOG_TAG, "Failed to start captive portal DNS.");
+      }
+    }
+  }
+
+  if (captiveDnsStarted) {
+    captiveDnsServer.processNextRequest();
+  }
+}
+
 void WifiLandingPageServerTask(void*) {
   // WebServer is synchronous; handlers must stay short to keep the page responsive.
   while (true) {
     wifiServer.handleClient();
+    serviceCaptivePortalDns();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
@@ -1125,6 +2910,25 @@ void setWifiRobotControlHandlers(WifiRemoteControlHandler remoteHandler,
                                  WifiCalibrationReadyHandler calibrationHandler) {
   remoteControlHandler = remoteHandler;
   calibrationReadyHandler = calibrationHandler;
+}
+
+void setWifiJointPowerHandler(WifiJointPowerHandler powerHandler) {
+  jointPowerHandler = powerHandler;
+}
+
+void setWifiCustomActionHandlers(
+    WifiCustomActionRunHandler runHandler,
+    WifiCustomActionStopHandler stopHandler,
+    WifiCustomActionStatusHandler statusHandler,
+    WifiCustomActionConfigChangedHandler configChangedHandler) {
+  customActionRunHandler = runHandler;
+  customActionStopHandler = stopHandler;
+  customActionStatusHandler = statusHandler;
+  customActionConfigChangedHandler = configChangedHandler;
+}
+
+void setWifiCustomEyeHandler(WifiCustomEyeHandler eyeHandler) {
+  customEyeHandler = eyeHandler;
 }
 
 bool startWifiLandingPageServer() {
@@ -1139,11 +2943,30 @@ bool startWifiLandingPageServer() {
   if (!wifiServerConfigured) {
     wifiServer.on("/", HTTP_GET, handleLandingPage);
     wifiServer.on("/remote", HTTP_GET, handleRemotePage);
+    wifiServer.on("/actions", HTTP_GET, handleCustomActionsPage);
     wifiServer.on("/calibrate", HTTP_GET, handleCalibrationPage);
     wifiServer.on("/settings", HTTP_GET, handleSettingsPage);
     wifiServer.on("/api/status", HTTP_GET, handleGetDashboardStatus);
     wifiServer.on("/api/time", HTTP_POST, handleClientTimeSync);
     wifiServer.on("/api/remote", HTTP_POST, handleRemoteCommand);
+    wifiServer.on("/api/joints/status", HTTP_GET, handleGetJointPowerStatus);
+    wifiServer.on("/api/joints/power", HTTP_POST, handleSetJointPower);
+    wifiServer.on("/api/actions", HTTP_GET, handleGetCustomActions);
+    wifiServer.on("/api/actions/status", HTTP_GET, handleGetCustomActionStatus);
+    wifiServer.on("/api/actions", HTTP_POST, handleSaveCustomAction);
+    wifiServer.on("/api/actions/delete", HTTP_POST, handleDeleteCustomAction);
+    wifiServer.on("/api/actions/run", HTTP_POST, handleRunCustomAction);
+    wifiServer.on("/api/actions/stop", HTTP_POST, handleStopCustomAction);
+    wifiServer.on("/api/playground/dpad", HTTP_GET,
+                  handleGetDirectionPadBindings);
+    wifiServer.on("/api/playground/dpad", HTTP_POST,
+                  handleSaveDirectionPadBindings);
+    wifiServer.on("/api/playground/buttons", HTTP_GET,
+                  handleGetPlaygroundButtons);
+    wifiServer.on("/api/playground/buttons", HTTP_POST,
+                  handleSavePlaygroundButtons);
+    wifiServer.on("/api/playground/buttons/run", HTTP_POST,
+                  handleRunPlaygroundButton);
     wifiServer.on("/api/settings", HTTP_GET, handleGetSettings);
     wifiServer.on("/api/settings", HTTP_POST, handleSaveSettings);
     wifiServer.on("/api/offsets", HTTP_GET, handleGetOffsets);

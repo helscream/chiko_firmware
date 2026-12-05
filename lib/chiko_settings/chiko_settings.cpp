@@ -54,16 +54,18 @@ bool isValidRobotName(const char* value) {
   if (length == 0 || length >= ROBOT_NAME_CAPACITY) {
     return false;
   }
+  bool hasNonSpaceCharacter = false;
   for (size_t index = 0; index < length; ++index) {
     const char character = value[index];
     if (!((character >= 'A' && character <= 'Z') ||
           (character >= 'a' && character <= 'z') ||
           (character >= '0' && character <= '9') ||
-          character == '-' || character == '_')) {
+          character == '-' || character == '_' || character == ' ')) {
       return false;
     }
+    hasNonSpaceCharacter = hasNonSpaceCharacter || character != ' ';
   }
-  return true;
+  return hasNonSpaceCharacter;
 }
 
 bool isValidPassword(const char* value, size_t capacity, bool mayBeEmpty) {

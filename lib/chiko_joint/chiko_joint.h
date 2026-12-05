@@ -63,9 +63,9 @@
 
 // Joint Servo Pins
 #define LEFTLEG_PIN     14
-#define RIGHTLEG_PIN    5
+#define RIGHTLEG_PIN    4
 #define LEFTFOOT_PIN    13
-#define RIGHTFOOT_PIN   4
+#define RIGHTFOOT_PIN   5
 
 #define SERVO_ENABLE_PIN 15
 
