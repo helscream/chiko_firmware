@@ -570,9 +570,16 @@ bool processFirebaseCommand(const char* commandJson, char* resultJson,
   return succeeded;
 }
 
+#if __has_include("chiko_build_version.h")
+#include "chiko_build_version.h"
+#else
+#define CHIKO_BUILD_VERSION "unavailable"
+#endif
+
 bool exportFirebaseState(char* output, size_t outputCapacity) {
   JsonDocument state;
   state["online"] = true;
+  state["firmwareVersion"] = CHIKO_BUILD_VERSION;
   const time_t currentTime = time(nullptr);
   state["lastSeen"] = currentTime >= 1577836800
                           ? static_cast<uint64_t>(currentTime) * 1000ULL

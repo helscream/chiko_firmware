@@ -26,9 +26,16 @@
   let root = null;
   let robotIds = [];
   let authGeneration = 0;
+  let stateListeners = [];
+  let robotState = null;
+  let stateError = "";
+  let jointBusy = false;
+  let jointTarget = null;
+  let jointAwaitingUpdate = false;
+  let jointTimer = null;
 
   const brandMarkup = `<a class="chiko-brand" href="/" aria-label="Chikobot home">
-    <span class="chiko-brand-icon" aria-hidden="true"><span></span><span></span></span><span>Chikobot</span></a>`;
+    <img class="chiko-brand-icon" src="/assets/brand.svg" alt=""><img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt=""></a>`;
   const gate = document.createElement("section");
   gate.id = "chiko-auth-gate";
   gate.innerHTML = `
@@ -39,9 +46,9 @@
       <label>Email<input name="email" type="email" autocomplete="username" required></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <label id="chiko-confirm-label" hidden>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password"></label>
-      <button id="chiko-email-submit" type="submit">Sign in</button>
-      <button id="chiko-google-sign-in" class="chiko-secondary" type="button">Continue with Google</button>
-      <button id="chiko-toggle-account" class="chiko-link" type="button">Create an account</button>
+      <button id="chiko-email-submit" data-intent="proceed" type="submit">Sign in</button>
+      <button id="chiko-google-sign-in" class="chiko-secondary" data-intent="proceed" type="button">Continue with Google</button>
+      <button id="chiko-toggle-account" class="chiko-link" data-intent="positive" type="button">Create an account</button>
       <p id="chiko-login-error" role="status"></p>
       <small>Robot credentials are managed separately.</small>
     </form>
@@ -52,16 +59,17 @@
       <p class="chiko-claim-warning">Anyone who sees the ID can claim an unlinked robot. Only share it with the person who should own it.</p>
       <label>Robot ID<input name="robotId" autocomplete="off" autocapitalize="none"
         spellcheck="false" pattern="[A-Za-z0-9_-]{20,128}" required></label>
-      <button type="submit">Link robot</button>
-      <button id="chiko-claim-back" class="chiko-secondary" type="button">Sign out</button>
+      <button data-icon="link" data-intent="positive" type="submit">Link robot</button>
+      <button id="chiko-verify-email" class="chiko-secondary" type="button" hidden>Send verification email</button>
+      <button id="chiko-claim-back" class="chiko-secondary" data-icon="signOut" type="button">Sign out</button>
       <p id="chiko-claim-error" role="status"></p>
     </form>
     <div id="chiko-loading" hidden>
       <div class="chiko-auth-brand">${brandMarkup}</div>
       <h1>Chikobot Cloud</h1>
       <p id="chiko-loading-status" role="status">Loading your robots...</p>
-      <button id="chiko-retry" type="button" hidden>Retry</button>
-      <button id="chiko-loading-sign-out" type="button">Sign out</button>
+      <button id="chiko-retry" data-icon="retry" type="button" hidden>Retry</button>
+      <button id="chiko-loading-sign-out" data-icon="signOut" type="button">Sign out</button>
     </div>`;
   const gateStyle = document.createElement("style");
   gateStyle.textContent = `
@@ -84,29 +92,185 @@
     #chiko-login button.chiko-link{background:transparent;color:var(--link)}
     #chiko-login button:disabled{opacity:.6;cursor:wait}
     #chiko-loading button + button{margin-top:10px}
+    #chiko-auth-gate button.chiko-icon{width:48px;height:48px;min-height:48px;padding:12px}
+    #chiko-auth-gate button.chiko-icon + button.chiko-icon{margin:0 0 0 8px}
     #chiko-login-error,#chiko-claim-error{color:var(--routine-exit)!important}
-    #chiko-account-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;
-      width:min(100% - 28px,1200px);margin:14px auto 0;padding:10px;
-      border:1px solid var(--border-subtle);border-radius:14px;
-      background:var(--surface);color:var(--muted);font:14px system-ui,sans-serif}
-    #chiko-account-bar[hidden]{display:none}
-    #chiko-account-email{min-width:0;flex:1 1 140px;overflow-wrap:anywhere}
-    #chiko-account-bar button,#chiko-robot-select{min-height:30px;padding:4px 8px;
-      max-width:100%;width:auto;border:1px solid var(--border);border-radius:8px;
-      background:var(--control);color:var(--text);font:inherit}
-    @media(max-width:600px){#chiko-account-bar button,#chiko-robot-select{min-height:44px}}
   `;
   document.head.appendChild(gateStyle);
   document.body.prepend(gate);
+  window.ChikoIcons.apply(gate);
 
   const accountBar = document.createElement("div");
   accountBar.id = "chiko-account-bar";
   accountBar.hidden = true;
-  accountBar.innerHTML = `${brandMarkup}<span id="chiko-account-email"></span>
-    <select id="chiko-robot-select" aria-label="Select robot"></select>
-    <button id="chiko-add-robot" type="button">Add robot</button>
-    <button id="chiko-sign-out" type="button">Sign out</button>`;
+  accountBar.innerHTML = `<div class="chiko-account-heading">${brandMarkup}
+    <div class="chiko-account-actions"><span id="chiko-account-email"></span>
+      <select id="chiko-robot-select" aria-label="Select robot"></select>
+      <button id="chiko-add-robot" data-icon="addRobot" type="button">Add robot</button>
+      <button id="chiko-sign-out" data-icon="signOut" type="button">Sign out</button>
+    </div></div>
+    <div class="chiko-dashboard-strip">
+    <nav id="chiko-nav" aria-label="Dashboard navigation">
+      <a href="/remote" data-page="remote">Playground</a>
+      <a href="/face-painter" data-page="face-painter">Face Painter</a>
+      <a href="/actions" data-page="actions">Actions</a>
+      <a href="/acts" data-page="acts">Acts</a>
+      <a href="/settings" data-page="settings">Settings</a>
+    </nav>
+    <section id="chiko-robot-status" aria-label="Robot status">
+      <strong id="chiko-online">Connecting</strong>
+      <span id="chiko-battery" class="chiko-status-item" role="img" tabindex="0" aria-label="Battery unavailable"></span>
+      <span id="chiko-wifi" class="chiko-status-item" role="img" tabindex="0" aria-label="Wi-Fi unavailable"></span>
+      <button id="chiko-joints" type="button" disabled aria-label="Joint power unavailable"></button>
+    </section></div>
+    <span id="chiko-status-message" role="status"></span>`;
   document.body.insertBefore(accountBar, document.querySelector("main"));
+  window.ChikoIcons.apply(accountBar);
+  const page = window.location.pathname.replace(/\/$/, "").replace(/\.html$/, "").split("/").pop();
+  const activePage = page === "calibration" ? "settings" : page;
+  const activeLink = Array.from(accountBar.querySelectorAll("#chiko-nav a"))
+    .find((link) => link.dataset.page === activePage);
+  if (activeLink) activeLink.setAttribute("aria-current", "page");
+
+  function stopStateListeners() {
+    stateListeners.forEach(({ ref, callback }) => ref.off("value", callback));
+    stateListeners = [];
+    clearTimeout(jointTimer);
+    robotState = null;
+    stateError = "";
+    jointBusy = false;
+    jointTarget = null;
+    jointAwaitingUpdate = false;
+  }
+
+  function renderRobotStatus() {
+    const state = robotState;
+    const online = Boolean(state && Number(state.lastSeen) > 0 &&
+      Date.now() - Number(state.lastSeen) < 45000);
+    const onlineLabel = accountBar.querySelector("#chiko-online");
+    onlineLabel.textContent = stateError ? "Status unavailable"
+      : (online ? "Online" : (state ? "Offline · last reported" : "Offline"));
+    onlineLabel.dataset.online = online && !stateError ? "true" : "false";
+    const lastReported = online ? "" : " (last reported)";
+    const battery = accountBar.querySelector("#chiko-battery");
+    const batteryAvailable = state && state.batteryAvailable && typeof state.batteryVoltage === "number" &&
+      Number.isFinite(state.batteryVoltage);
+    const batteryLevel = batteryAvailable
+      ? Math.round(Math.max(0, Math.min(100, (state.batteryVoltage - 3.3) / 0.9 * 100)))
+      : null;
+    const batteryValue = batteryAvailable ? `${state.batteryVoltage.toFixed(2)} V` : "";
+    const batteryLabel = batteryAvailable
+      ? `Battery${lastReported}: approximately ${batteryLevel}% (${batteryValue})${state.charging === true ? ", charging" : (state.charging === false ? ", not charging" : "")}`
+      : "Battery unavailable";
+    battery.dataset.level = batteryLevel === null ? "unknown" : (batteryLevel <= 10 ? "critical" : (batteryLevel <= 20 ? "low" : "normal"));
+    battery.innerHTML = window.ChikoIcons.battery(batteryLevel, batteryAvailable && state.charging === true);
+    battery.setAttribute("aria-label", batteryLabel);
+    battery.title = batteryLabel;
+
+    const wifi = accountBar.querySelector("#chiko-wifi");
+    const wifiKnown = state && typeof state.wifiConnected === "boolean";
+    const signalKnown = wifiKnown && state.wifiConnected && typeof state.rssi === "number" && Number.isFinite(state.rssi);
+    const signal = signalKnown ? (state.rssi >= -60 ? "strong" : (state.rssi >= -75 ? "fair" : "weak")) : "";
+    const wifiIcon = !wifiKnown ? "wifiUnknown" : (!state.wifiConnected ? "wifiOff"
+      : (!signalKnown ? "wifiUnknown" : `wifi${signal[0].toUpperCase()}${signal.slice(1)}`));
+    const wifiValue = signalKnown ? `${state.rssi} dBm` : (wifiKnown && state.wifiConnected ? "?" : "—");
+    const wifiLabel = !wifiKnown ? "Wi-Fi unavailable" : (state.wifiConnected
+      ? `Wi-Fi${lastReported}: ${signalKnown ? `${signal} signal, ${wifiValue}` : "connected, signal unavailable"}`
+      : `Wi-Fi${lastReported}: disconnected`);
+    wifi.innerHTML = window.ChikoIcons.svg(wifiIcon);
+    wifi.setAttribute("aria-label", wifiLabel);
+    wifi.title = wifiLabel;
+    const button = accountBar.querySelector("#chiko-joints");
+    const known = state && typeof state.jointsEnabled === "boolean";
+    button.disabled = !known || !online || Boolean(stateError) || jointBusy || jointTarget !== null || jointAwaitingUpdate;
+    const jointLabel = known
+      ? `Joints${lastReported}: ${state.jointsEnabled ? "enabled" : "disabled"}${button.disabled ? "" : `. ${state.jointsEnabled ? "Disable" : "Enable"} joints`}`
+      : "Joint power unavailable";
+    window.ChikoIcons.set(button, known && state.jointsEnabled ? "powerOn" : "powerOff", jointLabel);
+    button.dataset.intent = known ? (state.jointsEnabled ? "danger" : "positive") : "";
+    if (known) button.setAttribute("aria-pressed", String(state.jointsEnabled));
+    else button.removeAttribute("aria-pressed");
+    button.setAttribute("aria-busy", String(jointBusy || jointTarget !== null));
+  }
+
+  function watchRobotStates(generation) {
+    const selector = accountBar.querySelector("#chiko-robot-select");
+    robotIds.forEach((robotId, index) => {
+      const option = selector.options[index];
+      const ref = firebase.database().ref(`robots/${robotId}/state/robotName`);
+      const callback = (snapshot) => {
+        if (generation !== authGeneration) return;
+        const name = snapshot.val();
+        option.textContent = typeof name === "string" && name.trim() ? name.trim() : `Robot ${index + 1} (name unavailable)`;
+      };
+      stateListeners.push({ ref, callback });
+      ref.on("value", callback, () => {
+        if (generation === authGeneration) option.textContent = `Robot ${index + 1} (name could not be loaded)`;
+      });
+    });
+    const ref = root.child("state");
+    const callback = (snapshot) => {
+      if (generation !== authGeneration) return;
+      robotState = snapshot.val();
+      stateError = "";
+      jointAwaitingUpdate = false;
+      if (!jointBusy && jointTarget !== null && robotState && robotState.jointsEnabled === jointTarget) {
+        jointTarget = null;
+        clearTimeout(jointTimer);
+        accountBar.querySelector("#chiko-status-message").textContent = "Joint power updated.";
+      }
+      renderRobotStatus();
+    };
+    stateListeners.push({ ref, callback });
+    ref.on("value", callback, (error) => {
+      if (generation !== authGeneration) return;
+      robotState = null;
+      stateError = publicError(error, "Check your connection and try again.");
+      accountBar.querySelector("#chiko-status-message").textContent = `Unable to load robot status: ${stateError}`;
+      renderRobotStatus();
+    });
+  }
+
+  setInterval(() => { if (root) renderRobotStatus(); }, 5000);
+  accountBar.querySelector("#chiko-joints").addEventListener("click", async () => {
+    if (!root || !robotState || typeof robotState.jointsEnabled !== "boolean") return;
+    const generation = authGeneration;
+    const target = !robotState.jointsEnabled;
+    jointBusy = true;
+    jointTarget = target;
+    const message = accountBar.querySelector("#chiko-status-message");
+    message.textContent = "Sending joint power command...";
+    renderRobotStatus();
+    try {
+      await sendCommand({ type: "jointPower", enabled: target });
+      if (generation !== authGeneration) return;
+      jointBusy = false;
+      if (robotState && robotState.jointsEnabled === target) {
+        jointTarget = null;
+        message.textContent = "Joint power updated.";
+      } else {
+        message.textContent = "Command confirmed; waiting for robot status.";
+        jointTimer = setTimeout(() => {
+          jointTarget = null;
+          jointAwaitingUpdate = true;
+          message.textContent = "Robot status has not updated. Check the robot before retrying.";
+          renderRobotStatus();
+        }, 15000);
+      }
+    } catch (error) {
+      if (generation !== authGeneration) return;
+      jointBusy = false;
+      jointTarget = null;
+      jointAwaitingUpdate = true;
+      message.textContent = `Unable to confirm joint power: ${publicError(error, "Check the robot before retrying.")}`;
+    }
+    renderRobotStatus();
+  });
+
+  function publicError(error, fallback) {
+    const message = error && typeof error.message === "string" ? error.message : "";
+    return /firebase|firebasedatabase/i.test(message) ? fallback : (message || fallback);
+  }
 
   function jsonResponse(body, status) {
     return new Response(JSON.stringify(body), {
@@ -144,8 +308,32 @@
     return snapshot.val() || {};
   }
 
+  async function getAccess() {
+    const owner = (await root.child("ownerUid").once("value")).val();
+    const member = owner === user.uid ? null : (await root.child(`members/${user.uid}`).once("value")).val();
+    const role = owner === user.uid ? "admin" : member?.role;
+    if (role !== "admin" && role !== "member") throw new Error("Robot access is unavailable.");
+    return {owner, role};
+  }
+
+  function canModify(item, access) {
+    return access.role === "admin" || (item.createdBy || access.owner) === user.uid;
+  }
+
+  async function manageRobot(operation, payload) {
+    const token = await user.getIdToken();
+    const response = await nativeFetch("/backend/manage", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "Authorization": `Bearer ${token}`},
+      body: JSON.stringify({robotId: root.key, operation, payload}),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Unable to update the robot.");
+    return result;
+  }
+
   async function saveConfigPart(name, value) {
-    await root.child(`config/${name}`).set(value);
+    await manageRobot("setConfig", {path: name, value});
   }
 
   function parseRoutine(value) {
@@ -210,6 +398,7 @@
     const resultRef = root.child(`results/${commandRef.key}`);
     const payload = {
       ...command,
+      createdBy: user.uid,
       createdAt: Date.now(),
       expiresAt: Date.now() + 30000,
     };
@@ -324,10 +513,7 @@
         }
       }
     }
-    if (index === -1) actions.push(action);
-    else actions[index] = action;
-    await saveConfigPart("actions", actions);
-    return { ok: true };
+    return manageRobot("putAction", {index, expectedName: actions[index]?.name, item: action});
   }
 
   async function deleteAction(form) {
@@ -342,9 +528,7 @@
         step.actionName === actions[index].name))) {
       throw new Error("Remove this action from its Acts before deleting it.");
     }
-    actions.splice(index, 1);
-    await saveConfigPart("actions", actions);
-    return { ok: true };
+    return manageRobot("deleteAction", {index, expectedName: actions[index].name});
   }
 
   async function updateAct(form) {
@@ -371,10 +555,7 @@
       savedIndex !== index && saved.name === act.name)) {
       throw new Error("Act names must be unique.");
     }
-    if (index === -1) acts.push(act);
-    else acts[index] = act;
-    await saveConfigPart("acts", acts);
-    return { ok: true };
+    return manageRobot("putAct", {index, expectedName: acts[index]?.name, item: act});
   }
 
   async function deleteAct(form) {
@@ -392,9 +573,7 @@
     if (usedAsButton || usedAsDirection) {
       throw new Error("Unassign this Act from the Playground before deleting it.");
     }
-    acts.splice(index, 1);
-    await saveConfigPart("acts", acts);
-    return { ok: true };
+    return manageRobot("deleteAct", {index, expectedName: acts[index].name});
   }
 
   async function getButtonRun(index) {
@@ -425,17 +604,17 @@
     if (!root) return errorResponse("Link or select a robot before using this page.", 409);
     const method = (init && init.method || "GET").toUpperCase();
     const form = parseFormBody(init);
-    const config = await getConfig();
-    const state = await getState();
-    const settings = getSettings(config);
-
     try {
+      const config = await getConfig();
+      const state = await getState();
+      const settings = getSettings(config);
       if (path === "/api/faces" && method === "GET") {
+        const access = await getAccess();
         const meta = (await root.child("faceMeta").once("value")).val() || {};
         const faces = Array.from({ length: 6 }, (_, slot) => {
           const face = meta[`slot${slot}`];
           return face ? {
-            slot, ...face,
+            slot, ...face, canModify: canModify(face, access),
             synced: state.faceRevisions?.[`slot${slot}`] === face.revision,
           } : null;
         });
@@ -468,16 +647,7 @@
             face.frames.some((frame) => typeof frame !== "string" || !frame.length ||
               frame.length > 1376 || !/^[A-Za-z0-9+/]*={0,2}$/.test(frame)))
           throw new Error("Invalid face frames or durations.");
-        const key = `slot${face.slot}`;
-        const revision = root.child("faceMeta").push().key;
-        const frames = {};
-        face.frames.forEach((frame, index) => { frames[`frame${index}`] = frame; });
-        await root.update({
-          [`faceMeta/${key}`]: { name: face.name.trim(), revision,
-            counts: face.counts, durations: face.durations },
-          [`faceData/${key}`]: frames,
-        });
-        return jsonResponse({ ok: true, revision });
+        return jsonResponse(await manageRobot("saveFace", {face, expectedRevision: form.expectedRevision || null}));
       }
       if (path === "/api/faces/delete" && method === "POST") {
         const slot = Number(form.slot);
@@ -489,8 +659,7 @@
               command.type === "face" && command.target === slot)))) {
           throw new Error("Remove this face from its actions before deleting it.");
         }
-        await root.update({ [`faceMeta/slot${slot}`]: null, [`faceData/slot${slot}`]: null });
-        return jsonResponse({ ok: true });
+        return jsonResponse(await manageRobot("deleteFace", {slot, expectedRevision: form.expectedRevision || null}));
       }
       if (path === "/api/faces/run" && method === "POST") {
         const slot = Number(form.slot);
@@ -556,8 +725,9 @@
         return jsonResponse({ ok: true, enabled: form.enabled === "1" });
       }
       if (path === "/api/actions" && method === "GET") {
+        const access = await getAccess();
         return jsonResponse({
-          actions: config.actions || [],
+          actions: (config.actions || []).map((action) => ({...action, canModify: canModify(action, access)})),
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
         });
@@ -583,8 +753,9 @@
         return jsonResponse({ ok: true, stopping: true, ...result }, 202);
       }
       if (path === "/api/acts" && method === "GET") {
+        const access = await getAccess();
         return jsonResponse({
-          acts: config.acts || [],
+          acts: (config.acts || []).map((act) => ({...act, canModify: canModify(act, access)})),
           runningIndex: Number(state.runningActIndex ?? -1),
           runningActionIndex: Number(state.runningActionIndex ?? -1),
         });
@@ -666,14 +837,26 @@
         return jsonResponse({ ok: true });
       }
       if (path === "/api/settings" && method === "GET") {
+        const access = await getAccess();
         return jsonResponse({
           ...settings,
+          isAdmin: access.role === "admin",
           robotName: state.robotName || "Chikobot",
+          firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
           apOpen: false,
           stationSsid: "",
         });
+      }
+      if (path === "/api/access" && method === "GET") {
+        const access = await getAccess();
+        const members = access.role === "admin" ? (await root.child("members").once("value")).val() || {} : {};
+        return jsonResponse({role: access.role, owner: access.owner, members, uid: user.uid, emailVerified: user.emailVerified});
+      }
+      if (path === "/api/access" && method === "POST") {
+        return jsonResponse(await manageRobot(form.action === "remove" ? "removeMember" : "setMember",
+          {email: form.email, uid: form.uid, role: form.role}));
       }
       if (path === "/api/settings" && method === "POST") {
         const jointMaxAngles = [
@@ -736,7 +919,7 @@
       }
       return errorResponse("Not found.", 404);
     } catch (error) {
-      return errorResponse(error.message || "Cloud request failed.", 409);
+      return errorResponse(publicError(error, "Cloud request failed. Check your connection and try again."), 409);
     }
   }
 
@@ -751,7 +934,7 @@
 
   if (!window.firebase || !firebase.apps || firebase.apps.length === 0) {
     gate.querySelector("#chiko-login-error").textContent =
-      "Firebase is not initialized. Open this site through Firebase Hosting.";
+      "The cloud service could not start. Please try again later.";
     gate.hidden = false;
     return;
   }
@@ -759,6 +942,7 @@
   const auth = firebase.auth();
   auth.onAuthStateChanged(async (signedInUser) => {
     const generation = ++authGeneration;
+    stopStateListeners();
     user = signedInUser;
     root = null;
     const loginForm = gate.querySelector("#chiko-login");
@@ -783,12 +967,13 @@
       accountBar.hidden = false;
       accountBar.querySelector("#chiko-account-email").textContent =
         user.email || "Signed in";
+      accountBar.querySelector("#chiko-account-email").title = user.email || "Signed in";
       try {
         let timeout;
         const snapshot = await Promise.race([
           firebase.database().ref(`users/${user.uid}/robotIds`).once("value"),
           new Promise((resolve, reject) => {
-            timeout = setTimeout(() => reject(new Error("Connection timed out. Check your internet and Firebase database configuration.")), 15000);
+            timeout = setTimeout(() => reject(new Error("Connection timed out. Check your internet connection and try again.")), 15000);
           }),
         ]).finally(() => clearTimeout(timeout));
         if (generation !== authGeneration) return;
@@ -805,27 +990,28 @@
           option.value = "";
           selector.appendChild(option);
         } else {
-          robotIds.forEach((robotId) => {
+          robotIds.forEach((robotId, index) => {
             const option = document.createElement("option");
             option.value = robotId;
-            option.textContent = `Robot …${robotId.slice(-6)}`;
-            option.title = robotId;
+            option.textContent = `Robot ${index + 1} (loading name)`;
             selector.appendChild(option);
           });
           selector.value = selectedRobotId;
           window.localStorage.setItem(`chikoRobot:${user.uid}`, selectedRobotId);
           root = firebase.database().ref(`robots/${selectedRobotId}`);
+          accountBar.querySelector("#chiko-status-message").textContent = "";
+          renderRobotStatus();
+          watchRobotStates(generation);
         }
         selector.disabled = robotIds.length < 2;
         loading.hidden = true;
         claimForm.hidden = Boolean(selectedRobotId);
-        gate.querySelector("#chiko-claim-back").textContent =
-          selectedRobotId ? "Cancel" : "Sign out";
+        gate.querySelector("#chiko-verify-email").hidden = user.emailVerified || !user.email;
+        window.ChikoIcons.set(gate.querySelector("#chiko-claim-back"),
+          selectedRobotId ? "cancel" : "signOut", selectedRobotId ? "Cancel" : "Sign out");
         gate.hidden = Boolean(selectedRobotId);
         document.body.classList.toggle("cloud-locked", !selectedRobotId);
-        if (selectedRobotId && document.getElementById("cloud-status")) {
-          loadDashboard();
-        } else if (!selectedRobotId) {
+        if (!selectedRobotId) {
           gate.querySelector("#chiko-claim-error").textContent =
             "No robots are linked to this account yet.";
         }
@@ -834,7 +1020,7 @@
         gate.hidden = false;
         document.body.classList.add("cloud-locked");
         gate.querySelector("#chiko-loading-status").textContent =
-          `Unable to load your robot list: ${error.message}`;
+          `Unable to load your robot list: ${publicError(error, "Please check your connection and try again.")}`;
         gate.querySelector("#chiko-retry").hidden = false;
       }
     }
@@ -850,7 +1036,7 @@
       await auth.signOut();
     } catch (error) {
       gate.querySelector("#chiko-loading-status").textContent =
-        `Unable to sign out: ${error.message}`;
+        `Unable to sign out: ${publicError(error, "Please try again.")}`;
     }
   });
 
@@ -878,16 +1064,24 @@
       case "auth/popup-blocked":
         return "Your browser blocked the Google sign-in window. Allow pop-ups and try again.";
       case "auth/operation-not-allowed":
-        return "This sign-in method is not enabled. Contact the Firebase project administrator.";
+        return "This sign-in method is not enabled. Contact the site administrator.";
       case "auth/unauthorized-domain":
-        return "This website is not authorized for Firebase sign-in. Contact the project administrator.";
+        return "This website is not authorized for sign-in. Contact the site administrator.";
+      case "auth/invalid-credential":
+      case "auth/wrong-password":
+      case "auth/user-not-found":
+        return "Incorrect email or password.";
+      case "auth/network-request-failed":
+        return "Unable to connect. Check your internet connection and try again.";
       default:
-        return error.message || "Unable to sign in. Please try again.";
+        return publicError(error, "Unable to sign in. Please try again.");
     }
   }
 
   toggleAccount.addEventListener("click", () => {
     creatingAccount = !creatingAccount;
+    emailSubmit.dataset.intent = creatingAccount ? "positive" : "proceed";
+    toggleAccount.dataset.intent = creatingAccount ? "proceed" : "positive";
     const password = loginForm.elements.password;
     const confirmation = loginForm.elements.confirmPassword;
     password.autocomplete = creatingAccount ? "new-password" : "current-password";
@@ -960,13 +1154,24 @@
         false,
       );
       if (!result.committed && result.snapshot.val() !== user.uid) {
-        throw new Error("This robot is already linked to another account.");
+        const member = (await firebase.database().ref(`robots/${robotId}/members/${user.uid}`).once("value")).val();
+        if (!member || !["admin", "member"].includes(member.role))
+          throw new Error("This robot is already linked to another account.");
       }
       await firebase.database().ref(`users/${user.uid}/robotIds/${robotId}`).set(true);
       window.localStorage.setItem(`chikoRobot:${user.uid}`, robotId);
       window.location.reload();
     } catch (claimError) {
-      error.textContent = claimError.message || "Unable to link this robot.";
+      error.textContent = publicError(claimError, "Unable to link this robot.");
+    }
+  });
+
+  gate.querySelector("#chiko-verify-email").addEventListener("click", async () => {
+    try {
+      await user.sendEmailVerification();
+      gate.querySelector("#chiko-claim-error").textContent = "Verification email sent. Open it, then sign in again.";
+    } catch (error) {
+      gate.querySelector("#chiko-claim-error").textContent = publicError(error, "Unable to send verification email.");
     }
   });
 
@@ -981,7 +1186,7 @@
       await auth.signOut();
     } catch (error) {
       gate.querySelector("#chiko-claim-error").textContent =
-        `Unable to sign out: ${error.message}`;
+        `Unable to sign out: ${publicError(error, "Please try again.")}`;
     }
   });
 
@@ -989,7 +1194,7 @@
     gate.hidden = false;
     gate.querySelector("#chiko-login").hidden = true;
     gate.querySelector("#chiko-claim-robot").hidden = false;
-    gate.querySelector("#chiko-claim-back").textContent = "Cancel";
+    window.ChikoIcons.set(gate.querySelector("#chiko-claim-back"), "cancel", "Cancel");
     gate.querySelector("#chiko-claim-error").textContent = "";
   });
   accountBar.querySelector("#chiko-robot-select").addEventListener("change", (event) => {
@@ -997,24 +1202,12 @@
     window.localStorage.setItem(`chikoRobot:${user.uid}`, event.currentTarget.value);
     window.location.reload();
   });
-  accountBar.querySelector("#chiko-sign-out").addEventListener("click", () => auth.signOut());
-
-  async function loadDashboard() {
-    const status = document.getElementById("cloud-status");
-    const details = document.getElementById("cloud-details");
-    if (!status || !details) return;
+  accountBar.querySelector("#chiko-sign-out").addEventListener("click", async () => {
     try {
-      const state = await getState();
-      const online = state.lastSeen && Date.now() - Number(state.lastSeen) < 45000;
-      status.textContent = online ? "Robot connected" : "Waiting for robot";
-      status.dataset.online = online ? "true" : "false";
-      status.parentElement.querySelector(".status-dot").classList.toggle("online", Boolean(online));
-      details.textContent = online
-        ? `${state.robotName || "Chikobot"} · ${state.ip || "Wi-Fi connected"} · ${state.jointsEnabled ? "Joints enabled" : "Joints disabled"}`
-        : "Connect the robot to Wi-Fi and wait for its Firebase heartbeat.";
+      await auth.signOut();
     } catch (error) {
-      status.textContent = "Unable to load robot status";
-      details.textContent = error.message;
+      accountBar.querySelector("#chiko-status-message").textContent =
+        `Unable to sign out: ${publicError(error, "Please try again.")}`;
     }
-  }
+  });
 })();

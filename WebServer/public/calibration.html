@@ -1,5 +1,5 @@
 
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html><html lang="en"><head><link rel="icon" type="image/svg+xml" href="/assets/brand.svg"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Joint Calibration | Chikobot</title>
@@ -20,7 +20,7 @@ background:var(--control);color:var(--text);font-size:1rem;font-weight:700;touch
 .steps button:active{background:var(--control-active)}.steps button:disabled{opacity:.5}
 .status{min-height:24px;text-align:center}
 </style></head><body><main class="calibration">
-<a class="back" href="/dashboard">&#8592; Dashboard</a><h1>Joint calibration</h1>
+<a class="back" href="/settings"><svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/left.svg#icon"></use></svg> Settings</a><h1>Joint calibration</h1>
 <p>Tap an adjustment to change an offset. Each tap is applied immediately and saved in the background; offsets stay within -45&#176; to +45&#176;. Stop walking or dancing first.</p>
 <div class="joint-grid">
 <section class="joint" data-joint="left-foot" data-label="Left foot">
@@ -37,6 +37,7 @@ background:var(--control);color:var(--text);font-size:1rem;font-weight:700;touch
 <div class="steps"></div></section>
 </div>
 <p id="status" class="status" role="status">Loading offsets...</p></main>
+<script src="/icons.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>

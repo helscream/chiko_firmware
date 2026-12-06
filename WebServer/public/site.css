@@ -14,6 +14,13 @@
   --primary: #006e89;
   --primary-text: #ffffff;
   --danger: #a42f43;
+  --intent-danger: #a42f43;
+  --intent-positive: #126d50;
+  --intent-proceed: #006e89;
+  --battery-green: #159466;
+  --battery-yellow: #d29600;
+  --battery-yellow-outline: #805100;
+  --battery-red: #b62d42;
   --warning: #805100;
   --routine-enter: #006f9b;
   --routine-loop: #6a40ad;
@@ -43,6 +50,13 @@
     --primary: #00b8e6;
     --primary-text: #071827;
     --danger: #8c3342;
+    --intent-danger: #98394b;
+    --intent-positive: #126d50;
+    --intent-proceed: #006e89;
+    --battery-green: #42cf99;
+    --battery-yellow: #f3c14d;
+    --battery-yellow-outline: #ffd18a;
+    --battery-red: #f47786;
     --warning: #ffd18a;
     --routine-enter: #38bdf8;
     --routine-loop: #a78bfa;
@@ -73,8 +87,113 @@ button:not(:disabled), .page-grid a { transition: background-color .18s, transfo
 }
 button:not(:disabled):active { transform: scale(.98); }
 [hidden] { display: none !important; }
+button.chiko-icon {
+  display: inline-grid; place-items: center; flex: 0 0 auto;
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+  padding: 10px; border-radius: 10px;
+}
+button.chiko-icon svg {
+  width: 22px; height: 22px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+svg.inline-icon {
+  width: 1em; height: 1em; vertical-align: -.1em; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+
+#chiko-account-bar {
+  width: min(100% - 28px, 1200px); margin: 14px auto 0; padding: 16px;
+  border: 1px solid var(--border-subtle); border-radius: 20px;
+  background: var(--surface); box-shadow: var(--shadow);
+  color: var(--muted); font: 14px system-ui, sans-serif;
+}
+.chiko-account-heading, .chiko-account-actions, .chiko-dashboard-strip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+}
+.chiko-account-heading { justify-content: space-between; gap: 12px 20px; }
+.chiko-account-actions { justify-content: flex-end; flex: 1 1 420px; min-width: 0; }
+#chiko-account-email { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chiko-account-bar button, #chiko-robot-select {
+  min-height: 44px; max-width: 100%; width: auto; padding: 8px 12px;
+  border: 1px solid var(--border-subtle); border-radius: 12px;
+  background: var(--control); color: var(--text); font: inherit;
+}
+#chiko-account-bar button.chiko-icon {
+  display: inline-grid; place-items: center; width: 44px; height: 44px;
+  min-width: 44px; min-height: 44px; padding: 10px;
+}
+#chiko-robot-select { min-width: 150px; }
+.chiko-dashboard-strip {
+  gap: 8px 20px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+}
+#chiko-nav { display: flex; flex: 1 1 430px; gap: 3px; min-width: 0; overflow-x: auto; }
+#chiko-nav a {
+  flex: 0 0 auto; display: flex; align-items: center; min-height: 44px;
+  padding: 8px 13px; border-radius: 11px; color: var(--muted); font-weight: 650;
+  white-space: nowrap;
+}
+#chiko-nav a[aria-current="page"] { background: var(--control); color: var(--link); }
+#chiko-nav a:hover { text-decoration: none; background: var(--control); }
+#chiko-robot-status {
+  display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end;
+  flex-wrap: wrap; gap: 8px; min-width: 0;
+}
+#chiko-online {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px;
+  border-radius: 999px; background: var(--control); color: var(--warning); font-size: .82rem;
+}
+#chiko-online::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#chiko-online[data-online="true"] { color: var(--badge-blocking); }
+.chiko-status-item {
+  display: inline-grid; place-items: center; width: 44px; height: 44px;
+  flex: 0 0 44px; border: 1px solid var(--border-subtle); border-radius: 12px;
+  background: var(--control); color: var(--text);
+}
+.chiko-status-item svg {
+  width: 29px; height: 29px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+#chiko-battery {
+  --battery-fill: var(--battery-green);
+  --battery-bolt-fill: #fff;
+  --battery-bolt-stroke: #16303d;
+}
+#chiko-battery[data-level="low"] { --battery-fill: var(--battery-yellow); color: var(--battery-yellow-outline); }
+#chiko-battery[data-level="critical"] { --battery-fill: var(--battery-red); color: var(--battery-red); }
+#chiko-account-bar #chiko-joints:disabled { cursor: not-allowed; opacity: .65; }
+#chiko-status-message { display: block; margin-top: 10px; font-size: .85rem; overflow-wrap: anywhere; }
+#chiko-status-message:empty { display: none; }
+
+body main button:is([data-icon="stop"], [data-icon="exit"], [data-icon="delete"], [data-icon="clear"],
+  [data-action="stop"], [data-action="delete"], [data-action="remove"], [data-direction="stop"], .danger),
+#chiko-account-bar #chiko-joints[data-intent="danger"],
+#chiko-auth-gate button[data-intent="danger"] {
+  border-color: var(--intent-danger); background: var(--intent-danger); color: #fff;
+}
+body main button:is([data-icon="add"], [data-icon="new"], [data-icon="copy"], [data-icon="play"],
+  [data-action="run"], [data-action="copy"], [data-action^="add"], [data-intent="positive"]),
+#chiko-account-bar button[data-icon="addRobot"],
+#chiko-account-bar #chiko-joints[data-intent="positive"],
+#chiko-auth-gate button[data-intent="positive"],
+#chiko-auth-gate #chiko-login button[data-intent="positive"] {
+  border-color: var(--intent-positive); background: var(--intent-positive); color: #fff;
+}
+body main button:is([data-icon="save"], [data-intent="proceed"]),
+body main #playgroundControlsSettings > button[data-icon="save"],
+#chiko-auth-gate button[data-intent="proceed"],
+#chiko-auth-gate #chiko-login button[data-intent="proceed"] {
+  border-color: var(--intent-proceed); background: var(--intent-proceed); color: #fff;
+}
 
 body main { padding: clamp(20px, 4vw, 40px) clamp(14px, 3vw, 28px) 48px; }
+body main h1 { letter-spacing: -.035em; }
+body main .playground-controls, body main .custom, body main .creator,
+body main .setting-card, body main .card, body main .joint {
+  border: 1px solid var(--border-subtle); border-radius: 20px;
+  background: var(--surface); box-shadow: var(--shadow);
+}
+body main .playground-controls { padding: 4px 16px 16px; }
+body main .custom { margin-top: 16px; }
 main.home { width: min(100%, 1120px); margin: auto; }
 .hero { text-align: center; padding: 24px 0; }
 .eyebrow { color: var(--link) !important; font-size: .75rem; letter-spacing: .16em; }
@@ -110,6 +229,11 @@ input, select { max-width: 100%; }
   body main.actions, body main.acts, body main.settings { width: min(100%, 920px); }
 }
 @media (max-width: 420px) {
+  #chiko-account-bar { padding: 14px; }
+  .chiko-account-actions { justify-content: flex-start; }
+  #chiko-account-email { flex: 1 1 100%; }
+  #chiko-robot-select { flex: 1 1 120px; min-width: 0; }
+  #chiko-robot-status { justify-content: flex-start; }
   .saved { flex-wrap: wrap; }
   .action-controls, .saved-controls { max-width: 100%; flex-wrap: wrap; }
   .command-content, .step-content { grid-template-columns: 1fr !important; }

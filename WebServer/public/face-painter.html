@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><link rel="icon" type="image/svg+xml" href="/assets/brand.svg"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
@@ -28,14 +28,13 @@ input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 .hint{font-size:.9rem}.preview{max-width:320px;margin:auto;border:1px solid var(--border)}
 @media(max-width:720px){.layout{grid-template-columns:1fr}main{padding:18px 12px 36px}}
 </style></head><body><main>
-<a href="/dashboard">&#8592; Dashboard</a>
 <h1>Face Painter</h1>
 <p>Draw a 128 × 64 monochrome face. Build up to eight frames in each Enter, Loop and Exit routine.</p>
 <div class="layout"><section class="card" aria-label="Face editor">
 <div class="toolbar" role="group" aria-label="Drawing tools">
-<button id="drawTool" type="button" aria-pressed="true">Draw</button>
-<button id="eraseTool" type="button" aria-pressed="false">Erase</button>
-<button id="clearFrame" type="button">Clear frame</button>
+<button id="drawTool" data-icon="draw" type="button" aria-pressed="true">Draw</button>
+<button id="eraseTool" data-icon="erase" type="button" aria-pressed="false">Erase</button>
+<button id="clearFrame" data-icon="clear" type="button">Clear frame</button>
 </div>
 <div class="toolbar">
 <label class="check"><input id="mirrorX" type="checkbox">Mirror left/right</label>
@@ -48,31 +47,32 @@ aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.
 <label for="phase">Routine</label><select id="phase"><option value="0">Enter</option>
 <option value="1" selected>Loop</option><option value="2">Exit</option></select>
 <div id="frames" class="frames" aria-label="Frames"></div>
-<div class="buttons"><button id="addFrame" type="button">Add frame</button>
-<button id="duplicateFrame" type="button">Duplicate</button>
-<button id="deleteFrame" type="button">Delete frame</button>
-<button id="moveEarlier" type="button">Move earlier</button>
-<button id="moveLater" type="button">Move later</button></div>
+<div class="buttons"><button id="addFrame" data-icon="add" type="button">Add frame</button>
+<button id="duplicateFrame" data-icon="copy" type="button">Duplicate frame</button>
+<button id="deleteFrame" data-icon="delete" type="button">Delete frame</button>
+<button id="moveEarlier" data-icon="left" type="button">Move frame earlier</button>
+<button id="moveLater" data-icon="right" type="button">Move frame later</button></div>
 <label for="duration">Selected frame duration (milliseconds, 20–60000)</label>
 <input id="duration" type="number" min="20" max="60000" step="1" value="200">
 <p id="size" class="hint"></p>
 </section><aside class="card">
 <h2>Preview</h2><canvas id="preview" class="preview" width="128" height="64" aria-label="Animation preview"></canvas>
-<div class="buttons"><button id="previewStart" type="button">Preview</button>
-<button id="previewStop" type="button">Preview exit</button></div>
+<div class="buttons"><button id="previewStart" data-icon="play" type="button">Preview</button>
+<button id="previewStop" data-icon="exit" type="button">Preview exit</button></div>
 <h2>Saved faces</h2>
 <label for="slot">Face slot</label><select id="slot"></select>
 <label for="faceName">Face name</label><input id="faceName" type="text" maxlength="24" autocomplete="off">
-<div class="buttons"><button id="loadFace" type="button">Load</button>
-<button id="newFace" type="button">New</button><button id="saveFace" type="button">Save</button>
-<button id="deleteFace" type="button">Delete saved</button></div>
-<div class="buttons"><button id="runFace" type="button">Play on robot</button>
-<button id="stopFace" type="button">Stop on robot</button></div>
+<div class="buttons"><button id="loadFace" data-icon="load" type="button">Load face</button>
+<button id="newFace" data-icon="new" type="button">New face</button><button id="saveFace" data-icon="save" type="button">Save face</button>
+<button id="deleteFace" data-icon="delete" type="button">Delete saved face</button></div>
+<div class="buttons"><button id="runFace" data-icon="play" type="button">Play on robot</button>
+<button id="stopFace" data-icon="stop" type="button">Stop on robot</button></div>
 <p id="syncStatus" class="hint"></p>
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
 <a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>
 </aside></div></main>
+<script src="/icons.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>

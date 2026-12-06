@@ -7,7 +7,7 @@
         "robotIds": {
           ".read": "auth != null && auth.uid === $uid",
           "$robotId": {
-            ".write": "auth != null && auth.uid === $uid && root.child('robots').child($robotId).child('ownerUid').val() === $uid && newData.val() === true"
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (newData.val() === true && (root.child('robots').child($robotId).child('ownerUid').val() === $uid || root.child('robots').child($robotId).child('members').child($uid).child('role').val() === 'admin' || root.child('robots').child($robotId).child('members').child($uid).child('role').val() === 'member')))"
           }
         }
       }
@@ -15,53 +15,43 @@
     "robots": {
       "$robotId": {
         "ownerUid": {
-          ".read": "auth != null && (!data.exists() || auth.uid === $robotId || data.val() === auth.uid)",
+          ".read": "auth != null && (!data.exists() || auth.uid === $robotId || data.val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
           ".write": "auth != null && !data.exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && root.child('robots').child($robotId).child('deviceUid').val() === $robotId && newData.val() === auth.uid"
         },
+        "members": {
+          ".read": "auth != null && (data.parent().child('ownerUid').val() === auth.uid || data.child(auth.uid).child('role').val() === 'admin')",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid"
+          }
+        },
         "deviceUid": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
           ".write": "auth != null && auth.uid === $robotId && newData.val() === $robotId"
         },
         "config": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
-          ".write": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)"
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          ".write": "auth != null && auth.uid === $robotId && !data.exists()"
         },
         "faceMeta": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
-          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
-          "$slot": {
-            ".validate": "$slot.matches(/^slot[0-5]$/) && newData.hasChildren(['name', 'revision', 'counts', 'durations'])",
-            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
-            "revision": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]+$/) && newData.val().length <= 40" },
-            "counts": {
-              "$index": { ".validate": "$index.matches(/^[0-2]$/) && newData.isNumber() && newData.val() >= 0 && newData.val() <= 8" }
-            },
-            "durations": {
-              "$index": { ".validate": "$index.matches(/^([0-9]|1[0-9]|2[0-3])$/) && newData.isNumber() && newData.val() >= 20 && newData.val() <= 60000" }
-            },
-            "$other": { ".validate": false }
-          }
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())"
         },
         "faceData": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
-          ".write": "auth != null && data.parent().child('ownerUid').val() === auth.uid",
-          "$slot": {
-            ".validate": "$slot.matches(/^slot[0-5]$/) && newData.hasChildren()",
-            "$frame": {
-              ".validate": "$frame.matches(/^frame([0-9]|1[0-9]|2[0-3])$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 1376"
-            }
-          }
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())"
         },
         "commands": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
-          ".write": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)"
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          "$commandId": {
+            ".write": "auth != null && ((auth.uid === $robotId && !newData.exists()) || ((root.child('robots').child($robotId).child('ownerUid').val() === auth.uid || root.child('robots').child($robotId).child('members').child(auth.uid).exists()) && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (root.child('robots').child($robotId).child('ownerUid').val() === auth.uid || root.child('robots').child($robotId).child('members').child(auth.uid).child('role').val() === 'admin' || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid))))"
+          }
         },
         "results": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
-          ".write": "auth != null && auth.uid === $robotId"
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
+          "$resultId": {
+            ".write": "auth != null && (auth.uid === $robotId || (!newData.exists() && (root.child('robots').child($robotId).child('ownerUid').val() === auth.uid || root.child('robots').child($robotId).child('members').child(auth.uid).exists())))"
+          }
         },
         "state": {
-          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid)",
+          ".read": "auth != null && (auth.uid === $robotId || data.parent().child('ownerUid').val() === auth.uid || data.parent().child('members').child(auth.uid).exists())",
           ".write": "auth != null && auth.uid === $robotId"
         }
       }

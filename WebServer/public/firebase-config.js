@@ -18,5 +18,5 @@ firebase.analytics.isSupported().then((supported) => {
     firebase.analytics();
   }
 }).catch((error) => {
-  console.warn("Firebase Analytics is unavailable:", error);
+  console.warn("Analytics is unavailable:", error);
 });

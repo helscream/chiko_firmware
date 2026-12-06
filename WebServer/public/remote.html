@@ -1,5 +1,5 @@
 
-<!doctype html><html lang="en"><head><meta charset="utf-8">
+<!doctype html><html lang="en"><head><link rel="icon" type="image/svg+xml" href="/assets/brand.svg"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Playground | Chikobot</title>
@@ -62,35 +62,33 @@ stroke-linecap:round;stroke-linejoin:round}
 border-radius:14px;background:var(--danger);font-size:1rem}
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="playground">
-<a class="back" href="/dashboard">&#8592; Dashboard</a><h1>Playground</h1>
+<h1>Playground</h1>
 <p>Use the arrow pad to run linked actions or Acts. Stop remains available.</p>
 <div class="playground-layout"><div class="playground-controls">
 <div class="pad">
 <button data-direction="forward" aria-label="Forward" title="Forward" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/up.svg#icon"></use></svg></button>
 <button data-direction="left" aria-label="Left" title="Left" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/left.svg#icon"></use></svg></button>
 <button class="stop" data-direction="stop" aria-label="Stop" title="Stop">
-<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/stop.svg#icon"></use></svg></button>
 <button data-direction="right" aria-label="Right" title="Right" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></button>
 <button data-direction="backward" aria-label="Back" title="Back" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/down.svg#icon"></use></svg></button>
 </div>
 <div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
 <button class="shortcut-button" type="button" disabled>Loading...</button></div>
-<details class="customize"><summary>Customize buttons</summary>
+<details class="customize" id="customize-buttons" hidden><summary>Customize buttons</summary>
 <p>Link direction arrows and the three extra buttons to saved actions, Acts, or eye movements.</p>
 <form id="playgroundControlsSettings">
 <h3>Direction pad</h3>
 <div id="directionPadSettingsRows"></div>
 <h3>Extra custom buttons</h3>
 <div id="playgroundButtonSettingsRows"></div>
-<button type="submit" disabled>Save button settings</button>
+<button data-icon="save" type="submit" disabled>Save button settings</button>
 </form><p id="controlSettingsStatus" class="status" role="status"></p></details>
 <p id="shortcutStatus" class="status" role="status"></p>
-<button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
-<p id="jointPowerStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
 </div><div class="playground-library">
 <section class="custom"><h2>Actions</h2>
@@ -108,10 +106,11 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <section class="custom"><h2>Faces</h2>
 <p>Play a saved face on the robot. Stop plays its Exit routine.</p>
 <div id="playgroundFaces" class="action-grid">Loading faces...</div>
-<div class="action-controls"><button id="stopPlaygroundFace" class="small" type="button" style="min-height:44px;padding:8px 12px;border-radius:12px">Stop face</button></div>
+<div class="action-controls"><button id="stopPlaygroundFace" class="small" data-icon="stop" type="button" style="min-height:44px;padding:8px 12px;border-radius:12px">Stop face</button></div>
 <p id="faceStatus" class="status" role="status"></p>
 <a class="manage" href="/face-painter">Open Face Painter</a>
 </section></div></div></main>
+<script src="/icons.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
@@ -130,13 +129,10 @@ const controlSettingsStatus=document.getElementById("controlSettingsStatus");
 const directionPadSettingsRows=document.getElementById("directionPadSettingsRows");
 const shortcutSettingsRows=document.getElementById("playgroundButtonSettingsRows");
 const shortcutStatus=document.getElementById("shortcutStatus");
-const jointPowerButton=document.getElementById("jointPowerButton");
-const jointPowerStatus=document.getElementById("jointPowerStatus");
 let runningActionIndex=-1;
 let runningActIndex=-1;
 let actionStopRequested=false;
 let stopRequestedType="";
-let jointsEnabled=true;
 let playgroundActions=[];
 let playgroundActs=[];
 let controlSettingsReady=false;
@@ -151,19 +147,13 @@ const eyeTargets=[
   ["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
   ["Happy",5],["Sleepy",6],["Blink",7]
 ];
-const actionIcons={
-  run:'<path d="M8 5v14l11-7z"/>',
-  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
-  edit:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
-  delete:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>'
-};
 function makeActionIconButton(action,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
   if(action==="delete")button.classList.add("delete");
   button.dataset.action=action;
   button.setAttribute("aria-label",label);button.title=label;
-  button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[action]+'</svg>';
+  button.innerHTML=window.ChikoIcons.svg(action);
   button.addEventListener("click",handler);
   return button;
 }
@@ -180,35 +170,6 @@ async function move(direction){
 }
 document.querySelectorAll("[data-direction]").forEach(button=>{
   button.addEventListener("click",()=>activateDirectionPadButton(button));
-});
-function updateJointPowerButton(){
-  jointPowerButton.textContent=jointsEnabled?"Disable joints":"Enable joints";
-  jointPowerButton.classList.toggle("enabled",!jointsEnabled);
-}
-async function refreshJointPower(){
-  try{
-    const response=await fetch("/api/joints/status",{cache:"no-store"});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;
-    updateJointPowerButton();
-    jointPowerButton.disabled=false;
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to read joint power: "+error.message;}
-}
-jointPowerButton.addEventListener("click",async()=>{
-  jointPowerButton.disabled=true;
-  jointPowerStatus.textContent=jointsEnabled?"Disabling joints...":"Enabling joints...";
-  try{
-    const response=await fetch("/api/joints/power",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({enabled:jointsEnabled?"0":"1"})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    jointsEnabled=result.enabled;updateJointPowerButton();
-    jointPowerStatus.textContent=jointsEnabled?"Servo power is enabled.":"Servos are disabled; the robot may move freely.";
-  }catch(error){jointPowerStatus.textContent="Unable to change joint power: "+error.message;}
-  finally{jointPowerButton.disabled=false;}
 });
 function makeSelectOption(select,label,value){
   select.add(new Option(label,String(value)));
@@ -466,15 +427,19 @@ function renderPlaygroundActs(){
 }
 async function loadPlaygroundActions(){
   try{
-    const [actionResponse,actResponse]=await Promise.all([
+    const [actionResponse,actResponse,accessResponse]=await Promise.all([
       fetch("/api/actions",{cache:"no-store"}),
-      fetch("/api/acts",{cache:"no-store"})
+      fetch("/api/acts",{cache:"no-store"}),
+      fetch("/api/access",{cache:"no-store"})
     ]);
     const [actionResult,actResult]=await Promise.all([
       actionResponse.json().catch(()=>({})),actResponse.json().catch(()=>({}))
     ]);
     if(!actionResponse.ok)throw new Error(actionResult.error||("HTTP "+actionResponse.status));
     if(!actResponse.ok)throw new Error(actResult.error||("HTTP "+actResponse.status));
+    const access=await accessResponse.json();
+    if(!accessResponse.ok)throw new Error(access.error||"Unable to load access.");
+    document.getElementById("customize-buttons").hidden=access.role!=="admin";
     if(!Array.isArray(actionResult.actions)||!Array.isArray(actResult.acts))
       throw new Error("invalid saved actions or Acts response");
     playgroundActions=actionResult.actions;
@@ -497,6 +462,7 @@ async function loadPlaygroundActions(){
         const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
           deletePlaygroundAction(index,action.name);
         });
+        edit.disabled=remove.disabled=!action.canModify;
         controls.append(run,edit,remove);tile.append(name,controls);
         actionButtons.appendChild(tile);
       });
@@ -518,7 +484,7 @@ async function loadPlaygroundActions(){
       playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
       controlSettingsStatus.textContent="Unable to load custom button settings: "+error.message;
     }
-    controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded;
+    controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded&&access.role==="admin";
     controlSettingsForm.querySelector('button[type="submit"]').disabled=
       !controlSettingsReady;
   }catch(error){
@@ -595,7 +561,7 @@ function updatePlaygroundActionButtons(){
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
-    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
+    button.innerHTML=window.ChikoIcons.svg(type);
   });
 }
 function updatePlaygroundActButtons(){
@@ -607,7 +573,7 @@ function updatePlaygroundActButtons(){
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
-    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+actionIcons[type]+'</svg>';
+    button.innerHTML=window.ChikoIcons.svg(type);
   });
 }
 async function refreshPlaygroundActionStatus(){
@@ -678,7 +644,6 @@ document.getElementById("stopPlaygroundFace").addEventListener("click",()=>
 loadPlaygroundFaces();
 setInterval(loadPlaygroundFaces,15000);
 loadPlaygroundActions();
-refreshJointPower();
 refreshPlaygroundActionStatus();
 setInterval(refreshPlaygroundActionStatus,2000);
 </script></body></html>

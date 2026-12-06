@@ -11,8 +11,32 @@ The dashboard adapts to phone, tablet, and desktop widths and automatically
 follows the device's light or dark appearance setting.
 The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
+The dashboard opens the Playground; its shared navigation and live robot status
+remain available on every dashboard page. Joint calibration is under Settings.
+The selected robot's firmware version appears in Settings. Older firmware
+continues to display its previous identifier or reports it as unavailable.
+The shared joint control waits for the robot to
+confirm a command and for its status to update; check the robot if confirmation
+is uncertain.
+The battery icon estimates charge linearly from 3.3 V (0%) to 4.2 V (100%),
+clamped to that range. The estimate can be inaccurate under load or while
+charging. The icon is red at 10% or below, yellow at 20% or below, and green
+otherwise; the tooltip also shows measured voltage and charging state. Wi-Fi uses
+one, two, or three arcs for weak (below -75 dBm), fair (-75 to -61 dBm), or
+strong (-60 dBm and above) signal; unavailable and last-reported values are
+identified in their accessible labels and tooltips. The joint-power icon shows
+the reported state and is disabled while offline or awaiting confirmation.
 Use the shared `chiko-brand` wordmark and icon from `public/brand.css` across
 the site. The brand name is **Chikobot** and the icon's eyes are `#00b8e6`.
+Editable standalone SVG artwork lives in `public/assets`: `brand.svg` and
+`chikobot-title.svg` are the brand, `chevron.svg` is the disclosure marker,
+and `icons/` contains individual controls and status icons. Reference an
+icon's `#icon` group with `<use>` or `ChikoIcons.svg`; register new dynamic
+icons in `public/icons.js`. The brand and title SVGs contain their own styling;
+other icon colors come from CSS and inherited custom properties. Battery icons
+include empty plus ten 10% levels, with and without charging; the displayed
+icon rounds to the nearest 10%, while the tooltip retains the estimated
+percentage.
 
 ## Firebase setup
 
@@ -26,9 +50,8 @@ the site. The brand name is **Chikobot** and the icon's eyes are `#00b8e6`.
    person's email or password in the firmware. Account creation is public when
    Email/Password sign-in is enabled; configure Firebase's abuse protections
    and password policy for your deployment.
-4. Create a Realtime Database and deploy `database.rules.json`. A signed-in
-   user can claim an unclaimed robot once. The rules grant access only to that
-   robot's anonymous device UID and its claimed owner.
+4. Create a Realtime Database. A signed-in user can claim an unclaimed robot
+   once; the owner can then grant access to existing, verified accounts.
 5. In the repository root, copy
    `include/chiko_firebase_config.local.example.h` to
    `include/chiko_firebase_config.local.h`. Fill in the Web API key and
@@ -45,7 +68,7 @@ the site. The brand name is **Chikobot** and the icon's eyes are `#00b8e6`.
 8. Deploy the site and database rules from this folder:
 
    ```sh
-   firebase deploy --only hosting,database
+   firebase deploy --only hosting,database,functions
    ```
 
 **ID-only claiming is a bearer-credential flow:** anyone who sees an
@@ -59,10 +82,53 @@ it; switching sign-in methods does not transfer ownership to a different
 account. If Firebase reports that an email is already in use with another
 provider, sign in with the existing method.
 
+## Sharing a robot
+
+The original owner is an admin and cannot be removed or demoted. In Settings,
+admins add an existing account by email and choose member or admin. Email/password
+users can request a verification email on the Add robot screen or in Settings;
+open the email and sign in again before an admin adds the account. Adding an
+account does not send an invitation, so notify the person separately.
+
+Admins can change settings and edit or delete everyone's creations. Members can
+play content and create their own actions, Acts and faces, but can edit or delete
+only their own. Existing creations without an author belong to the original
+owner. Removing access does not delete the person's creations. A member can
+also use Add robot with the robot ID to repair a missing robot-list entry after
+the admin has granted access.
+
+The management endpoint uses Cloud Functions and the Admin SDK for trusted
+mutations. Deploy the site, database rules and Functions together: deploying
+only part of the change can break access or leave older clients incompatible.
+Cloud Functions deployment requires an eligible billing plan and can incur
+usage charges. The account robot list is a separate index; a network failure
+after a permission change can leave it out of sync. The UI reports that
+failure so an admin can retry the operation. Database permissions use the
+robot's membership, not this index, so a stale entry does not grant access.
+
 The `chiko_main` PlatformIO environment explicitly adds the ESP32 framework's
 `Networking` library and resolves its `Network.h` include directory at build
 time. This works around the current framework package omitting that transitive
 include path from its Wi-Fi library build.
+
+## Firmware build versions
+
+The `chiko_main` build assigns `xyyyymmddzzzz`: `x` is `a`, `b`, or `r`
+(alpha, beta, release), the date is UTC, and `zzzz` is a daily sequence from
+0001 to 9999 shared across all three channels. Set `custom_release_channel`
+in `platformio.ini`. All builders must use the same writable Git remote,
+configured by `custom_counter_remote` (default `origin`).
+
+Every non-clean PlatformIO invocation reserves a number before building; a
+failed or interrupted build can leave a gap. Builders atomically advance a
+dedicated `chiko-build-counter/YYYYMMDD` branch on that remote. The counter
+commits contain an empty tree and counter metadata, not firmware source.
+Network access and permission to create and update these branches are required;
+the build fails rather than inventing a potentially duplicate number when the
+remote is unavailable, protected, or the daily sequence is exhausted.
+Build hosts must have accurate clocks. For an isolated test only,
+`CHIKO_BUILD_COUNTER_REMOTE` can point to a separate Git remote; its builds
+must not be distributed because their numbers are not globally coordinated.
 
 The firmware uses the 8 MB flash partition layout to fit cloud support. When
 switching from the default 4 MB layout, the NVS partition remains in place,
@@ -80,6 +146,7 @@ Firebase SDK from Firebase Hosting.
 ## Data model
 
 - `/robots/{robotId}/ownerUid`: set once when a signed-in user claims the robot
+- `/robots/{robotId}/members/{userUid}`: account roles managed by admins
 - `/robots/{robotId}/deviceUid`: ESP32 registration marker required before a
   robot can be claimed
 - `/users/{userUid}/robotIds/{robotId}`: that user's robot list
@@ -107,6 +174,8 @@ reordering, timing, and a local animation preview. Each robot has six face
 slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
 required. Without Loop frames, the last Enter frame stays visible until Exit.
+Editor and account icon buttons have accessible names and hover tooltips;
+sign-in controls retain text labels.
 The Playground can play or stop a saved face, and an Action can select a face
 by slot; Acts can use those Actions. Stopping a face or requesting a built-in
 eye expression runs its Exit before returning to the eyes. Other display pages
@@ -114,7 +183,8 @@ and power-down take priority. Actions use the last synchronized offline version
 of a slot; an Action that repeatedly selects a face can start it again after a
 separate Stop Face command, so stop the Action to stop that repetition.
 
-Save sends one atomic cloud update; simultaneous editors use last-save-wins.
+Save sends one atomic cloud update; a face changed since it was loaded must be
+reloaded before saving over it.
 The robot downloads one compressed frame at a time and publishes its saved
 revision in its state. The dashboard reports when that revision is available
 offline. Synchronization can take considerably longer than a command, and

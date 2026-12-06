@@ -5,6 +5,7 @@
   const drawing = $("drawing"), preview = $("preview");
   let phases = [[], [{ duration: 200, pixels: new Uint8Array(codec.BYTES) }], []];
   let phase = 1, frame = 0, tool = "draw", dirty = false, loadedSlot = -1;
+  let loadedRevision = null;
   let editGeneration = 0;
   let faces = Array(6).fill(null), drawingPointer = null, lastPoint = null;
   let previewTimer = null, previewState = null;
@@ -15,6 +16,7 @@
     ["slot", "newFace", "loadFace", "saveFace", "deleteFace"].forEach((id) => {
       $(id).disabled = busy;
     });
+    if (!busy) updateSyncStatus();
   }
   function setStatus(message) { $("status").textContent = message; }
   function paintCanvas(canvas, pixels) {
@@ -188,6 +190,8 @@
   }
   function updateSyncStatus() {
     const saved = faces[Number($("slot").value)];
+    $("saveFace").disabled = Boolean(saved && !saved.canModify);
+    $("deleteFace").disabled = !saved || !saved.canModify;
     $("syncStatus").textContent = saved
       ? (saved.synced ? "Robot has this version for offline playback." : "Saved in cloud; waiting for robot synchronization.")
       : "This slot is empty.";
@@ -210,7 +214,7 @@
     if (!discardEdits()) return;
     phases = [[], [{ duration: 200, pixels: new Uint8Array(codec.BYTES) }], []];
     phase = 1; frame = 0; $("phase").value = "1"; $("faceName").value = "";
-    loadedSlot = -1; dirty = false; editGeneration++; render(); setStatus("New face ready.");
+    loadedSlot = -1; loadedRevision = null; dirty = false; editGeneration++; render(); setStatus("New face ready.");
   });
   $("loadFace").addEventListener("click", async () => {
     if (!discardEdits()) return;
@@ -236,7 +240,7 @@
         throw new Error("The editor changed while loading; your edits were retained.");
       phases = next; phase = phases[1].length ? 1 : 0; frame = 0;
       $("phase").value = String(phase); $("faceName").value = meta.name;
-      loadedSlot = slot; dirty = false; editGeneration++; render(); setStatus("Face loaded.");
+      loadedSlot = slot; loadedRevision = meta.revision; dirty = false; editGeneration++; render(); setStatus("Face loaded.");
     } catch (error) { setStatus("Unable to load face: " + error.message); }
     finally { storageBusy(false); }
   });
@@ -252,8 +256,9 @@
     const generation = editGeneration;
     storageBusy(true);
     try {
-      await api("/api/faces/save", { face: JSON.stringify(face) });
-      loadedSlot = slot; dirty = editGeneration !== generation;
+      const expectedRevision = loadedSlot === slot ? loadedRevision : faces[slot]?.revision || "";
+      const result = await api("/api/faces/save", { face: JSON.stringify(face), expectedRevision });
+      loadedSlot = slot; loadedRevision = result.revision; dirty = editGeneration !== generation;
       try { await refreshFaces(); }
       catch (error) {
         setStatus("Saved to cloud, but unable to refresh face status: " + error.message);
@@ -269,8 +274,8 @@
     if (!faces[slot] || !confirm("Delete this saved face from the cloud and robot?")) return;
     storageBusy(true);
     try {
-      await api("/api/faces/delete", { slot });
-      if (loadedSlot === slot) { loadedSlot = -1; markDirty(); }
+      await api("/api/faces/delete", { slot, expectedRevision: faces[slot].revision });
+      if (loadedSlot === slot) { loadedSlot = -1; loadedRevision = null; markDirty(); }
       try { await refreshFaces(); }
       catch (error) {
         setStatus("Deleted from cloud, but unable to refresh face status: " + error.message);

@@ -3,10 +3,7 @@
   align-items: center;
   gap: 10px;
   color: inherit;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 1.55rem;
-  font-weight: 850;
-  letter-spacing: -.06em;
   line-height: 1.2;
   text-decoration: none;
   white-space: nowrap;
@@ -14,25 +11,18 @@
 
 .chiko-brand:hover { text-decoration: none; }
 .chiko-brand-icon {
-  display: inline-flex;
+  display: block;
   flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: #1b2a38;
-  transform: rotate(-7deg);
+  width: 38px;
+  height: 38px;
 }
-.chiko-brand-icon span {
-  width: 5px;
-  height: 8px;
-  border-radius: 3px;
-  background: #00b8e6;
+.chiko-brand-title {
+  display: block;
+  width: 4.4em;
+  height: 1.35em;
 }
 
 @media (max-width: 360px) {
   .chiko-brand { font-size: 1.3rem; }
-  .chiko-brand-icon { width: 30px; height: 30px; }
+  .chiko-brand-icon { width: 34px; height: 34px; }
 }
