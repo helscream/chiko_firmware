@@ -1,0 +1,10 @@
+{
+  "name": "chiko_firebase",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "name": "ArduinoJson",
+      "version": "^7.4.2"
+    }
+  ]
+}

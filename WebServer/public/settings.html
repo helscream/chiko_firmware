@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <title>Settings | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/site.css">
+  <style>
+    .settings { width: min(100%, 680px); margin: auto; }
+    .settings form { display: grid; gap: 14px; }
+    .setting-card { padding: 18px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface); }
+    .setting-card h2 { margin: 0 0 14px; font-size: 1.1rem; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); gap: 12px; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: .92rem; }
+    input { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+    .check input { width: 18px; }
+    button { min-height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-text); font: inherit; font-weight: 750; cursor: pointer; }
+    #settings-status { min-height: 24px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="settings">
+    <a class="back" href="/dashboard">← Dashboard</a>
+    <h1>Robot settings</h1>
+    <p>These settings are stored in Firebase and synchronized to the robot. Wi-Fi credentials are only configured through the robot’s local setup access point and are never uploaded here.</p>
+    <form id="settings-form">
+      <section class="setting-card">
+        <h2>Motion limits</h2>
+        <div class="fields">
+          <label>Maximum joint speed (degrees/second)
+            <input name="maxJointSpeedDegreesPerSecond" type="number" min="100" max="720" step="1" required>
+          </label>
+          <label>Low-battery threshold (volts)
+            <input name="batteryMinVoltage" type="number" min="2.5" max="4.2" step="0.1" required>
+          </label>
+          <label>Left foot maximum angle
+            <input name="leftFootMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Right foot maximum angle
+            <input name="rightFootMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Left leg maximum angle
+            <input name="leftLegMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Right leg maximum angle
+            <input name="rightLegMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+        </div>
+      </section>
+      <section class="setting-card">
+        <h2>Clock</h2>
+        <div class="fields">
+          <label>UTC offset (minutes)
+            <input name="timezoneOffsetMinutes" type="number" min="-720" max="840" step="15" required>
+          </label>
+          <label>Daylight offset (minutes)
+            <input name="daylightOffsetMinutes" type="number" min="-120" max="120" step="15" required>
+          </label>
+        </div>
+      </section>
+      <section class="setting-card">
+        <h2>Power button</h2>
+        <label class="check"><input name="powerButtonStopEnabled" type="checkbox"> Stop active routines when pressed</label>
+        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable long-press sleep</label>
+        <label>Hold duration (seconds)
+          <input name="powerButtonHoldSeconds" type="number" min="1" max="30" step="1" required>
+        </label>
+      </section>
+      <button id="save-settings" type="submit">Save settings to Firebase</button>
+    </form>
+    <p id="settings-status" role="status">Loading settings…</p>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/cloud.js"></script>
+  <script>
+    const form=document.getElementById("settings-form");
+    const statusText=document.getElementById("settings-status");
+    const fieldNames=["maxJointSpeedDegreesPerSecond","batteryMinVoltage",
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonHoldSeconds"];
+    const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
+    async function loadSettings(){
+      const response=await fetch("/api/settings",{cache:"no-store"});
+      const settings=await response.json();
+      if(!response.ok)throw new Error(settings.error||"Unable to load settings.");
+      fieldNames.forEach(name=>form.elements[name].value=settings[name]);
+      angleFields.forEach((name,index)=>form.elements[name].value=settings.jointMaxAngles[index]);
+      form.elements.powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
+      form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+      statusText.textContent="Settings loaded.";
+    }
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const button=document.getElementById("save-settings");
+      button.disabled=true;statusText.textContent="Saving settings…";
+      const body=new URLSearchParams();
+      [...fieldNames,...angleFields].forEach(name=>body.set(name,form.elements[name].value));
+      body.set("powerButtonStopEnabled",form.elements.powerButtonStopEnabled.checked?"1":"0");
+      body.set("powerButtonSleepEnabled",form.elements.powerButtonSleepEnabled.checked?"1":"0");
+      try{
+        const response=await fetch("/api/settings",{method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Settings were rejected.");
+        statusText.textContent="Settings saved to Firebase. The robot will synchronize them shortly.";
+      }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
+      finally{button.disabled=false;}
+    });
+    loadSettings().catch(error=>{statusText.textContent="Unable to load settings: "+error.message;});
+  </script>
+</body>
+</html>

@@ -2,8 +2,10 @@
 #include "chikobot.h"
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <U8g2lib.h>
 #include <esp_sleep.h>
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -14,9 +16,12 @@
 #include "chiko_clock.h"
 #include "chiko_custom_actions.h"
 #include "chiko_definations.h"
+#include "chiko_firebase.h"
 #include "chiko_face.h"
 #include "chiko_joint.h"
 #include "chiko_logs.h"
+#include "chiko_painted_faces.h"
+#include "face_animation.h"
 #include "chiko_settings.h"
 #include "chiko_wifi.h"
 #include "chiko_wifi_server.h"
@@ -25,11 +30,12 @@
 const char LOG_TAG[] = "CHIKO";
 constexpr unsigned long DEBOUNCE_TIME_MS = 50;
 
-// Left and right gestures select the outer views; top and bottom return to eyes.
+// Left/right select outer views, top/bottom return to eyes, and back shows the ID.
 enum class ScreenPage : uint8_t {
   Clock,
   Eyes,
-  Wifi
+  Wifi,
+  RobotId
 };
 
 enum class RemoteCommand : uint8_t {
@@ -75,6 +81,17 @@ CustomActionDefinition activeCustomAction = {};
 CustomActDefinition activeCustomAct = {};
 CustomActionCollection activeCustomActActions = {};
 bool activeCustomActMode = false;
+SemaphoreHandle_t paintedFaceMutex = nullptr;
+int8_t paintedFaceActive = -1;
+int8_t paintedFacePending = -1;
+PaintedFaceManifest paintedFaceManifest = {};
+PaintedFaceManifest paintedFacePendingManifest = {};
+PaintedFaceAnimation paintedFaceAnimation;
+bool paintedFacePendingEye = false;
+bool paintedFaceEyeActive = false;
+bool paintedFacePendingStop = false;
+bool paintedFaceEyeTransient = false;
+uint8_t paintedFaceEye = LOOK_STRAIGHT;
 // Variables for interrupt and timing
 //volatile bool actionReady = false;
 
@@ -84,7 +101,6 @@ void walkExitRoutine(void);
 void danceEnterRoutine(void);
 void danceLoopRoutine(void);
 void danceExitRoutine(void);
-void toggleWalkingAction(void);
 void startDanceAction(void);
 void handleTopDoubleTap(void);
 void handleBottomDoubleTap(void);
@@ -95,7 +111,527 @@ void handleBackDoubleTap(void);
 bool triggerCustomAction(uint8_t index);
 bool triggerCustomAct(uint8_t index);
 bool setWifiJointPower(bool enabled);
+bool setWifiCustomEyes(uint8_t target);
+bool playPaintedFace(uint8_t slot, const char* revision = nullptr,
+                     bool allowFinishing = false);
+void stopPaintedFace();
+bool stopCustomAction(void);
+int8_t getRunningCustomActionIndex(void);
+int8_t getRunningCustomActIndex(void);
+bool applyWifiRemoteCommand(const char* direction);
+bool triggerCustomAct(uint8_t index);
+bool wifiCalibrationReady(void);
 void bindCustomActionGestures(void);
+
+namespace {
+
+bool copyFirebaseString(JsonVariantConst source, char* destination,
+                        size_t destinationCapacity) {
+  if (!source.is<const char*>()) {
+    return false;
+  }
+  const char* text = source.as<const char*>();
+  const size_t length = strlen(text);
+  if (length == 0 || length >= destinationCapacity) {
+    return false;
+  }
+  memcpy(destination, text, length + 1);
+  return true;
+}
+
+bool copyFirebaseInteger(JsonVariantConst source, long minimum, long maximum,
+                         long* destination) {
+  if (!source.is<long>()) {
+    return false;
+  }
+  const long value = source.as<long>();
+  if (value < minimum || value > maximum) {
+    return false;
+  }
+  *destination = value;
+  return true;
+}
+
+void exportActionRoutine(JsonArray destination,
+                         const CustomActionRoutine& routine) {
+  for (uint8_t index = 0; index < routine.commandCount; ++index) {
+    const CustomActionCommand& command = routine.commands[index];
+    JsonObject output = destination.add<JsonObject>();
+    output["type"] = command.type == CUSTOM_ACTION_JOINT_COMMAND
+                         ? "joint"
+                         : command.type == CUSTOM_ACTION_EYES_COMMAND
+                               ? "eyes" : "face";
+    output["target"] = command.target;
+    output["angle"] = command.angleDegrees;
+    output["speed"] = command.speedPercent;
+    output["blocking"] = command.blocking != 0;
+  }
+}
+
+bool readActionRoutine(JsonVariantConst source,
+                       CustomActionRoutine* destination) {
+  if (destination == nullptr) return false;
+  *destination = {};
+  // Realtime Database omits empty arrays.
+  if (source.isNull()) return true;
+  if (!source.is<JsonArrayConst>()) return false;
+  JsonArrayConst commands = source.as<JsonArrayConst>();
+  if (commands.size() > CUSTOM_ACTION_MAX_COMMANDS) {
+    return false;
+  }
+  for (JsonObjectConst input : commands) {
+    CustomActionCommand command = {};
+    const char* type = input["type"] | "";
+    long parsed = 0;
+    if (strcmp(type, "joint") == 0) {
+      command.type = CUSTOM_ACTION_JOINT_COMMAND;
+      if (!copyFirebaseInteger(input["target"], LEFTFOOT, RIGHTLEG,
+                               &parsed)) {
+        return false;
+      }
+      command.target = static_cast<uint8_t>(parsed);
+      if (!copyFirebaseInteger(input["angle"], -90, 90, &parsed)) {
+        return false;
+      }
+      command.angleDegrees = static_cast<int8_t>(parsed);
+      if (!copyFirebaseInteger(input["speed"], 1, 100, &parsed)) {
+        return false;
+      }
+      command.speedPercent = static_cast<uint8_t>(parsed);
+      if (!input["blocking"].is<bool>()) {
+        return false;
+      }
+      command.blocking = input["blocking"].as<bool>() ? 1 : 0;
+    } else if (strcmp(type, "eyes") == 0) {
+      command.type = CUSTOM_ACTION_EYES_COMMAND;
+      if (!copyFirebaseInteger(input["target"], LOOK_STRAIGHT,
+                               CUSTOM_ACTION_EYE_BLINK, &parsed)) {
+        return false;
+      }
+      command.target = static_cast<uint8_t>(parsed);
+    } else if (strcmp(type, "face") == 0) {
+      command.type = CUSTOM_ACTION_PAINTED_FACE_COMMAND;
+      if (!copyFirebaseInteger(input["target"], 0,
+                               PAINTED_FACE_SLOTS - 1, &parsed)) {
+        return false;
+      }
+      command.target = static_cast<uint8_t>(parsed);
+    } else {
+      return false;
+    }
+    destination->commands[destination->commandCount++] = command;
+  }
+  return true;
+}
+
+bool applyFirebaseConfig(const char* configJson) {
+  JsonDocument document;
+  if (deserializeJson(document, configJson)) {
+    return false;
+  }
+  if ((document["actions"].is<JsonArrayConst>() ||
+       document["acts"].is<JsonArrayConst>()) &&
+      (getRunningCustomActionIndex() >= 0 ||
+       getRunningCustomActIndex() >= 0)) {
+    return false;
+  }
+
+  if (document["actions"].is<JsonArrayConst>()) {
+    CustomActionCollection actions = {};
+    JsonArrayConst remoteActions = document["actions"].as<JsonArrayConst>();
+    if (remoteActions.size() > CUSTOM_ACTION_MAX_ACTIONS) {
+      return false;
+    }
+    actions.count = static_cast<uint8_t>(remoteActions.size());
+    uint8_t index = 0;
+    for (JsonObjectConst input : remoteActions) {
+      CustomActionDefinition& action = actions.actions[index++];
+      if (!copyFirebaseString(input["name"], action.name,
+                              sizeof(action.name))) {
+        return false;
+      }
+      long gesture = 0;
+      if (!copyFirebaseInteger(input["gestureFace"], CUSTOM_ACTION_NO_GESTURE,
+                               FRONT, &gesture) ||
+          !readActionRoutine(input["enter"], &action.enterRoutine) ||
+          !readActionRoutine(input["loop"], &action.loopRoutine) ||
+          !readActionRoutine(input["exit"], &action.exitRoutine)) {
+        return false;
+      }
+      action.gestureFace = static_cast<int8_t>(gesture);
+    }
+    if (!isValidCustomActionCollection(actions) ||
+        !saveCustomActions(&actions)) {
+      return false;
+    }
+    bindCustomActionGestures();
+  }
+
+  if (document["acts"].is<JsonArrayConst>()) {
+    CustomActCollection acts = {};
+    JsonArrayConst remoteActs = document["acts"].as<JsonArrayConst>();
+    if (remoteActs.size() > CUSTOM_ACT_MAX_ACTS) {
+      return false;
+    }
+    acts.count = static_cast<uint8_t>(remoteActs.size());
+    uint8_t actIndex = 0;
+    for (JsonObjectConst input : remoteActs) {
+      CustomActDefinition& act = acts.acts[actIndex++];
+      if (!copyFirebaseString(input["name"], act.name, sizeof(act.name)) ||
+          !input["steps"].is<JsonArrayConst>()) {
+        return false;
+      }
+      JsonArrayConst steps = input["steps"].as<JsonArrayConst>();
+      if (steps.isNull() || steps.size() == 0 ||
+          steps.size() > CUSTOM_ACT_MAX_STEPS) {
+        return false;
+      }
+      act.stepCount = static_cast<uint8_t>(steps.size());
+      uint8_t stepIndex = 0;
+      for (JsonObjectConst inputStep : steps) {
+        CustomActStep& step = act.steps[stepIndex++];
+        long loopCount = 0;
+        if (!copyFirebaseString(inputStep["actionName"], step.actionName,
+                                sizeof(step.actionName)) ||
+            !copyFirebaseInteger(inputStep["loopCount"], 0,
+                                 CUSTOM_ACT_MAX_LOOP_COUNT, &loopCount) ||
+            !inputStep["runEnter"].is<bool>() ||
+            !inputStep["runExit"].is<bool>()) {
+          return false;
+        }
+        step.loopCount = static_cast<uint8_t>(loopCount);
+        step.runEnter = inputStep["runEnter"].as<bool>() ? 1 : 0;
+        step.runExit = inputStep["runExit"].as<bool>() ? 1 : 0;
+      }
+    }
+    if (!isValidCustomActCollection(acts) || !saveCustomActs(&acts)) {
+      return false;
+    }
+  }
+
+  if (document["playground"].is<JsonObjectConst>()) {
+    String playgroundJson;
+    serializeJson(document["playground"], playgroundJson);
+    if (!applyWifiPlaygroundConfig(playgroundJson.c_str())) {
+      return false;
+    }
+  }
+
+  JsonObjectConst remoteSettings = document["settings"].as<JsonObjectConst>();
+  if (!remoteSettings.isNull()) {
+    ChikoSettings settings = {};
+    if (!getChikoSettings(&settings)) {
+      return false;
+    }
+    long value = 0;
+    if (remoteSettings["timezoneOffsetMinutes"].is<long>()) {
+      if (!copyFirebaseInteger(remoteSettings["timezoneOffsetMinutes"], -720,
+                               840, &value)) {
+        return false;
+      }
+      settings.timezoneOffsetMinutes = static_cast<int16_t>(value);
+    }
+    if (remoteSettings["daylightOffsetMinutes"].is<long>()) {
+      if (!copyFirebaseInteger(remoteSettings["daylightOffsetMinutes"], -120,
+                               120, &value)) {
+        return false;
+      }
+      settings.daylightOffsetMinutes = static_cast<int16_t>(value);
+    }
+    if (remoteSettings["maxJointSpeedDegreesPerSecond"].is<long>()) {
+      if (!copyFirebaseInteger(
+              remoteSettings["maxJointSpeedDegreesPerSecond"],
+              MIN_JOINT_SPEED_DEGREES_PER_SECOND,
+              MAX_JOINT_SPEED_DEGREES_PER_SECOND, &value)) {
+        return false;
+      }
+      settings.maxJointSpeedDegreesPerSecond = static_cast<uint16_t>(value);
+    }
+    if (remoteSettings["batteryMinVoltage"].is<float>()) {
+      const float voltage = remoteSettings["batteryMinVoltage"].as<float>();
+      if (!isfinite(voltage) || voltage < 2.5f || voltage > 4.2f) {
+        return false;
+      }
+      settings.batteryMinVoltage = voltage;
+    }
+    if (remoteSettings["jointMaxAngles"].is<JsonArrayConst>()) {
+      JsonArrayConst angles =
+          remoteSettings["jointMaxAngles"].as<JsonArrayConst>();
+      if (angles.size() != 4) {
+        return false;
+      }
+      uint8_t index = 0;
+      for (JsonVariantConst angle : angles) {
+        if (!copyFirebaseInteger(angle, 0, 90, &value)) {
+          return false;
+        }
+        settings.jointMaxAngles[index++] = static_cast<uint8_t>(value);
+      }
+    }
+    if (remoteSettings["powerButtonStopEnabled"].is<bool>()) {
+      settings.powerButtonStopEnabled =
+          remoteSettings["powerButtonStopEnabled"].as<bool>() ? 1 : 0;
+    }
+    if (remoteSettings["powerButtonSleepEnabled"].is<bool>()) {
+      settings.powerButtonSleepEnabled =
+          remoteSettings["powerButtonSleepEnabled"].as<bool>() ? 1 : 0;
+    }
+    if (remoteSettings["powerButtonHoldSeconds"].is<long>()) {
+      if (!copyFirebaseInteger(remoteSettings["powerButtonHoldSeconds"], 1,
+                               30, &value)) {
+        return false;
+      }
+      settings.powerButtonHoldSeconds = static_cast<uint8_t>(value);
+    }
+    if (!saveChikoSettings(&settings)) {
+      return false;
+    }
+    applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
+                           settings.jointMaxAngles);
+    applySystemClockSettings();
+    notifySystemClockSettingsChanged();
+  }
+  return true;
+}
+
+bool exportFirebaseConfig(String& output) {
+  CustomActionCollection actions = {};
+  CustomActCollection acts = {};
+  ChikoSettings settings = {};
+  if (!getCustomActions(&actions) || !getCustomActs(&acts) ||
+      !getChikoSettings(&settings)) {
+    return false;
+  }
+  JsonDocument document;
+  JsonArray actionArray = document["actions"].to<JsonArray>();
+  for (uint8_t index = 0; index < actions.count; ++index) {
+    const CustomActionDefinition& action = actions.actions[index];
+    JsonObject outputAction = actionArray.add<JsonObject>();
+    outputAction["name"] = action.name;
+    outputAction["gestureFace"] = action.gestureFace;
+    exportActionRoutine(outputAction["enter"].to<JsonArray>(),
+                        action.enterRoutine);
+    exportActionRoutine(outputAction["loop"].to<JsonArray>(),
+                        action.loopRoutine);
+    exportActionRoutine(outputAction["exit"].to<JsonArray>(),
+                        action.exitRoutine);
+  }
+  JsonArray actArray = document["acts"].to<JsonArray>();
+  for (uint8_t index = 0; index < acts.count; ++index) {
+    const CustomActDefinition& act = acts.acts[index];
+    JsonObject outputAct = actArray.add<JsonObject>();
+    outputAct["name"] = act.name;
+    JsonArray steps = outputAct["steps"].to<JsonArray>();
+    for (uint8_t stepIndex = 0; stepIndex < act.stepCount; ++stepIndex) {
+      const CustomActStep& step = act.steps[stepIndex];
+      JsonObject outputStep = steps.add<JsonObject>();
+      outputStep["actionName"] = step.actionName;
+      outputStep["loopCount"] = step.loopCount;
+      outputStep["runEnter"] = step.runEnter != 0;
+      outputStep["runExit"] = step.runExit != 0;
+    }
+  }
+  JsonObject outputSettings = document["settings"].to<JsonObject>();
+  outputSettings["timezoneOffsetMinutes"] = settings.timezoneOffsetMinutes;
+  outputSettings["daylightOffsetMinutes"] = settings.daylightOffsetMinutes;
+  outputSettings["batteryMinVoltage"] = settings.batteryMinVoltage;
+  outputSettings["maxJointSpeedDegreesPerSecond"] =
+      settings.maxJointSpeedDegreesPerSecond;
+  JsonArray jointAngles = outputSettings["jointMaxAngles"].to<JsonArray>();
+  for (uint8_t index = 0; index < 4; ++index) {
+    jointAngles.add(settings.jointMaxAngles[index]);
+  }
+  outputSettings["powerButtonStopEnabled"] =
+      settings.powerButtonStopEnabled != 0;
+  outputSettings["powerButtonSleepEnabled"] =
+      settings.powerButtonSleepEnabled != 0;
+  outputSettings["powerButtonHoldSeconds"] =
+      settings.powerButtonHoldSeconds;
+  char playgroundJson[2048] = {};
+  JsonDocument playgroundDocument;
+  if (!exportWifiPlaygroundConfig(playgroundJson,
+                                  sizeof(playgroundJson)) ||
+      deserializeJson(playgroundDocument, playgroundJson)) {
+    return false;
+  }
+  document["playground"] = playgroundDocument;
+  const size_t jsonSize = measureJson(document);
+  if (document.overflowed() || jsonSize >= 24000 ||
+      !output.reserve(jsonSize + 1)) {
+    return false;
+  }
+  output = "";
+  return serializeJson(document, output) == jsonSize;
+}
+
+bool processFirebaseCommand(const char* commandJson, char* resultJson,
+                            size_t resultCapacity) {
+  JsonDocument command;
+  if (deserializeJson(command, commandJson)) {
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"invalid command JSON\"}");
+    return false;
+  }
+  const char* type = command["type"] | "";
+  bool succeeded = false;
+  if (strcmp(type, "remote") == 0) {
+    const char* direction = command["direction"] | "";
+    if (strcmp(direction, "stop") == 0) {
+      if (getRunningCustomActIndex() >= 0) {
+        succeeded = triggerCustomAct(
+            static_cast<uint8_t>(getRunningCustomActIndex()));
+      } else if (getRunningCustomActionIndex() >= 0) {
+        succeeded = stopCustomAction();
+      } else {
+        succeeded = applyWifiRemoteCommand(direction);
+      }
+    } else {
+      succeeded = applyWifiRemoteCommand(direction);
+    }
+  } else if (strcmp(type, "jointPower") == 0 &&
+             command["enabled"].is<bool>()) {
+    succeeded = setWifiJointPower(command["enabled"].as<bool>());
+  } else if (strcmp(type, "runAction") == 0) {
+    CustomActionCollection actions = {};
+    if (getCustomActions(&actions) && command["name"].is<const char*>()) {
+      const char* name = command["name"].as<const char*>();
+      for (uint8_t index = 0; index < actions.count; ++index) {
+        if (strcmp(actions.actions[index].name, name) == 0) {
+          succeeded = triggerCustomAction(index);
+          break;
+        }
+      }
+    }
+  } else if (strcmp(type, "runAct") == 0) {
+    CustomActCollection acts = {};
+    if (getCustomActs(&acts) && command["name"].is<const char*>()) {
+      const char* name = command["name"].as<const char*>();
+      for (uint8_t index = 0; index < acts.count; ++index) {
+        if (strcmp(acts.acts[index].name, name) == 0) {
+          succeeded = triggerCustomAct(index);
+          break;
+        }
+      }
+    }
+  } else if (strcmp(type, "stopAction") == 0) {
+    succeeded = stopCustomAction();
+  } else if (strcmp(type, "eye") == 0) {
+    long target = 0;
+    if (copyFirebaseInteger(command["target"], LOOK_STRAIGHT,
+                            CUSTOM_ACTION_EYE_BLINK, &target)) {
+      succeeded = setWifiCustomEyes(static_cast<uint8_t>(target));
+    }
+  } else if (strcmp(type, "runFace") == 0) {
+    long slot = 0;
+    if (copyFirebaseInteger(command["slot"], 0, PAINTED_FACE_SLOTS - 1,
+                            &slot) && command["revision"].is<const char*>()) {
+      succeeded = playPaintedFace(static_cast<uint8_t>(slot),
+                                  command["revision"].as<const char*>());
+    }
+    if (!succeeded) {
+      snprintf(resultJson, resultCapacity,
+               "{\"ok\":false,\"error\":\"Face unavailable or not yet synchronized to robot\"}");
+      return false;
+    }
+  } else if (strcmp(type, "stopFace") == 0) {
+    stopPaintedFace();
+    succeeded = true;
+  } else if (strcmp(type, "offset") == 0) {
+    const char* jointName = command["joint"] | "";
+    long step = 0;
+    SelectedJoint joint = NONE_SELECTED;
+    if (strcmp(jointName, "left-foot") == 0) {
+      joint = LEFTFOOT;
+    } else if (strcmp(jointName, "right-foot") == 0) {
+      joint = RIGHTFOOT;
+    } else if (strcmp(jointName, "left-leg") == 0) {
+      joint = LEFTLEG;
+    } else if (strcmp(jointName, "right-leg") == 0) {
+      joint = RIGHTLEG;
+    }
+    if (joint != NONE_SELECTED &&
+        copyFirebaseInteger(command["step"], -10, 10, &step) &&
+        (step == -10 || step == -5 || step == -2 || step == -1 ||
+         step == 1 || step == 2 || step == 5 || step == 10) &&
+        wifiCalibrationReady()) {
+      const float value =
+          fmaxf(-45.0f, fminf(45.0f, getJointOffset(joint) + step));
+      succeeded = applyJointOffset(joint, value) &&
+                  persistJointOffset(joint, value);
+    }
+  } else if (strcmp(type, "syncTime") == 0) {
+    const uint64_t epochMilliseconds =
+        command["epochMilliseconds"].as<uint64_t>();
+    succeeded = setSystemTimeFromClient(epochMilliseconds);
+  }
+  snprintf(resultJson, resultCapacity, succeeded
+           ? "{\"ok\":true}"
+           : "{\"ok\":false,\"error\":\"command rejected by robot\"}");
+  return succeeded;
+}
+
+bool exportFirebaseState(char* output, size_t outputCapacity) {
+  JsonDocument state;
+  state["online"] = true;
+  const time_t currentTime = time(nullptr);
+  state["lastSeen"] = currentTime >= 1577836800
+                          ? static_cast<uint64_t>(currentTime) * 1000ULL
+                          : 0;
+  state["wifiConnected"] = WiFi.status() == WL_CONNECTED;
+  state["ip"] = WiFi.localIP().toString();
+  state["wifiMode"] = WiFi.getMode() == WIFI_AP ? "ap" : "station";
+  state["rssi"] = WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : -127;
+  state["jointsEnabled"] = areJointsActive();
+  state["runningIndex"] = getRunningCustomActionIndex();
+  state["runningActIndex"] = getRunningCustomActIndex();
+  state["runningActionIndex"] = getRunningCustomActionIndex();
+  for (uint8_t slot = 0; slot < PAINTED_FACE_SLOTS; ++slot) {
+    PaintedFaceManifest manifest = {};
+    if (getPaintedFaceManifest(slot, &manifest)) {
+      char key[8];
+      snprintf(key, sizeof(key), "slot%u", slot);
+      state["faceRevisions"][key] = manifest.revision;
+    }
+  }
+  state["offsets"]["left-foot"] = getJointOffset(LEFTFOOT);
+  state["offsets"]["right-foot"] = getJointOffset(RIGHTFOOT);
+  state["offsets"]["left-leg"] = getJointOffset(LEFTLEG);
+  state["offsets"]["right-leg"] = getJointOffset(RIGHTLEG);
+  BatteryStatus battery = {};
+  if (getBatteryStatus(&battery)) {
+    state["batteryAvailable"] = battery.available;
+    state["batteryVoltage"] = battery.voltage;
+    state["charging"] = battery.charging;
+  }
+  ChikoSettings settings = {};
+  if (getChikoSettings(&settings)) {
+    state["robotName"] = settings.robotName;
+    state["settings"]["timezoneOffsetMinutes"] =
+        settings.timezoneOffsetMinutes;
+    state["settings"]["daylightOffsetMinutes"] =
+        settings.daylightOffsetMinutes;
+    state["settings"]["batteryMinVoltage"] = settings.batteryMinVoltage;
+    state["settings"]["maxJointSpeedDegreesPerSecond"] =
+        settings.maxJointSpeedDegreesPerSecond;
+    JsonArray angles = state["settings"]["jointMaxAngles"].to<JsonArray>();
+    for (uint8_t index = 0; index < 4; ++index) {
+      angles.add(settings.jointMaxAngles[index]);
+    }
+    state["settings"]["powerButtonStopEnabled"] =
+        settings.powerButtonStopEnabled != 0;
+    state["settings"]["powerButtonSleepEnabled"] =
+        settings.powerButtonSleepEnabled != 0;
+    state["settings"]["powerButtonHoldSeconds"] =
+        settings.powerButtonHoldSeconds;
+  }
+  if (measureJson(state) + 1 > outputCapacity) {
+    return false;
+  }
+  serializeJson(state, output, outputCapacity);
+  return true;
+}
+
+}  // namespace
 
 void drawPageIndicator(ScreenPage selectedPage) {
   const uint8_t pagePositions[] = {55, 64, 73};
@@ -175,6 +711,35 @@ void drawWifiPage(void) {
   u8g2.sendBuffer();
 }
 
+void drawRobotIdPage(void) {
+  char robotId[40] = {};
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(4, 12, "ROBOT ID");
+  if (getChikoFirebaseRobotId(robotId, sizeof(robotId))) {
+    char firstLine[15] = {};
+    char secondLine[15] = {};
+    const size_t firstLineLength = strlen(robotId) < 14 ? strlen(robotId) : 14;
+    memcpy(firstLine, robotId, firstLineLength);
+    if (strlen(robotId) > firstLineLength) {
+      strncpy(secondLine, robotId + firstLineLength, sizeof(secondLine) - 1);
+    }
+    u8g2.drawStr(4, 30, firstLine);
+    u8g2.drawStr(4, 43, secondLine);
+    u8g2.drawStr(4, 60, "Enter in cloud app");
+  } else {
+    u8g2.drawStr(4, 32, "ID not ready");
+    if (!isChikoFirebaseConfigured()) {
+      u8g2.drawStr(4, 48, "Firebase not set");
+    } else if (WiFi.status() != WL_CONNECTED) {
+      u8g2.drawStr(4, 48, "Connect to Wi-Fi");
+    } else {
+      u8g2.drawStr(4, 48, "Check cloud logs");
+    }
+  }
+  u8g2.sendBuffer();
+}
+
 void drawEyesDirection(EyeDirection direction) {
   switch (direction) {
   case LOOK_LEFT:
@@ -206,6 +771,136 @@ void drawCustomEyesState(uint8_t state) {
   }
 }
 
+bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
+  if (!paintedFaceMutex || slot >= PAINTED_FACE_SLOTS) return false;
+  xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+  if (paintedFaceActive == slot || paintedFacePending == slot) {
+    const PaintedFaceManifest& manifest = paintedFaceActive == slot
+                                             ? paintedFaceManifest
+                                             : paintedFacePendingManifest;
+    const bool matches = (!revision || strcmp(revision, manifest.revision) == 0) &&
+                         !(paintedFaceActive == slot &&
+                           paintedFaceAnimation.isExiting() && !allowFinishing);
+    if (matches && paintedFacePending == slot) {
+      paintedFacePendingStop = false;
+      paintedFacePendingEye = false;
+    }
+    xSemaphoreGive(paintedFaceMutex);
+    return matches;
+  }
+  PaintedFaceManifest manifest = {};
+  if (!pinPaintedFace(slot, &manifest)) {
+    xSemaphoreGive(paintedFaceMutex);
+    return false;
+  }
+  if (revision && strcmp(revision, manifest.revision) != 0) {
+    unpinPaintedFace(slot);
+    xSemaphoreGive(paintedFaceMutex);
+    return false;
+  }
+  if (paintedFacePending >= 0)
+    unpinPaintedFace(static_cast<uint8_t>(paintedFacePending));
+  paintedFacePending = slot;
+  paintedFacePendingManifest = manifest;
+  paintedFacePendingEye = false;
+  paintedFacePendingStop = false;
+  if (paintedFaceActive >= 0) paintedFaceAnimation.exit();
+  xSemaphoreGive(paintedFaceMutex);
+  return true;
+}
+
+void applyPaintedFaceEye(uint8_t eye, bool active, bool transient) {
+  customEyeState = eye;
+  customEyeStateActive = active;
+  if (transient) eyeDirection = static_cast<EyeDirection>(eye);
+}
+
+void requestPaintedFaceEye(uint8_t eye, bool active, bool transient = false) {
+  if (!paintedFaceMutex) {
+    applyPaintedFaceEye(eye, active, transient);
+    return;
+  }
+  xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+  if (paintedFaceActive >= 0) {
+    if (paintedFacePending >= 0) {
+      unpinPaintedFace(static_cast<uint8_t>(paintedFacePending));
+      paintedFacePending = -1;
+    }
+    paintedFacePendingStop = false;
+    paintedFacePendingEye = true;
+    paintedFaceEye = eye;
+    paintedFaceEyeActive = active;
+    paintedFaceEyeTransient = transient;
+    paintedFaceAnimation.exit();
+  } else if (paintedFacePending >= 0) {
+    paintedFacePendingStop = true;
+    paintedFacePendingEye = true;
+    paintedFaceEye = eye;
+    paintedFaceEyeActive = active;
+    paintedFaceEyeTransient = transient;
+  } else {
+    applyPaintedFaceEye(eye, active, transient);
+  }
+  xSemaphoreGive(paintedFaceMutex);
+}
+
+void stopPaintedFace() {
+  requestPaintedFaceEye(LOOK_STRAIGHT, false);
+}
+
+bool updatePaintedFace() {
+  if (!paintedFaceMutex) return false;
+  xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+  if (paintedFaceActive < 0 && paintedFacePending >= 0) {
+    paintedFaceActive = paintedFacePending;
+    paintedFaceManifest = paintedFacePendingManifest;
+    paintedFacePending = -1;
+    paintedFaceAnimation.start();
+    if (paintedFacePendingStop) {
+      paintedFaceAnimation.exitAfterEntry();
+      paintedFacePendingStop = false;
+    }
+  }
+  if (paintedFaceActive >= 0) {
+    const int frame = paintedFaceAnimation.advance(paintedFaceManifest, millis());
+    if (frame == PaintedFaceAnimation::WAIT) {
+      xSemaphoreGive(paintedFaceMutex);
+      return true;
+    }
+    if (frame == PaintedFaceAnimation::FINISHED) {
+      unpinPaintedFace(static_cast<uint8_t>(paintedFaceActive));
+      paintedFaceActive = -1;
+      if (paintedFacePendingEye) {
+        applyPaintedFaceEye(paintedFaceEye, paintedFaceEyeActive,
+                            paintedFaceEyeTransient);
+        paintedFacePendingEye = false;
+      }
+    } else {
+      uint8_t bitmap[PAINTED_FACE_BITMAP_BYTES];
+      if (!readPaintedFaceFrame(static_cast<uint8_t>(paintedFaceActive),
+                                paintedFaceManifest.revision,
+                                static_cast<uint8_t>(frame), bitmap)) {
+        unpinPaintedFace(static_cast<uint8_t>(paintedFaceActive));
+        paintedFaceActive = -1;
+        chikoLog(LOG_TAG, "Face playback stopped after a frame read error.");
+        if (paintedFacePendingEye) {
+          applyPaintedFaceEye(paintedFaceEye, paintedFaceEyeActive,
+                              paintedFaceEyeTransient);
+          paintedFacePendingEye = false;
+        }
+      } else {
+        u8g2.clearBuffer();
+        u8g2.setDrawColor(1);
+        u8g2.drawXBM(0, 0, 128, 64, bitmap);
+        u8g2.sendBuffer();
+      }
+    }
+  }
+  const bool active = paintedFaceActive >= 0;
+  xSemaphoreGive(paintedFaceMutex);
+  return active;
+}
+
 // Keep OLED writes in one task so eye animations and text views cannot race.
 void DisplayTask(void*) {
   initialize_face(u8g2);
@@ -216,6 +911,7 @@ void DisplayTask(void*) {
   bool eyePoseVisible = false;
   bool customPoseVisible = false;
   uint8_t lastCustomPose = LOOK_STRAIGHT;
+  bool paintedFaceWasVisible = false;
 
   while (true) {
     if (displayPowerDownRequested) {
@@ -229,6 +925,11 @@ void DisplayTask(void*) {
     if (screen != lastScreen) {
       if (screen == ScreenPage::Eyes) {
         eyes_reset(true);
+        if (paintedFaceMutex) {
+          xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+          paintedFaceAnimation.redraw();
+          xSemaphoreGive(paintedFaceMutex);
+        }
         eyePoseVisible = false;
         customPoseVisible = false;
         lastBlink = millis();
@@ -245,6 +946,24 @@ void DisplayTask(void*) {
       drawWifiPage();
       vTaskDelay(pdMS_TO_TICKS(500));
       continue;
+    }
+    if (screen == ScreenPage::RobotId) {
+      drawRobotIdPage();
+      vTaskDelay(pdMS_TO_TICKS(500));
+      continue;
+    }
+
+    if (updatePaintedFace()) {
+      paintedFaceWasVisible = true;
+      vTaskDelay(pdMS_TO_TICKS(20));
+      continue;
+    }
+    if (paintedFaceWasVisible) {
+      paintedFaceWasVisible = false;
+      customPoseVisible = false;
+      eyePoseVisible = false;
+      eyes_reset(true);
+      lastBlink = millis();
     }
 
     if (customEyeStateActive) {
@@ -320,8 +1039,7 @@ bool customActionShouldContinue(void) {
 }
 
 void setCustomEyesState(uint8_t state) {
-  customEyeState = state;
-  customEyeStateActive = true;
+  requestPaintedFaceEye(state, true);
   currentScreen = ScreenPage::Eyes;
 }
 
@@ -334,8 +1052,7 @@ bool setWifiCustomEyes(uint8_t target) {
 }
 
 void clearCustomEyesState(void) {
-  customEyeState = LOOK_STRAIGHT;
-  customEyeStateActive = false;
+  stopPaintedFace();
   eyeDirection = LOOK_STRAIGHT;
 }
 
@@ -351,6 +1068,21 @@ bool findCustomActionByName(const CustomActionCollection& actions,
   return false;
 }
 
+bool customRoutineFacesAvailable(const CustomActionRoutine& routine) {
+  for (uint8_t index = 0; index < routine.commandCount; ++index) {
+    const CustomActionCommand& command = routine.commands[index];
+    if (command.type == CUSTOM_ACTION_PAINTED_FACE_COMMAND) {
+      PaintedFaceManifest manifest = {};
+      if (!getPaintedFaceManifest(command.target, &manifest)) {
+        chikoLog(LOG_TAG, "Custom action face %u is not available offline.",
+                 command.target);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool executeCustomActionRoutine(const CustomActionRoutine& routine,
                                 bool checkStopRequest) {
   for (uint8_t index = 0; index < routine.commandCount; ++index) {
@@ -361,6 +1093,14 @@ bool executeCustomActionRoutine(const CustomActionRoutine& routine,
     const CustomActionCommand& command = routine.commands[index];
     if (command.type == CUSTOM_ACTION_EYES_COMMAND) {
       setCustomEyesState(command.target);
+      continue;
+    }
+    if (command.type == CUSTOM_ACTION_PAINTED_FACE_COMMAND) {
+      if (!playPaintedFace(command.target, nullptr, true)) {
+        chikoLog(LOG_TAG, "Custom action face %u is unavailable or syncing.",
+                 command.target);
+        return false;
+      }
       continue;
     }
 
@@ -422,9 +1162,9 @@ void customActionTask(void*) {
   if (isAct) {
     executeCustomAct(act, actActions);
   } else {
-    executeCustomActionRoutine(action.enterRoutine, true);
-    while (customActionShouldContinue()) {
-      executeCustomActionRoutine(action.loopRoutine, true);
+    bool routineSucceeded = executeCustomActionRoutine(action.enterRoutine, true);
+    while (routineSucceeded && customActionShouldContinue()) {
+      routineSucceeded = executeCustomActionRoutine(action.loopRoutine, true);
       vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
     }
     executeCustomActionRoutine(action.exitRoutine, false);
@@ -487,6 +1227,11 @@ bool triggerCustomAction(uint8_t index) {
 
   CustomActionCollection actions;
   if (!getCustomActions(&actions) || index >= actions.count) {
+    return false;
+  }
+  if (!customRoutineFacesAvailable(actions.actions[index].enterRoutine) ||
+      !customRoutineFacesAvailable(actions.actions[index].loopRoutine) ||
+      !customRoutineFacesAvailable(actions.actions[index].exitRoutine)) {
     return false;
   }
 
@@ -563,6 +1308,12 @@ bool triggerCustomAct(uint8_t index) {
                acts.acts[index].steps[stepIndex].actionName);
       return false;
     }
+    const CustomActStep& step = acts.acts[index].steps[stepIndex];
+    if ((step.runEnter && !customRoutineFacesAvailable(action.enterRoutine)) ||
+        (step.loopCount && !customRoutineFacesAvailable(action.loopRoutine)) ||
+        (step.runExit && !customRoutineFacesAvailable(action.exitRoutine))) {
+      return false;
+    }
   }
 
   portENTER_CRITICAL(&customActionMux);
@@ -624,7 +1375,6 @@ void customTapTop(void) { triggerCustomActionForFace(TOP); }
 void customTapBottom(void) { triggerCustomActionForFace(BOTTOM); }
 void customTapLeft(void) { triggerCustomActionForFace(LEFT); }
 void customTapRight(void) { triggerCustomActionForFace(RIGHT); }
-void customTapBack(void) { triggerCustomActionForFace(BACK); }
 void customTapFront(void) { triggerCustomActionForFace(FRONT); }
 
 void bindCustomActionGestures(void) {
@@ -646,26 +1396,19 @@ void bindCustomActionGestures(void) {
       LEFT, customFace[LEFT] ? customTapLeft : handleLeftDoubleTap);
   accelerometer.attachDoubleTapToAction(
       RIGHT, customFace[RIGHT] ? customTapRight : handleRightDoubleTap);
-  accelerometer.attachDoubleTapToAction(
-      BACK, customFace[BACK] ? customTapBack : handleBackDoubleTap);
+  accelerometer.attachDoubleTapToAction(BACK, handleBackDoubleTap);
   accelerometer.attachDoubleTapToAction(
       FRONT, customFace[FRONT] ? customTapFront : handleFrontDoubleTap);
 }
 
-void customActionConfigurationChanged(void) {
-  bindCustomActionGestures();
-}
-
 void handleTopDoubleTap(void) {
-  customEyeStateActive = false;
   currentScreen = ScreenPage::Eyes;
-  eyeDirection = LOOK_UP;
+  requestPaintedFaceEye(LOOK_UP, false, true);
 }
 
 void handleBottomDoubleTap(void) {
-  customEyeStateActive = false;
   currentScreen = ScreenPage::Eyes;
-  eyeDirection = LOOK_DOWN;
+  requestPaintedFaceEye(LOOK_DOWN, false, true);
 }
 
 void handleLeftDoubleTap(void) {
@@ -677,42 +1420,11 @@ void handleRightDoubleTap(void) {
 }
 
 void handleBackDoubleTap(void) {
-  toggleWalkingAction();
+  currentScreen = ScreenPage::RobotId;
 }
 
 void handleFrontDoubleTap(void) {
   startDanceAction();
-}
-
-void toggleWalkingAction(void) {
-  portENTER_CRITICAL(&customActionMux);
-  if (runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
-      customActionStarting ||
-      remoteControlStarting || remoteControlTaskHandle != nullptr ||
-      walkingActionStarting || danceActionStarting ||
-      chikoDanceAction.actionTaskHandle != nullptr || jointsPowerChanging ||
-      !areJointsActive()) {
-    portEXIT_CRITICAL(&customActionMux);
-    chikoLog(LOG_TAG, "Stop the custom action before starting walking.");
-    return;
-  }
-  if (chikoWalkAction.actionTaskHandle != nullptr) {
-    portEXIT_CRITICAL(&customActionMux);
-    chikoLog(LOG_TAG, "Stopping walking action.");
-    chikoWalkAction.stop();
-    return;
-  }
-  walkingActionStarting = true;
-  portEXIT_CRITICAL(&customActionMux);
-
-  chikoLog(LOG_TAG, "Starting walking action.");
-  chikoWalkAction.begin();
-  portENTER_CRITICAL(&customActionMux);
-  walkingActionStarting = false;
-  portEXIT_CRITICAL(&customActionMux);
-  if (chikoWalkAction.actionTaskHandle == nullptr) {
-    chikoLog(LOG_TAG, "Failed to create walking action task.");
-  }
 }
 
 void startDanceAction(void) {
@@ -1041,6 +1753,9 @@ void initilize_chikobot(void){
   }
   initializeCustomActions();
   initializeCustomActs();
+  paintedFaceMutex = xSemaphoreCreateMutex();
+  if (!paintedFaceMutex) chikoLog(LOG_TAG, "Could not create face playback mutex.");
+  if (!initializePaintedFaces()) chikoLog(LOG_TAG, "Offline face storage unavailable.");
 	attachInterrupt(digitalPinToInterrupt(POWER_BUTTON_PIN), handleButtonInterrupt, CHANGE);
   // Function button pin setup
   pinMode(FUNCTION_BUTTON_PIN, INPUT_PULLUP);
@@ -1076,18 +1791,13 @@ void initilize_chikobot(void){
     accelerometer.attachDoubleTapToAction(FRONT, handleFrontDoubleTap);
     bindCustomActionGestures();
 
-    setWifiRobotControlHandlers(applyWifiRemoteCommand, wifiCalibrationReady);
-    setWifiJointPowerHandler(setWifiJointPower);
-    setWifiCustomEyeHandler(setWifiCustomEyes);
-    setWifiCustomActionHandlers(triggerCustomAction, stopCustomAction,
-                                getRunningCustomActionIndex,
-                                customActionConfigurationChanged);
-    setWifiCustomActHandlers(triggerCustomAct, getRunningCustomActIndex);
     initialize_Wifi();
     chikoLog(LOG_TAG,"WiFi Initialized.");
 
     delay(1000);
     initialize_SystemClock();
+    initializeChikoFirebase(processFirebaseCommand, applyFirebaseConfig,
+                            exportFirebaseState, exportFirebaseConfig);
 
     chikoLog(LOG_TAG,"ChikoBot Initialization completed!");
 

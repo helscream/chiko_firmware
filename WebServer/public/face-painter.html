@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+<title>Face Painter | Chikobot</title>
+<link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/site.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
+main{width:min(100%,1100px);margin:auto;padding:24px 18px 48px}a{color:var(--link)}
+h1{font-size:clamp(1.8rem,6vw,2.7rem);margin-bottom:8px}p{color:var(--muted);line-height:1.5}
+.layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px}
+.card{min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
+.canvas-wrap{position:relative;width:100%;aspect-ratio:2;background:#000;overflow:hidden;border:1px solid var(--border)}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
+#drawing{height:100%;touch-action:none;cursor:crosshair}
+.canvas-wrap.grid::after{content:"";position:absolute;inset:0;pointer-events:none;
+background-image:linear-gradient(to right,#ffffff30 1px,transparent 1px),linear-gradient(to bottom,#ffffff30 1px,transparent 1px);
+background-size:calc(100% / 128) calc(100% / 64)}
+.toolbar,.frames,.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+button,select,input{min-height:42px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;
+background:var(--control);color:var(--text);font:inherit}
+button{cursor:pointer}button[aria-pressed=true],button.selected{background:var(--primary);color:var(--primary-text)}
+button:disabled{opacity:.5;cursor:not-allowed}label{display:block;margin:10px 0 5px}
+.check{display:inline-flex;align-items:center;gap:6px;margin:0 10px 0 0}.check input{min-height:0;width:19px;height:19px}
+input[type=text],input[type=number],select{width:100%;background:var(--bg)}
+.frames button{min-width:44px}.status{min-height:1.5em;overflow-wrap:anywhere}
+.hint{font-size:.9rem}.preview{max-width:320px;margin:auto;border:1px solid var(--border)}
+@media(max-width:720px){.layout{grid-template-columns:1fr}main{padding:18px 12px 36px}}
+</style></head><body><main>
+<a href="/dashboard">&#8592; Dashboard</a>
+<h1>Face Painter</h1>
+<p>Draw a 128 × 64 monochrome face. Build up to eight frames in each Enter, Loop and Exit routine.</p>
+<div class="layout"><section class="card" aria-label="Face editor">
+<div class="toolbar" role="group" aria-label="Drawing tools">
+<button id="drawTool" type="button" aria-pressed="true">Draw</button>
+<button id="eraseTool" type="button" aria-pressed="false">Erase</button>
+<button id="clearFrame" type="button">Clear frame</button>
+</div>
+<div class="toolbar">
+<label class="check"><input id="mirrorX" type="checkbox">Mirror left/right</label>
+<label class="check"><input id="mirrorY" type="checkbox">Mirror top/bottom</label>
+<label class="check"><input id="showGrid" type="checkbox">Pixel grid</label>
+</div>
+<div class="canvas-wrap" id="canvasWrap"><canvas id="drawing" width="128" height="64"
+aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas></div>
+<p class="hint">Drag to draw. White pixels light up on the robot. Select a routine and frame below.</p>
+<label for="phase">Routine</label><select id="phase"><option value="0">Enter</option>
+<option value="1" selected>Loop</option><option value="2">Exit</option></select>
+<div id="frames" class="frames" aria-label="Frames"></div>
+<div class="buttons"><button id="addFrame" type="button">Add frame</button>
+<button id="duplicateFrame" type="button">Duplicate</button>
+<button id="deleteFrame" type="button">Delete frame</button>
+<button id="moveEarlier" type="button">Move earlier</button>
+<button id="moveLater" type="button">Move later</button></div>
+<label for="duration">Selected frame duration (milliseconds, 20–60000)</label>
+<input id="duration" type="number" min="20" max="60000" step="1" value="200">
+<p id="size" class="hint"></p>
+</section><aside class="card">
+<h2>Preview</h2><canvas id="preview" class="preview" width="128" height="64" aria-label="Animation preview"></canvas>
+<div class="buttons"><button id="previewStart" type="button">Preview</button>
+<button id="previewStop" type="button">Preview exit</button></div>
+<h2>Saved faces</h2>
+<label for="slot">Face slot</label><select id="slot"></select>
+<label for="faceName">Face name</label><input id="faceName" type="text" maxlength="24" autocomplete="off">
+<div class="buttons"><button id="loadFace" type="button">Load</button>
+<button id="newFace" type="button">New</button><button id="saveFace" type="button">Save</button>
+<button id="deleteFace" type="button">Delete saved</button></div>
+<div class="buttons"><button id="runFace" type="button">Play on robot</button>
+<button id="stopFace" type="button">Stop on robot</button></div>
+<p id="syncStatus" class="hint"></p>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
+<a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>
+</aside></div></main>
+<script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+<script src="/firebase-config.js"></script><script src="/cloud.js"></script>
+<script src="/face-codec.js"></script><script src="/face-painter.js"></script>
+</body></html>

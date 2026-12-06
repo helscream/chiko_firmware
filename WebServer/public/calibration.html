@@ -1,0 +1,183 @@
+
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Joint Calibration | Chikobot</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/site.css">
+<style>
+:root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
+main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
+a{color:var(--link);text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:var(--muted);line-height:1.5}.joint{padding:16px;margin:14px 0;border:1px solid var(--border-subtle);
+border-radius:18px;background:var(--surface)}.heading{display:flex;align-items:center;
+justify-content:space-between;gap:12px;margin-bottom:12px}.value{font-variant-numeric:tabular-nums}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.steps button{min-height:44px;border:1px solid var(--border);border-radius:12px;
+background:var(--control);color:var(--text);font-size:1rem;font-weight:700;touch-action:manipulation}
+.steps button:active{background:var(--control-active)}.steps button:disabled{opacity:.5}
+.status{min-height:24px;text-align:center}
+</style></head><body><main class="calibration">
+<a class="back" href="/dashboard">&#8592; Dashboard</a><h1>Joint calibration</h1>
+<p>Tap an adjustment to change an offset. Each tap is applied immediately and saved in the background; offsets stay within -45&#176; to +45&#176;. Stop walking or dancing first.</p>
+<div class="joint-grid">
+<section class="joint" data-joint="left-foot" data-label="Left foot">
+<div class="heading"><strong>Left foot</strong><span class="value" id="value-left-foot">--</span></div>
+<div class="steps"></div></section>
+<section class="joint" data-joint="left-leg" data-label="Left leg">
+<div class="heading"><strong>Left leg</strong><span class="value" id="value-left-leg">--</span></div>
+<div class="steps"></div></section>
+<section class="joint" data-joint="right-foot" data-label="Right foot">
+<div class="heading"><strong>Right foot</strong><span class="value" id="value-right-foot">--</span></div>
+<div class="steps"></div></section>
+<section class="joint" data-joint="right-leg" data-label="Right leg">
+<div class="heading"><strong>Right leg</strong><span class="value" id="value-right-leg">--</span></div>
+<div class="steps"></div></section>
+</div>
+<p id="status" class="status" role="status">Loading offsets...</p></main>
+<script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+<script src="/firebase-config.js"></script>
+<script src="/cloud.js"></script>
+<script>
+const statusText=document.getElementById("status");
+const offsetSteps=[-10,-5,-2,-1,1,2,5,10];
+const jointCards=[...document.querySelectorAll(".joint")];
+const offsetCommandQueue=[];
+const maxPendingOffsetCommands=16;
+let saveStatusRequest=0;
+let pendingOffsetRequests=0;
+let failedOffsetRequests=0;
+let sendingOffsetCommand=false;
+
+function setValue(joint,value){
+  const element=document.getElementById("value-"+joint);
+  const offset=Math.max(-45,Math.min(45,Number(value)));
+  element.dataset.offset=String(offset);
+  element.textContent=offset.toFixed(1)+"\u00b0";
+}
+
+async function loadOffsets(requestId){
+  const response=await fetch("/api/offsets",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(requestId!==undefined&&requestId!==saveStatusRequest)return;
+  jointCards.forEach(card=>{
+    const joint=card.dataset.joint;
+    if(!Object.prototype.hasOwnProperty.call(result,joint))throw new Error("Missing "+joint);
+    setValue(joint,result[joint]);
+  });
+}
+
+// A step POST applies the servo immediately; this poll reports the later flash-save result.
+async function monitorOffsetSave(requestId,requestFailed){
+  while(requestId===saveStatusRequest){
+    try{
+      const response=await fetch("/api/offset/status",{cache:"no-store"});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+      if(requestId!==saveStatusRequest)return;
+      if(result.pending===0){
+        statusText.textContent=result.failed
+          ?"Offset applied, but at least one save failed."
+          :requestFailed
+            ?"Some update requests failed; current offsets are shown."
+            :"Offsets applied and saved";
+        return;
+      }
+      statusText.textContent=requestFailed
+        ?"Saving accepted updates; some requests failed."
+        :"Offset applied; saving to device...";
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }catch(error){
+      if(requestId===saveStatusRequest)
+        statusText.textContent="Unable to check offset save status.";
+      return;
+    }
+  }
+}
+
+async function postOffsetStep(joint,step){
+  const response=await fetch("/api/offset",{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({joint,step:String(step)})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+}
+
+async function reconcileOffsetRequests(requestId,requestFailed){
+  try{
+    await loadOffsets(requestId);
+  }catch(error){
+    if(requestId===saveStatusRequest)
+      statusText.textContent="Unable to confirm joint offsets: "+error.message;
+    return;
+  }
+  if(requestId!==saveStatusRequest)return;
+  statusText.textContent=requestFailed
+    ?"Some update requests failed; checking saved offsets..."
+    :"Offset applied; saving to device...";
+  monitorOffsetSave(requestId,requestFailed);
+}
+
+function saveStep(joint,step,card){
+  if(pendingOffsetRequests>=maxPendingOffsetCommands){
+    statusText.textContent="Please wait for pending adjustments to finish.";
+    return;
+  }
+  if(pendingOffsetRequests===0)failedOffsetRequests=0;
+  pendingOffsetRequests++;
+  saveStatusRequest++;
+  const stepText=(step>0?"+":"")+step+"\u00b0";
+  const valueElement=document.getElementById("value-"+joint);
+  const currentOffset=Number(valueElement.dataset.offset);
+  setValue(joint,currentOffset+step);
+  statusText.textContent="Sending "+stepText+" adjustment to "+card.dataset.label+"...";
+
+  // Keep taps responsive but send only one HTTP request at a time.
+  offsetCommandQueue.push({joint,step});
+  processOffsetCommandQueue();
+}
+
+async function processOffsetCommandQueue(){
+  if(sendingOffsetCommand)return;
+  sendingOffsetCommand=true;
+  while(offsetCommandQueue.length>0){
+    const command=offsetCommandQueue.shift();
+    try{
+      await postOffsetStep(command.joint,command.step);
+    }catch(error){
+      failedOffsetRequests++;
+      statusText.textContent="Offset request failed: "+error.message;
+    }finally{
+      pendingOffsetRequests--;
+    }
+  }
+  sendingOffsetCommand=false;
+  if(pendingOffsetRequests===0){
+    reconcileOffsetRequests(saveStatusRequest,failedOffsetRequests>0);
+  }
+}
+jointCards.forEach(card=>{
+  const joint=card.dataset.joint;
+  const buttons=card.querySelector(".steps");
+  offsetSteps.forEach(step=>{
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=(step>0?"+":"")+step;
+    button.setAttribute("aria-label","Adjust "+card.dataset.label+" offset by "+
+      (step>0?"+":"")+step+" degrees");
+    button.addEventListener("click",()=>saveStep(joint,step,card));
+    buttons.appendChild(button);
+  });
+  card.querySelectorAll("button").forEach(button=>button.disabled=true);
+});
+loadOffsets().then(()=>{
+  statusText.textContent="Ready";
+  jointCards.forEach(card=>card.querySelectorAll("button").forEach(button=>button.disabled=false));
+}).catch(error=>{statusText.textContent="Unable to load joint offsets: "+error.message;});
+</script></body></html>

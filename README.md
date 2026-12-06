@@ -20,21 +20,24 @@ Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project
 └── README.md             # This file
 ```
 
-## Embedded Web Pages
+## Firebase Web Application
 
-The static Playground, Actions, Acts, Calibration, and Settings pages live in
-`lib/chiko_wifi/web_pages/`. PlatformIO gzips them into a generated header
-during the build and serves them with `Content-Encoding: gzip`; edit the HTML
-sources rather than generated build output.
+The Playground, Actions, Acts, Calibration, and Settings pages are hosted by
+Firebase Hosting from `WebServer/public/`. They use Firebase Authentication
+and Realtime Database to send commands and store robot configuration. The
+ESP32 authenticates to Firebase and polls for commands; its local access point
+serves only the Wi-Fi provisioning page needed when no configured network is
+available. See [`WebServer/README.md`](WebServer/README.md) for Firebase setup.
 
 Acts are ordered sequences of saved custom actions. Each step can choose its
 loop count and whether to run that action's Enter and Exit routines. Acts can
 also be assigned to Playground direction or custom buttons.
 
-The Settings page includes a global joint-speed limit of 100-720 degrees per second,
-per-joint angle limits, Wi-Fi startup mode, captive-portal behavior, and
-configurable power-button stop/sleep behavior. The power button can stop
-actions on press and use a configurable hold duration for deep sleep and wake.
+The cloud Settings page includes a global joint-speed limit of 100-720 degrees
+per second, per-joint angle limits, and configurable power-button stop/sleep
+behavior. Wi-Fi credentials are configured only from the robot's local
+access-point setup page. The power button can stop actions on press and use a
+configurable hold duration for deep sleep and wake.
 Existing settings are migrated automatically when the stored format is upgraded.
 Actions and Acts can be copied; new actions have double-tap triggers disabled
 until explicitly enabled. The Actions editor can expand or collapse all
