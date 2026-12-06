@@ -2,10 +2,11 @@
   "use strict";
 
   const icons = new Set([
-    "draw", "edit", "erase", "add", "copy", "delete", "left", "right", "up", "down",
+    "draw", "edit", "erase", "fill", "add", "copy", "delete", "left", "right", "up", "down",
     "play", "stop", "exit", "load", "new", "save", "signOut", "cancel",
     "addRobot", "addEyes", "addFace", "link", "retry", "expand", "collapse",
-    "scale", "wifiStrong", "wifiFair", "wifiWeak",
+    "scale", "separator", "drag", "joint", "eyes", "resetPose",
+    "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal", "wifiStrong", "wifiFair", "wifiWeak",
     "wifiUnknown", "wifiOff", "powerOn", "powerOff",
   ]);
   const aliases = { clear: "delete", remove: "delete", run: "play", addJoint: "add" };

@@ -496,6 +496,7 @@ async function loadPlaygroundActions(){
   }
 }
 async function runPlaygroundAction(index){
+  if(index===runningActionIndex)return stopActivePlaygroundAction();
   try{
     const response=await fetch("/api/actions/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -509,6 +510,7 @@ async function runPlaygroundAction(index){
   }catch(error){actionStatus.textContent="Action failed: "+error.message;}
 }
 async function runPlaygroundAct(index){
+  if(index===runningActIndex)return stopActivePlaygroundAction();
   try{
     const response=await fetch("/api/acts/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},

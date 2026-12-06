@@ -3,12 +3,6 @@
     "site": "chiko",
     "public": "public",
     "cleanUrls": true,
-    "rewrites": [
-      {
-        "source": "/backend/manage",
-        "function": { "functionId": "manageRobot", "region": "us-central1" }
-      }
-    ],
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -36,8 +30,5 @@
   },
   "database": {
     "rules": "database.rules.json"
-  },
-  "functions": {
-    "source": "functions"
   }
 }

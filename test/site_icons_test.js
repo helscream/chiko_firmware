@@ -61,9 +61,10 @@ function checkReference(markup) {
   const asset = fs.readFileSync(path.join(publicDir, "assets", match[1]), "utf8");
   assert.ok(asset.includes(`id="${match[2]}"`), `Missing target: ${match[1]}#${match[2]}`);
 }
-for (const name of ["draw", "edit", "erase", "add", "copy", "delete", "left", "right", "up", "down",
+for (const name of ["draw", "edit", "erase", "fill", "add", "copy", "delete", "left", "right", "up", "down",
   "play", "stop", "exit", "load", "new", "save", "signOut", "cancel", "addRobot", "addEyes",
-  "addFace", "link", "retry", "expand", "collapse", "scale",
+  "addFace", "link", "retry", "expand", "collapse", "scale", "separator", "drag", "joint", "eyes", "resetPose",
+  "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
   "wifiStrong", "wifiFair", "wifiWeak", "wifiUnknown", "wifiOff", "powerOn", "powerOff"]) {
   checkReference(context.window.ChikoIcons.svg(name));
 }

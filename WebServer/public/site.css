@@ -22,6 +22,7 @@
   --battery-yellow-outline: #805100;
   --battery-red: #b62d42;
   --warning: #805100;
+  --status-offline: #b65b00;
   --routine-enter: #006f9b;
   --routine-loop: #6a40ad;
   --routine-exit: #ae3453;
@@ -58,6 +59,7 @@
     --battery-yellow-outline: #ffd18a;
     --battery-red: #f47786;
     --warning: #ffd18a;
+    --status-offline: #ffad52;
     --routine-enter: #38bdf8;
     --routine-loop: #a78bfa;
     --routine-exit: #fb7185;
@@ -73,6 +75,7 @@
 }
 
 * { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--chiko-strip-height, 0px) + 12px); }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
@@ -101,18 +104,18 @@ svg.inline-icon {
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
 
-#chiko-account-bar {
+#chiko-account-bar { display: contents; }
+.chiko-account-heading, .chiko-dashboard-strip {
   width: min(100% - 28px, 1200px); margin: 14px auto 0; padding: 16px;
   border: 1px solid var(--border-subtle); border-radius: 20px;
   background: var(--surface); box-shadow: var(--shadow);
   color: var(--muted); font: 14px system-ui, sans-serif;
 }
-.chiko-account-heading, .chiko-account-actions, .chiko-dashboard-strip {
+.chiko-account-heading, .chiko-account-actions, .chiko-dashboard-content {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
 }
 .chiko-account-heading { justify-content: space-between; gap: 12px 20px; }
 .chiko-account-actions { justify-content: flex-end; flex: 1 1 420px; min-width: 0; }
-#chiko-account-email { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chiko-account-bar button, #chiko-robot-select {
   min-height: 44px; max-width: 100%; width: auto; padding: 8px 12px;
   border: 1px solid var(--border-subtle); border-radius: 12px;
@@ -122,10 +125,20 @@ svg.inline-icon {
   display: inline-grid; place-items: center; width: 44px; height: 44px;
   min-width: 44px; min-height: 44px; padding: 10px;
 }
-#chiko-robot-select { min-width: 150px; }
+#chiko-robot-select-wrapper { position: relative; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+#chiko-robot-select { width: 100%; min-width: 150px; padding-left: 32px; }
 .chiko-dashboard-strip {
-  gap: 8px 20px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle);
+  position: sticky; top: 0; z-index: 40; padding: 10px 16px;
+  transition: width .28s ease, padding .28s ease, border-radius .28s ease,
+    border-color .28s ease, box-shadow .28s ease;
 }
+.chiko-dashboard-strip.is-docked {
+  width: 100%; padding-left: max(16px, calc((100% - 1200px) / 2 + 16px));
+  padding-right: max(16px, calc((100% - 1200px) / 2 + 16px));
+  border-top-color: transparent; border-left-color: transparent; border-right-color: transparent;
+  border-radius: 0 0 20px 20px; box-shadow: 0 12px 32px #0002;
+}
+.chiko-dashboard-content { gap: 8px 20px; }
 #chiko-nav { display: flex; flex: 1 1 430px; gap: 3px; min-width: 0; overflow-x: auto; }
 #chiko-nav a {
   flex: 0 0 auto; display: flex; align-items: center; min-height: 44px;
@@ -139,11 +152,11 @@ svg.inline-icon {
   flex-wrap: wrap; gap: 8px; min-width: 0;
 }
 #chiko-online {
-  display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px;
-  border-radius: 999px; background: var(--control); color: var(--warning); font-size: .82rem;
+  position: absolute; z-index: 1; left: 13px; top: 50%; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--status-offline); pointer-events: none;
+  transform: translateY(-50%);
 }
-#chiko-online::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-#chiko-online[data-online="true"] { color: var(--badge-blocking); }
+#chiko-online[data-online="true"] { background: var(--badge-blocking); }
 .chiko-status-item {
   display: inline-grid; place-items: center; width: 44px; height: 44px;
   flex: 0 0 44px; border: 1px solid var(--border-subtle); border-radius: 12px;
@@ -161,8 +174,35 @@ svg.inline-icon {
 #chiko-battery[data-level="low"] { --battery-fill: var(--battery-yellow); color: var(--battery-yellow-outline); }
 #chiko-battery[data-level="critical"] { --battery-fill: var(--battery-red); color: var(--battery-red); }
 #chiko-account-bar #chiko-joints:disabled { cursor: not-allowed; opacity: .65; }
-#chiko-status-message { display: block; margin-top: 10px; font-size: .85rem; overflow-wrap: anywhere; }
+#chiko-status-message {
+  display: block; max-height: 5em; overflow-y: auto; margin-top: 10px;
+  font-size: .85rem; overflow-wrap: anywhere;
+}
 #chiko-status-message:empty { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #chiko-status-message.chiko-status-appearing {
+    animation: chiko-status-appear .32s cubic-bezier(.2, .75, .25, 1) both;
+  }
+  .chiko-dashboard-strip.chiko-status-pulse {
+    animation: chiko-status-pulse .65s ease-out;
+  }
+  @keyframes chiko-status-appear {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes chiko-status-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 transparent; }
+    35% { box-shadow: 0 0 0 5px rgba(0, 184, 230, .38); }
+  }
+}
+.editor-group-animating[hidden] { display: block !important; pointer-events: none; }
+.editor-group-animating, .editor-details-animating .command-content,
+.editor-details-animating .step-content { overflow: hidden; }
+.command[data-details-closing] summary::before, .step[data-details-closing] summary::before {
+  -webkit-mask-image: url("/assets/icons/expand.svg");
+  mask-image: url("/assets/icons/expand.svg");
+}
 
 body main button:is([data-icon="stop"], [data-icon="exit"], [data-icon="delete"], [data-icon="clear"],
   [data-action="stop"], [data-action="delete"], [data-action="remove"], [data-direction="stop"], .danger),
@@ -178,6 +218,117 @@ body main button:is([data-icon="add"], [data-icon="new"], [data-icon="copy"], [d
 #chiko-auth-gate #chiko-login button[data-intent="positive"] {
   border-color: var(--intent-positive); background: var(--intent-positive); color: #fff;
 }
+.editor-separator {
+  display: flex; align-items: center; gap: 6px; margin: 14px 0;
+}
+.editor-separator input {
+  flex: 0 1 180px; width: 0; min-width: 0; min-height: 36px;
+  padding: 4px; border: 0; border-radius: 0; background: transparent;
+  font-size: .85rem; color: var(--muted);
+}
+.separator-line { flex: 1 1 12px; min-width: 12px; border-top: 1px solid var(--border); }
+.separator-controls { display: flex; gap: 4px; flex: none; }
+body main .editor-separator .icon-button {
+  width: 34px; height: 40px; min-height: 40px; padding: 7px;
+  border: 0; background: transparent; color: var(--muted);
+}
+body main .editor-separator .icon-button:not(:disabled):hover { background: var(--control); }
+@media (max-width: 440px) {
+  body main .editor-separator { flex-wrap: wrap; }
+  body main .editor-separator input { flex: 1 1 100px; }
+  body main .separator-controls { margin-left: auto; }
+}
+.editor-sublevel { margin-left: 18px !important; }
+.editor-flow { position: relative; }
+.commands, .steps {
+  padding-left: 28px;
+}
+.editor-flow-links {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  overflow: visible; fill: none; stroke: var(--border); stroke-width: 1.5; pointer-events: none;
+}
+.editor-sublevel { border-left-color: var(--link) !important; }
+body main .editor-preview {
+  display: grid; place-items: center; flex: none; width: 36px; height: 40px;
+  min-height: 40px; padding: 8px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--link);
+}
+.editor-preview svg { width: 20px; height: 20px; fill: currentColor; stroke: none; }
+body main .editor-preview:not(:disabled):hover { background: var(--control); }
+body main .editor-separator .editor-preview {
+  background: var(--intent-positive); color: #fff;
+}
+body main .editor-separator .editor-preview:not(:disabled):hover {
+  background: var(--intent-positive);
+}
+body main .floating-controls button.needs-save {
+  outline: 3px solid var(--warning); outline-offset: 3px;
+}
+.editor-comment-preview {
+  display: block; margin-top: 3px; color: var(--muted); font-size: .8rem;
+  font-weight: 400; overflow-wrap: anywhere;
+}
+.editor-comment-preview:empty, details[open] .editor-comment-preview { display: none; }
+body main .editor-drag-handle {
+  display: grid; place-items: center; flex: none; width: 36px; height: 40px;
+  min-height: 40px; padding: 7px; border: 0; background: transparent;
+  color: var(--muted); cursor: grab; touch-action: none;
+}
+.editor-drag-handle svg { width: 20px; height: 20px; }
+body main .editor-drag-handle:active { cursor: grabbing; }
+.editor-dragging { opacity: .5; }
+.editor-drop-before { box-shadow: 0 -3px 0 var(--link); }
+.editor-drop-after { box-shadow: 0 3px 0 var(--link); }
+@media (max-width: 420px) {
+  .actions .command summary {
+    display: grid; grid-template-columns: 16px minmax(0, 1fr) 36px;
+  }
+  .actions .command summary::before { grid-column: 1; grid-row: 2; }
+  .actions .command-type-icon { grid-column: 1; grid-row: 1; }
+  .actions .command-number { grid-column: 2; grid-row: 1; overflow-wrap: anywhere; }
+  .actions .blocking-state { grid-column: 2; grid-row: 2; justify-self: start; }
+  .actions .editor-drag-handle { grid-column: 4; grid-row: 1 / span 2; }
+  .actions .editor-preview { grid-column: 3; grid-row: 1 / span 2; }
+}
+.floating-controls {
+  position: fixed; right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom)); z-index: 20;
+  display: flex; gap: 8px; align-items: center;
+}
+body main .floating-controls button.chiko-icon {
+  width: 56px; height: 56px; border-radius: 50%; box-shadow: var(--shadow);
+}
+body main .floating-controls button svg { width: 26px; height: 26px; }
+body main .floating-controls button[data-icon="resetPose"] {
+  background: #b65b00; border-color: #b65b00; color: #fff;
+}
+body main input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; display: inline-block;
+  position: relative; flex: none; width: 42px !important; height: 24px;
+  min-height: 24px !important; padding: 0; margin: 0;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--control); cursor: pointer;
+  transition: background-color .2s, border-color .2s;
+}
+body main .command label input[type="checkbox"] { margin: 0; }
+body main input[type="checkbox"]::before {
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--muted);
+  transition: transform .2s, background-color .2s;
+}
+body main input[type="checkbox"]:checked { background: var(--intent-positive); border-color: var(--intent-positive); }
+body main input[type="checkbox"]:checked::before { transform: translateX(18px); background: #fff; }
+body main input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+.editor-fields:not([hidden]) { animation: editor-reveal .32s ease-out both; }
+@keyframes editor-reveal {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .editor-fields:not([hidden]) { animation: none; }
+  body main input[type="checkbox"], body main input[type="checkbox"]::before { transition: none; }
+}
+body main.actions, body main.acts, body main.settings { padding-bottom: 100px; }
 body main button:is([data-icon="save"], [data-intent="proceed"]),
 body main #playgroundControlsSettings > button[data-icon="save"],
 #chiko-auth-gate button[data-intent="proceed"],
@@ -229,10 +380,10 @@ input, select { max-width: 100%; }
   body main.actions, body main.acts, body main.settings { width: min(100%, 920px); }
 }
 @media (max-width: 420px) {
-  #chiko-account-bar { padding: 14px; }
+  .chiko-account-heading, .chiko-dashboard-strip { padding: 14px; }
   .chiko-account-actions { justify-content: flex-start; }
-  #chiko-account-email { flex: 1 1 100%; }
-  #chiko-robot-select { flex: 1 1 120px; min-width: 0; }
+  #chiko-robot-select-wrapper { flex: 1 1 120px; }
+  #chiko-robot-select { min-width: 0; }
   #chiko-robot-status { justify-content: flex-start; }
   .saved { flex-wrap: wrap; }
   .action-controls, .saved-controls { max-width: 100%; flex-wrap: wrap; }

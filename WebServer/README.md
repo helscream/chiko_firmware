@@ -51,7 +51,7 @@ percentage.
    Email/Password sign-in is enabled; configure Firebase's abuse protections
    and password policy for your deployment.
 4. Create a Realtime Database. A signed-in user can claim an unclaimed robot
-   once; the owner can then grant access to existing, verified accounts.
+   once; admins can invite accounts by their verified email address.
 5. In the repository root, copy
    `include/chiko_firebase_config.local.example.h` to
    `include/chiko_firebase_config.local.h`. Fill in the Web API key and
@@ -68,7 +68,7 @@ percentage.
 8. Deploy the site and database rules from this folder:
 
    ```sh
-   firebase deploy --only hosting,database,functions
+   firebase deploy --only hosting,database
    ```
 
 **ID-only claiming is a bearer-credential flow:** anyone who sees an
@@ -85,26 +85,66 @@ provider, sign in with the existing method.
 ## Sharing a robot
 
 The original owner is an admin and cannot be removed or demoted. In Settings,
-admins add an existing account by email and choose member or admin. Email/password
-users can request a verification email on the Add robot screen or in Settings;
-open the email and sign in again before an admin adds the account. Adding an
-account does not send an invitation, so notify the person separately.
+admins enter the exact email address used by the recipient's account and choose
+member or admin. The recipient verifies that email, signs in again and enters the
+robot ID using **Add robot**. No email is sent automatically; share the robot ID
+with the intended recipient separately. Email addresses must match exactly.
 
 Admins can change settings and edit or delete everyone's creations. Members can
 play content and create their own actions, Acts and faces, but can edit or delete
 only their own. Existing creations without an author belong to the original
 owner. Removing access does not delete the person's creations. A member can
 also use Add robot with the robot ID to repair a missing robot-list entry after
-the admin has granted access.
+the admin has granted access. Revoking an invitation immediately removes its
+access, even if an old index entry remains. Legacy membership records continue
+to work; if an account has both a legacy membership and an invitation, remove
+both entries to revoke all access.
 
-The management endpoint uses Cloud Functions and the Admin SDK for trusted
-mutations. Deploy the site, database rules and Functions together: deploying
-only part of the change can break access or leave older clients incompatible.
-Cloud Functions deployment requires an eligible billing plan and can incur
-usage charges. The account robot list is a separate index; a network failure
-after a permission change can leave it out of sync. The UI reports that
-failure so an admin can retry the operation. Database permissions use the
-robot's membership, not this index, so a stale entry does not grant access.
+The dashboard writes directly to Realtime Database. Rules enforce roles,
+creation ownership, action and face limits, and atomic face revision changes.
+The dashboard and firmware validate the compressed face encoding; database
+rules cannot decode and verify its bitmap contents. Only share access with
+trusted people: a user bypassing the dashboard can submit malformed compressed
+frames, which the robot rejects during synchronization.
+
+### Migration from the earlier backend
+
+Back up the database before migrating. Build and install the new firmware on
+each robot first, then wait for it to connect and publish its capabilities.
+Disable or delete any previously deployed management endpoint before deploying
+Hosting and database rules together; this causes a brief interruption in
+management operations during the cutover. The dashboard refuses to change
+actions, Acts or faces until the corresponding new firmware is connected.
+An admin's first action or Act change upgrades that robot's collections;
+members must wait for an admin to make this change. Existing actions, Acts,
+faces and legacy memberships remain in place. Action and Act slots can become
+sparse; the new firmware and dashboard compact them in the same order. Deleted
+faces leave revisioned tombstones so offline copies can be removed safely.
+
+Deploying Hosting and rules does not remove an old deployed management endpoint.
+An administrator must remove it separately from the cloud project; its
+privileged writes bypass the new authorization and revision checks.
+Do not flash or deploy the isolated test build, which uses a local build counter.
+
+To test account sharing locally, start the Authentication and Realtime Database
+emulators for the `demo-chikobot` project. With their default
+ports, run the following from the repository root in PowerShell:
+
+```powershell
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIREBASE_DATABASE_EMULATOR_HOST = '127.0.0.1:9000'
+$env:CHIKO_DATABASE_NAMESPACE = 'demo-chikobot'
+node --test --test-concurrency=1 test\auth_flow_test.js test\database_access_test.js test\direct_database_access_test.js
+```
+
+The tests load the local database rules and replace their named test robots in
+the emulator. Never point them at a production service. They exercise email
+sign-up, verification, invitation linking and revocation; they do not verify a
+real Google consent pop-up or the production provider configuration.
+
+Rules are generated from `generate-database-rules.js`; run
+`node WebServer\generate-database-rules.js` from the repository root after
+changing the generator, and test the resulting rules before deployment.
 
 The `chiko_main` PlatformIO environment explicitly adds the ESP32 framework's
 `Networking` library and resolves its `Network.h` include directory at build
@@ -146,14 +186,16 @@ Firebase SDK from Firebase Hosting.
 ## Data model
 
 - `/robots/{robotId}/ownerUid`: set once when a signed-in user claims the robot
-- `/robots/{robotId}/members/{userUid}`: account roles managed by admins
+- `/robots/{robotId}/members/{userUid}`: legacy account roles managed by admins
+- `/robots/{robotId}/invitations/{encodedEmail}`: admin-managed email invitations
 - `/robots/{robotId}/deviceUid`: ESP32 registration marker required before a
   robot can be claimed
-- `/users/{userUid}/robotIds/{robotId}`: that user's robot list
+- `/users/{userUid}/robotIds/{robotId}`: that user's robot list; invitation
+  entries contain the encoded email key and are checked against the live invitation
 - `/robots/{robotId}/config`: saved actions, Acts, settings, and Playground
   bindings
-- `/robots/{robotId}/faceMeta` and `/faceData`: face revisions, frame timing,
-  and compressed bitmap frames
+- `/robots/{robotId}/faceMeta` and `/faceData`: atomically updated face
+  revisions, frame timing, and compressed bitmap frames; deletions retain tombstones
 - `/robots/{robotId}/commands`: commands queued by the hosted pages and
   consumed by the ESP32
 - `/robots/{robotId}/results`: command acknowledgments
@@ -166,12 +208,85 @@ SSIDs and passwords remain on-device and are never written to Realtime
 Database. A robot must have internet access for cloud control; its local
 access-point page is only for network provisioning.
 
+The dashboard navigation, robot selector, and robot status stay visible while
+scrolling, smoothly docking at the top of the page. The selector's dot shows
+online or offline status; hover over it for details. Page status messages also
+appear in this strip with a brief pulse for new messages, and Settings has a
+floating Save button. Status and editor collapse animations respect the system's
+reduced-motion preference.
+
+## Action and Act editors
+
+Use separators to group subsequent commands or Act steps up to the next
+separator. A separator can have a description and can collapse or expand its
+group; moving or removing it changes the group boundaries. Each command or
+step can also have an optional comment shown in its collapsed summary. These
+are editor metadata, not robot commands, and are saved and copied with the item.
+Each Action routine has controls to collapse or expand all its commands and
+separator groups independently of the other routines.
+Command summaries show the command type and, for joint movements, their speed.
+The inline tree connects each routine or Act to its groups and ordered items.
+Play on a command or separator runs the current selection once, without saving
+it or automatically running the rest of the Action. Act step and group Play
+uses the saved referenced Actions with the editor's current loop, Enter and
+Exit options. Empty groups cannot be played. These previews require updated
+firmware and database rules; older firmware rejects them.
+Drag the handle on a command or Act step to reorder it within its routine or
+Act, including across separator boundaries. Use the handle's arrow keys or
+the move buttons for keyboard reordering; Escape cancels an active drag.
+Separators can also be reordered: an expanded separator moves alone, while a
+collapsed separator moves with its commands or steps through the next separator.
+Moving a separator changes the group boundaries at its destination.
+Collapsing a group does not change execution. Each routine or Act supports up
+to 12 separators; descriptions and comments can each be up to 80 characters,
+with 512 characters total for the item's serialized metadata including
+positions. The floating Save button keeps the item open for further editing;
+use New in the editor to start another item. The editor opens when creating,
+editing or copying an item and closes on Cancel.
+
+Deploy Hosting and the generated database rules together for this feature.
+The robot ignores the editor metadata; it is included in configuration
+downloads but is not stored in the robot's action or Act routines.
+
+The editor has floating Play, Reset and Save controls. Whole-item Play uses the
+saved item and is disabled for an edited Action or Act until changes are saved;
+the Save button is highlighted while changes are pending. Play changes to Stop
+for any active or unconfirmed routine and when the reported state is stale.
+Play is disabled until a recent status is available. Reset requests a stop,
+runs the current routine's Exit, then moves all joints to zero at 50% speed.
+Reset does not enable joint power and is rejected if the joints are disabled
+or another non-Action motion is active. Stop can cancel a pending reset before
+the robot begins processing its zero movement; once processing begins, Stop
+does not guarantee cancellation. Reset requires updated firmware and database rules.
+An unconfirmed start or reset may still have
+run; an unconfirmed Stop does not mean the robot stopped. Stop interrupts the
+current routine and then runs its configured Exit routine, which can move the
+joints. Already commanded joint movements can continue until they finish or
+an Exit command changes their targets. An Action command/group preview has no
+automatic Exit routine; an Act preview uses the current step's Exit behavior.
+An Action selection leaves its final eye or face state visible after completion.
+When enabled in Settings, the physical
+power button requests the same local stop without relying on Wi-Fi. Cloud
+control depends on the network and must not be treated as an emergency stop.
+Neither stop is a safety interlock: a previously queued cloud start can still
+run after a physical stop, and commands from different clients can race.
+
 ## Face Painter
 
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
-left/right and top/bottom symmetry, drawing, erasing, frame duplication,
-reordering, timing, and a local animation preview. Each robot has six face
-slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
+an always-visible pixel grid, symmetry guides, left/right and top/bottom symmetry,
+drawing, erasing, flood fill, frame duplication,
+reordering, timing, and a local animation preview.
+The preview timeline shows frames in duration proportion; its playhead follows
+Enter, repeats Loop, and moves to Exit when Preview exit is pressed. The timeline
+uses the same snapshot as the running preview, so edits appear after it ends or
+is restarted.
+The pencil and eraser offer icon buttons for square, horizontal rectangular, and
+two diagonal 1:3 brushes. The size slider sets brush thickness from 1 to 16 pixels; diagonal
+brushes are rasterized onto the pixel grid. The snapped brush preview is clipped
+at the canvas edges. Fill affects only enclosed unlit
+areas; areas connected to the canvas edge are left unchanged.
+Each robot has six face slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
 required. Without Loop frames, the last Enter frame stays visible until Exit.
 Editor and account icon buttons have accessible names and hover tooltips;
@@ -216,6 +331,13 @@ event stream rather than waiting for its normal polling interval. The browser
 continues to use the Firebase SDK and the existing queue and result paths.
 Commands from the stream are persisted before execution, just like commands
 recovered through polling.
+While a command result is awaiting publication, the robot checks the queue for
+an explicit Stop and handles it separately without re-executing the pending
+command. Before acknowledging that Stop, the robot removes earlier queued
+Action and Act starts; their callers will see an unconfirmed command. Firebase
+push-key ordering depends on client clocks, so this is not a guarantee across
+unsynchronized clients. Stop still cannot reach the robot if its network
+connection fails.
 
 To limit peak TLS memory, the robot closes the stream before executing a
 command or making configuration, state, and result requests, then reconnects.
@@ -223,6 +345,9 @@ The initial stream snapshot recovers commands queued while it was disconnected.
 If streaming fails or an event exceeds the bounded parser buffer, the robot
 falls back to polling and periodically retries streaming. A slow or failed
 HTTPS request can still delay commands; this is not a hard real-time transport.
+The local Wi-Fi setup server runs only in access-point mode, freeing its task
+stack for TLS while the robot is connected to a network. TLS failures can still
+prevent cloud commands, including Stop, from reaching the robot.
 
 The firmware trusts Google's WR1 intermediate in addition to its roots to
 reduce peak TLS verification memory for the current database certificate chain.

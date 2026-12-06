@@ -67,7 +67,7 @@
         <label>Role<select name="role"><option value="member">Member</option><option value="admin">Admin</option></select></label>
         <button data-icon="add" data-intent="positive" type="submit">Add user</button>
       </form>
-      <p>Accounts must exist and have a verified email. Adding someone does not send an invitation; let them know separately.</p>
+      <p>Enter the exact email address used by the account. The recipient must verify their email and enter the robot ID under Add robot. No email is sent automatically.</p>
       <p id="access-status" role="status">Loading access…</p>
       <button id="verify-email" type="button" hidden>Send verification email</button>
     </section>
@@ -127,7 +127,9 @@
           <input name="powerButtonHoldSeconds" type="number" min="1" max="30" step="1" required>
         </label>
       </section>
-      <button id="save-settings" data-icon="save" type="submit">Save settings</button>
+      <div class="floating-controls">
+        <button id="save-settings" data-icon="save" type="submit" disabled>Save settings</button>
+      </div>
     </form>
     <p id="settings-status" role="status">Loading settings…</p>
   </main>
@@ -211,7 +213,7 @@
         const remove=document.createElement("button");remove.type="button";
         ChikoIcons.set(remove,"delete","Remove "+member.email);
         remove.dataset.intent="negative";
-        role.disabled=remove.disabled=uid===data.uid;
+        role.disabled=remove.disabled=uid===data.uid || (uid.startsWith("invitation:") && member.email===data.email);
         async function change(action){
           role.disabled=remove.disabled=true;accessStatus.textContent="Updating access…";
           try{await updateAccess(member.email,role.value,action,uid);await loadAccess();accessStatus.textContent="Access updated.";}

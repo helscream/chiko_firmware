@@ -8,7 +8,11 @@
   let loadedRevision = null;
   let editGeneration = 0;
   let faces = Array(6).fill(null), drawingPointer = null, lastPoint = null;
+  let activeBrush = null;
+  let brushShape = "square";
+  let brushKey = "", brushOffsets = [];
   let previewTimer = null, previewState = null;
+  let previewFrameRequest = null, timelineFrames = [], timelinePlayhead = null;
 
   function current() { return phases[phase][frame] || null; }
   function markDirty() { dirty = true; editGeneration++; updateSize(); }
@@ -25,7 +29,9 @@
     for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
       const on = pixels && (pixels[y * 16 + (x >> 3)] & (1 << (x & 7)));
       const index = (y * 128 + x) * 4;
-      image.data[index] = image.data[index + 1] = image.data[index + 2] = on ? 255 : 0;
+      image.data[index] = 0;
+      image.data[index + 1] = on ? 184 : 0;
+      image.data[index + 2] = on ? 230 : 0;
       image.data[index + 3] = 255;
     }
     context.putImageData(image, 0, 0);
@@ -55,18 +61,16 @@
     $("moveLater").disabled = !item || frame >= phases[phase].length - 1;
     $("addFrame").disabled = phases[phase].length >= 8;
     updateSize();
+    if (!previewState) renderTimeline(phases);
   }
-  function pixel(x, y, on) {
-    const item = current();
-    if (!item || x < 0 || y < 0 || x >= 128 || y >= 64) return;
-    const index = y * 16 + (x >> 3), mask = 1 << (x & 7);
-    if (on) item.pixels[index] |= mask;
-    else item.pixels[index] &= ~mask;
-  }
-  function mirroredPixel(x, y) {
-    const xs = $("mirrorX").checked ? [x, 127 - x] : [x];
-    const ys = $("mirrorY").checked ? [y, 63 - y] : [y];
-    xs.forEach((px) => ys.forEach((py) => pixel(px, py, tool === "draw")));
+  function selectedBrush() {
+    const shape = brushShape, size = Number($("brushScale").value);
+    const key = `${shape}:${size}`;
+    if (key !== brushKey) {
+      brushOffsets = window.ChikoFacePainterTools.brushOffsets(shape, size);
+      brushKey = key;
+    }
+    return brushOffsets;
   }
   function stroke(from, to) {
     let x = from.x, y = from.y;
@@ -74,7 +78,9 @@
     const dy = -Math.abs(to.y - y), sy = y < to.y ? 1 : -1;
     let error = dx + dy;
     for (;;) {
-      mirroredPixel(x, y);
+      window.ChikoFacePainterTools.stamp(current().pixels, x, y,
+        activeBrush, tool === "draw",
+        $("mirrorX").checked, $("mirrorY").checked);
       if (x === to.x && y === to.y) break;
       const twice = 2 * error;
       if (twice >= dy) { error += dy; x += sx; }
@@ -88,28 +94,67 @@
     return { x: Math.max(0, Math.min(127, Math.floor((event.clientX - bounds.left) * 128 / bounds.width))),
       y: Math.max(0, Math.min(63, Math.floor((event.clientY - bounds.top) * 64 / bounds.height))) };
   }
+  function showPixelCursor(event) {
+    const bounds = drawing.getBoundingClientRect();
+    const cursor = $("pixelCursor");
+    cursor.hidden = !current() || event.clientX < bounds.left || event.clientX >= bounds.right ||
+      event.clientY < bounds.top || event.clientY >= bounds.bottom;
+    if (!cursor.hidden) {
+      const selected = point(event);
+      const offsets = tool === "fill" ? [[0, 0]] : (activeBrush || selectedBrush());
+      $("pixelCursorPath").setAttribute("d", offsets.map(([dx, dy]) =>
+        `M${selected.x + dx} ${selected.y + dy}h1v1h-1z`).join(""));
+    }
+  }
+  function fill(start) {
+    const item = current();
+    if (window.ChikoFacePainterTools.fill(item.pixels, start.x, start.y,
+      $("mirrorX").checked, $("mirrorY").checked)) {
+      paintCanvas(drawing, item.pixels); markDirty(); setStatus("");
+    } else setStatus("Select an enclosed, unlit area to fill.");
+  }
   drawing.addEventListener("pointerdown", (event) => {
     if (!current() || drawingPointer !== null || event.button > 0) return;
-    event.preventDefault(); drawingPointer = event.pointerId;
+    event.preventDefault();
+    showPixelCursor(event);
+    if (tool === "fill") { fill(point(event)); return; }
+    activeBrush = selectedBrush();
+    setStatus("");
+    drawingPointer = event.pointerId;
     drawing.setPointerCapture(event.pointerId);
     lastPoint = point(event); stroke(lastPoint, lastPoint);
   });
   drawing.addEventListener("pointermove", (event) => {
+    showPixelCursor(event);
     if (event.pointerId !== drawingPointer) return;
     const next = point(event); stroke(lastPoint, next); lastPoint = next;
   });
   function endStroke(event) {
-    if (event.pointerId === drawingPointer) { drawingPointer = null; lastPoint = null; }
+    if (event.pointerId === drawingPointer) { drawingPointer = null; lastPoint = null; activeBrush = null; }
+    if (event.pointerType === "touch" || event.type === "pointercancel")
+      $("pixelCursor").hidden = true;
   }
+  drawing.addEventListener("pointerleave", () => { $("pixelCursor").hidden = true; });
   drawing.addEventListener("pointerup", endStroke);
   drawing.addEventListener("pointercancel", endStroke);
   drawing.addEventListener("lostpointercapture", endStroke);
-  ["draw", "erase"].forEach((name) => $(name + "Tool").addEventListener("click", () => {
+  ["draw", "erase", "fill"].forEach((name) => $(name + "Tool").addEventListener("click", () => {
     tool = name;
-    $("drawTool").setAttribute("aria-pressed", name === "draw" ? "true" : "false");
-    $("eraseTool").setAttribute("aria-pressed", name === "erase" ? "true" : "false");
+    $("brushSize").hidden = name === "fill";
+    ["draw", "erase", "fill"].forEach(selected =>
+      $(selected + "Tool").setAttribute("aria-pressed", selected === name ? "true" : "false"));
   }));
-  $("showGrid").addEventListener("change", () => $("canvasWrap").classList.toggle("grid", $("showGrid").checked));
+  const brushShapes = ["square", "rectangle", "diagonal", "reverse-diagonal"];
+  brushShapes.forEach(shape => $("brush-shape-" + shape).addEventListener("click", () => {
+    brushShape = shape;
+    brushShapes.forEach(selected => $("brush-shape-" + selected)
+      .setAttribute("aria-pressed", selected === shape ? "true" : "false"));
+  }));
+  $("brushScale").addEventListener("input", () => {
+    $("brushSizeValue").textContent = $("brushScale").value;
+  });
+  ["X", "Y"].forEach(axis => $("mirror" + axis).addEventListener("change", () =>
+    $("canvasWrap").classList.toggle("mirror-" + axis.toLowerCase(), $("mirror" + axis).checked)));
   $("clearFrame").addEventListener("click", () => {
     if (current()) { current().pixels.fill(0); markDirty(); render(); }
   });
@@ -146,25 +191,85 @@
       return;
     }
     current().duration = duration; markDirty(); setStatus("");
+    if (!previewState) renderTimeline(phases);
   });
   $("faceName").addEventListener("input", markDirty);
 
-  function stopPreviewTimer() { if (previewTimer !== null) clearTimeout(previewTimer); previewTimer = null; }
+  function renderTimeline(source) {
+    const track = $("timelineTrack"), names = ["Enter", "Loop", "Exit"];
+    const total = source.flat().reduce((sum, item) => sum + item.duration, 0);
+    track.replaceChildren();
+    track.style.width = `${Math.min(3000, Math.max(320, total * .08))}px`;
+    timelineFrames = source.map((items, phaseIndex) => items.map((item, index) => {
+      const cell = document.createElement("div");
+      cell.className = "timeline-frame";
+      cell.dataset.phase = String(phaseIndex);
+      cell.style.flex = `${item.duration} 1 0`;
+      cell.setAttribute("role", "listitem");
+      cell.setAttribute("aria-label", `${names[phaseIndex]} frame ${index + 1}, ${item.duration} milliseconds`);
+      cell.title = `${names[phaseIndex]} ${index + 1}: ${item.duration} ms`;
+      const label = document.createElement("span");
+      label.textContent = `${names[phaseIndex]} ${index + 1}`;
+      const duration = document.createElement("span");
+      duration.textContent = `${item.duration} ms`;
+      cell.append(label, duration);
+      track.appendChild(cell);
+      return cell;
+    }));
+    if (!total) {
+      const empty = document.createElement("span");
+      empty.className = "timeline-empty";
+      empty.textContent = "No frames yet.";
+      track.appendChild(empty);
+    }
+    timelinePlayhead = document.createElement("span");
+    timelinePlayhead.className = "timeline-playhead";
+    timelinePlayhead.hidden = true;
+    timelinePlayhead.setAttribute("aria-hidden", "true");
+    track.appendChild(timelinePlayhead);
+  }
+  function stopPreviewTimer() {
+    if (previewTimer !== null) clearTimeout(previewTimer);
+    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
+    previewTimer = null;
+    previewFrameRequest = null;
+  }
+  function movePlayhead(phaseIndex, index, duration) {
+    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
+    const cell = timelineFrames[phaseIndex][index], track = $("timelineTrack");
+    track.querySelectorAll(".is-playing").forEach(element => element.classList.remove("is-playing"));
+    cell.classList.add("is-playing");
+    timelinePlayhead.hidden = false;
+    const start = performance.now();
+    function tick(now) {
+      const bounds = cell.getBoundingClientRect(), trackBounds = track.getBoundingClientRect();
+      const progress = Math.min(1, Math.max(0, (now - start) / duration));
+      const left = bounds.left - trackBounds.left + bounds.width * progress;
+      timelinePlayhead.style.left = `${left}px`;
+      const scroll = $("timelineScroll");
+      if (left < scroll.scrollLeft || left > scroll.scrollLeft + scroll.clientWidth)
+        scroll.scrollLeft = Math.max(0, left - scroll.clientWidth / 2);
+      previewFrameRequest = progress < 1 ? requestAnimationFrame(tick) : null;
+    }
+    tick(start);
+  }
   function previewStep() {
     if (!previewState) return;
+    previewTimer = null;
     const state = previewState;
     for (let attempts = 0; attempts < 3; attempts++) {
       const items = state.phases[state.phase];
       if (state.index < items.length) {
-        const item = items[state.index++];
+        const index = state.index++, item = items[index];
         paintCanvas(preview, item.pixels);
+        movePlayhead(state.phase, index, item.duration);
         previewTimer = setTimeout(previewStep, item.duration);
         return;
       }
       if (state.phase === 0) { state.phase = 1; state.index = 0; }
       else if (state.phase === 1 && items.length) state.index = 0;
       else if (state.phase === 1) return;
-      else { previewState = null; return; }
+      else { stopPreviewTimer(); previewState = null; renderTimeline(phases); return; }
     }
   }
   $("previewStart").addEventListener("click", () => {
@@ -174,6 +279,7 @@
     stopPreviewTimer();
     previewState = { phase: 0, index: 0,
       phases: phases.map((items) => items.map((item) => ({ duration: item.duration, pixels: item.pixels.slice() }))) };
+    renderTimeline(previewState.phases);
     previewStep();
   });
   $("previewStop").addEventListener("click", () => {
