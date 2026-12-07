@@ -6,6 +6,4 @@ void setup() {
   initilize_chikobot();
 }
 
-void loop() {
-  pollChikoPowerButton();
-}
+void loop() {}

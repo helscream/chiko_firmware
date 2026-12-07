@@ -20,10 +20,7 @@ border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
 .steps{margin:14px 0}.step{margin:10px 0;border:1px solid var(--border);border-radius:12px;
 background:var(--bg)}.step summary{display:flex;align-items:center;gap:8px;padding:12px;
 cursor:pointer;list-style:none;font-weight:700}.step summary::-webkit-details-marker{display:none}
-.step summary:before{content:"";display:inline-block;width:1em;height:1em;flex:none;
-background:currentColor;-webkit-mask:url("/assets/icons/expand.svg") center/contain no-repeat;
-mask:url("/assets/icons/expand.svg") center/contain no-repeat;color:var(--link)}
-.step[open] summary:before{-webkit-mask-image:url("/assets/icons/collapse.svg");mask-image:url("/assets/icons/collapse.svg")}
+.step summary:before{content:"▸";color:var(--link)}.step[open] summary:before{content:"▾"}
 .step-number{flex:1;min-width:0;overflow-wrap:anywhere}
 .step-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:0 12px 12px}
 .step-content .wide{grid-column:1/-1}
@@ -44,27 +41,20 @@ stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 </style></head><body><main class="acts">
 <h1>Acts</h1>
 <p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
-<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs">Loading...</div></section>
-<section class="panel" id="actEditor"><div class="section-heading"><h2>Act editor</h2>
-<button id="newAct" data-icon="new" type="button">New Act</button></div>
-<div id="actEditorFields" class="editor-fields" hidden>
+<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div>
+<button id="newAct" data-icon="new" type="button">New Act</button></div><div id="savedActs">Loading...</div></section>
+<section class="panel" id="actEditor"><h2>Act editor</h2>
 <label for="actName">Act name</label>
 <input id="actName" maxlength="24" pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
-<div class="editor-flow"><div id="actSteps" class="steps"></div></div>
+<div id="actSteps" class="steps"></div>
 <div class="toolbar"><button id="addStep" data-icon="add" type="button">Add action</button>
-<button id="addSeparator" data-icon="separator" type="button">Add group separator</button>
+<button id="addSeparator" data-icon="separator" type="button">Add separator with comment</button>
+<button id="saveAct" class="primary floating-save" data-icon="save" type="button">Save Act</button>
 <button id="cancelEdit" data-icon="cancel" type="button" hidden>Cancel edit</button></div>
-</div>
 <p id="actStatus" class="status" role="status"></p></section>
-<div class="floating-controls">
-<button id="runEditedAct" data-icon="play" type="button">Play saved Act</button>
-<button id="resetActPose" data-icon="resetPose" type="button">Reset joints to zero</button>
-<button id="saveAct" class="primary" data-icon="save" type="button" hidden>Save Act</button>
-</div>
 </main>
 <script src="/icons.js"></script>
 <script src="/editor-separators.js"></script>
-<script src="/editor-playback.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
@@ -75,11 +65,8 @@ stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100;
 const actStatus=document.getElementById("actStatus");
 const stepRoot=document.getElementById("actSteps");
-window.ChikoSeparators.linkFlow(stepRoot);
 let actions=[],acts=[],editingIndex=-1,runningActIndex=-1,runningActionIndex=-1;
-let saving=false,refreshNeeded=false,statusFresh=false,resetPending=false;
-let actBaseline=null,actDirty=false;
-const playback=new window.ChikoEditorPlayback();
+let stopRequested=false,saving=false,refreshNeeded=false;
 function iconButton(kind,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
@@ -88,7 +75,6 @@ function iconButton(kind,label,handler){
   button.addEventListener("click",handler);return button;
 }
 function updateStepSummaries(){
-  window.ChikoSeparators.updateGroups(stepRoot);
   let stepIndex=0;
   [...stepRoot.children].forEach((row,index)=>{
     if(!row.dataset.separator){
@@ -96,44 +82,20 @@ function updateStepSummaries(){
       const count=row.querySelector('input[type="number"]').value;
       const enter=row.querySelector('[data-option="enter"]').checked;
       const exit=row.querySelector('[data-option="exit"]').checked;
-      row.querySelector(".editor-item-title").textContent=
+      row.querySelector(".step-number").textContent=
         "Step "+(++stepIndex)+" · "+name+" · "+count+" loop(s) · "+
         (enter?"Enter":"No Enter")+" · "+(exit?"Exit":"No Exit");
-      row.querySelector(".editor-comment-preview").textContent=row.querySelector(".editor-command-comment").value.trim();
     }
-    row.querySelector('[data-move="up"]').disabled=row.dataset.separator?
-      !window.ChikoSeparators.canMove(stepRoot,row,-1):index===0;
-    row.querySelector('[data-move="down"]').disabled=row.dataset.separator?
-      !window.ChikoSeparators.canMove(stepRoot,row,1):index===stepRoot.children.length-1;
+    row.querySelector('[data-move="up"]').disabled=index===0;
+    row.querySelector('[data-move="down"]').disabled=index===stepRoot.children.length-1;
   });
-  syncActDirty();
 }
-function actSnapshot(){
-  return window.ChikoEditorSnapshot([document.getElementById("actName")],[stepRoot]);
-}
-function syncActDirty(){
-  actDirty=actBaseline===null||actSnapshot()!==actBaseline;
-  const button=document.getElementById("saveAct");
-  button.classList.toggle("needs-save",actDirty);
-  window.ChikoIcons.set(button,"save",actDirty?"Save Act (unsaved changes)":"Save Act");
-  renderActs();
-}
-function makeStep(step,comment){
+function makeStep(step){
   if(actions.length===0){actStatus.textContent="Create a custom action before adding Act steps.";return;}
   if(stepRoot.querySelectorAll(".step").length>=MAX_STEPS){actStatus.textContent="An Act can contain at most "+MAX_STEPS+" steps.";return;}
   const row=document.createElement("details");row.className="step";row.open=!step;
   const summary=document.createElement("summary");
-  const number=document.createElement("span");number.className="step-number";
-  const title=document.createElement("span");title.className="editor-item-title";
-  const preview=document.createElement("span");preview.className="editor-comment-preview";
-  number.append(title,preview);
-  const play=iconButton("run","Play step once",event=>{
-    event.preventDefault();event.stopPropagation();previewSteps([row]);
-  });
-  play.classList.add("editor-preview");
-  summary.append(number,play,window.ChikoSeparators.dragHandle(stepRoot,row,()=>{
-    updateStepSummaries();actStatus.textContent="Action moved.";
-  },"action"));
+  const number=document.createElement("span");number.className="step-number";summary.appendChild(number);
   const content=document.createElement("div");content.className="step-content";
   const actionLabel=document.createElement("label");actionLabel.textContent="Custom action";
   const actionSelect=document.createElement("select");
@@ -163,10 +125,8 @@ function makeStep(step,comment){
   });down.dataset.move="down";
   const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
   remove.classList.add("danger");controls.append(up,down,remove);
-  content.append(actionLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
-  if(!step)window.ChikoSeparators.expandLastGroup(stepRoot);
+  content.append(actionLabel,loopLabel,enterLabel,exitLabel,controls);
   row.append(summary,content);stepRoot.appendChild(row);
-  window.ChikoSeparators.animateDetails(row);
   content.addEventListener("input",updateStepSummaries);
   content.addEventListener("change",updateStepSummaries);
   updateStepSummaries();
@@ -175,17 +135,16 @@ function addStepSeparator(text){
   if(stepRoot.querySelectorAll(".editor-separator").length>=window.ChikoSeparators.maxNotes){
     actStatus.textContent="An Act can contain at most 12 separators.";return;
   }
-  window.ChikoSeparators.create(stepRoot,text,updateStepSummaries,previewSteps);
+  window.ChikoSeparators.create(stepRoot,text,updateStepSummaries);
 }
-function readSteps(selected){
-  const rows=selected||[...stepRoot.querySelectorAll(".step")];
+function readSteps(){
+  const rows=[...stepRoot.querySelectorAll(".step")];
   if(rows.length===0||rows.length>MAX_STEPS)throw new Error("Add between 1 and "+MAX_STEPS+" actions.");
   return rows.map(row=>{
     const actionName=row.querySelector("select").value;
-    const loopValue=row.querySelector('input[type="number"]').value;
-    const loopCount=Number(loopValue);
+    const loopCount=Number(row.querySelector('input[type="number"]').value);
     if(!actions.some(action=>action.name===actionName)||
-       loopValue===""||!Number.isInteger(loopCount)||loopCount<0||loopCount>MAX_LOOP_COUNT)
+       !Number.isInteger(loopCount)||loopCount<0||loopCount>MAX_LOOP_COUNT)
       throw new Error("Choose an existing action and use a loop count from 0 to "+MAX_LOOP_COUNT+".");
     const runEnter=row.querySelector('[data-option="enter"]').checked;
     const runExit=row.querySelector('[data-option="exit"]').checked;
@@ -193,15 +152,9 @@ function readSteps(selected){
   }).join(";");
 }
 function clearEditor(){
-  showActEditor(false);
   editingIndex=-1;document.getElementById("actName").value="";
   stepRoot.replaceChildren();document.getElementById("cancelEdit").hidden=true;
   document.getElementById("saveAct").disabled=saving||refreshNeeded||acts.length>=MAX_ACTS;
-  actBaseline=actSnapshot();syncActDirty();
-}
-function showActEditor(show){
-  document.getElementById("actEditorFields").hidden=!show;
-  document.getElementById("saveAct").hidden=!show;
 }
 async function requestJson(path,values){
   const options=values?{method:"POST",
@@ -221,7 +174,6 @@ function renderActs(){
   const root=document.getElementById("savedActs");root.replaceChildren();
   document.getElementById("saveAct").disabled=
     saving||refreshNeeded||(editingIndex<0&&acts.length>=MAX_ACTS);
-  updateFloatingRun();
   if(!acts.length){root.textContent="No Acts yet.";return;}
   acts.forEach((act,index)=>{
     const row=document.createElement("div");row.className="saved";
@@ -230,15 +182,17 @@ function renderActs(){
     detail.textContent=act.steps.length+" ordered action(s)";
     title.appendChild(detail);
     const controls=document.createElement("div");controls.className="saved-controls";
-    const running=playback.active(index,runningActIndex);
+    const running=runningActIndex===index;
     const copy=iconButton("copy","Copy "+act.name,()=>copyAct(act));
     copy.disabled=acts.length>=MAX_ACTS;
     const edit=iconButton("edit","Edit "+act.name,()=>editAct(index,act));
     const remove=iconButton("delete","Delete "+act.name,()=>deleteAct(index,act.name));
     edit.disabled=remove.disabled=!act.canModify;
-    const run=iconButton(running?"stop":"run",(running?"Stop ":"Run ")+act.name,()=>runAct(index));
-    run.disabled=!running&&((index===editingIndex&&actDirty)||!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0);
-    controls.append(run,edit,copy,remove);
+    controls.append(
+      iconButton(running?"stop":"run",(running?"Stop ":"Run ")+act.name,()=>runAct(index)),
+      edit,
+      copy,
+      remove);
     row.append(title,controls);root.appendChild(row);
   });
 }
@@ -246,15 +200,11 @@ function editAct(index,act){
   let notes;
   try{notes=window.ChikoSeparators.parse(act.editorNotes,{steps:act.steps.length});}
   catch(error){actStatus.textContent="Unable to load Act: "+error.message;return;}
-  showActEditor(true);
   editingIndex=index;document.getElementById("actName").value=act.name;
   stepRoot.replaceChildren();
-  window.ChikoSeparators.restore(act.steps,notes.steps||[],
-    (step,index)=>makeStep(step,window.ChikoSeparators.commentAt(notes,"steps",index)),addStepSeparator);
+  window.ChikoSeparators.restore(act.steps,notes.steps||[],step=>makeStep(step),addStepSeparator);
   document.getElementById("cancelEdit").hidden=false;
   document.getElementById("saveAct").disabled=saving||refreshNeeded;
-  actBaseline=index<0?null:actSnapshot();
-  syncActDirty();renderActs();
   actStatus.textContent="Editing "+act.name;
   document.getElementById("actEditor").scrollIntoView({behavior:"smooth"});
 }
@@ -283,101 +233,26 @@ async function loadActs(){
 async function refreshStatus(){
   try{
     const result=await requestJson("/api/acts/status");
-    const wasUncertain=playback.uncertain();
     runningActIndex=result.runningIndex;runningActionIndex=result.runningActionIndex;
-    statusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000;
-    playback.observe(Number(result.lastSeen),runningActIndex,runningActionIndex);
     renderActs();
     if(saving||refreshNeeded)return;
-    if(playback.message){actStatus.textContent=playback.message;return;}
-    if(!statusFresh){actStatus.textContent="Robot status is stale or unavailable. Check the robot; Stop is still available.";return;}
     if(runningActIndex>=0)
-      actStatus.textContent="Act running. Select its button again to stop.";
+      actStatus.textContent=stopRequested?"Stopping Act...":"Act running. Select its button again to stop.";
     else if(runningActionIndex>=0)
       actStatus.textContent="A custom action is running. Stop it in Actions or Playground before running an Act.";
-    else if(wasUncertain)actStatus.textContent="Act stopped.";
+    else if(stopRequested){actStatus.textContent="Act stopped.";stopRequested=false;}
   }catch(error){
-    statusFresh=false;renderActs();
-    if(!saving&&!refreshNeeded)
-      actStatus.textContent=(playback.message?playback.message+" ":"")+"Unable to check run status: "+error.message;
+    if(!saving&&!refreshNeeded)actStatus.textContent="Unable to check run status: "+error.message;
   }
 }
 async function runAct(index){
-  if(playback.active(index,runningActIndex)||playback.stopping){
-    await stopActiveAct();return;
-  }
-  if(index===editingIndex&&actDirty){
-    actStatus.textContent="Save the changes before playing this Act.";return;
-  }
-  if(!statusFresh){
-    actStatus.textContent="Robot status is stale or unavailable. Check the robot before starting.";return;
-  }
-  if(playback.uncertain()||runningActIndex>=0||runningActionIndex>=0){
-    actStatus.textContent="Stop the active routine before starting another.";return;
-  }
-  const generation=playback.start(index);
-  renderActs();actStatus.textContent=playback.message;
   try{
     const result=await requestJson("/api/acts/run",{index:String(index)});
-    playback.started(generation,result);
-  }catch(error){playback.startFailed(generation,error.message);}
-  renderActs();actStatus.textContent=playback.message;
+    stopRequested=Boolean(result.stopping);
+    actStatus.textContent=result.stopping?"Stopping Act...":"Act started.";
+    await refreshStatus();
+  }catch(error){actStatus.textContent="Unable to run Act: "+error.message;}
 }
-async function previewSteps(rows){
-  if(!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0){
-    actStatus.textContent="Check robot status and stop the active routine before playing a selection.";return;
-  }
-  let steps;
-  try{steps=readSteps(rows);}
-  catch(error){actStatus.textContent="Cannot play selection: "+error.message;return;}
-  const generation=playback.start(MAX_ACTS);
-  renderActs();actStatus.textContent=playback.message;
-  try{
-    const result=await requestJson("/api/acts/preview",{steps});
-    playback.started(generation,result);
-  }catch(error){playback.startFailed(generation,error.message);}
-  renderActs();actStatus.textContent=playback.message;
-}
-async function stopActiveAct(){
-  const generation=playback.stop();
-  renderActs();actStatus.textContent=playback.message;
-  try{
-    const result=await requestJson("/api/actions/stop",{});
-    playback.stopped(generation,result);
-  }catch(error){playback.stopFailed(generation,error.message);}
-  renderActs();actStatus.textContent=playback.message;
-}
-async function resetActPose(){
-  if(resetPending)return;
-  resetPending=true;
-  const generation=playback.reset();
-  renderActs();actStatus.textContent=playback.message;
-  try{
-    const result=await requestJson("/api/actions/reset",{});
-    playback.resetAccepted(generation,result);
-  }catch(error){playback.resetFailed(generation,error.message);}
-  finally{resetPending=false;}
-  renderActs();actStatus.textContent=playback.message;
-}
-function updateFloatingRun(){
-  const button=document.getElementById("runEditedAct");
-  const running=!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0;
-  const icon=running?"stop":"play";
-  button.dataset.icon=icon;
-  window.ChikoIcons.set(button,icon,running?"Stop active routine":actDirty?"Save changes before playing":"Play saved Act");
-  button.disabled=!running&&(editingIndex<0||actDirty||saving||refreshNeeded||!statusFresh);
-  document.getElementById("resetActPose").disabled=resetPending;
-  document.querySelectorAll(".editor-preview").forEach(control=>{
-    const group=control.closest(".editor-separator");
-    control.disabled=saving||!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0||
-      Boolean(group&&!window.ChikoSeparators.groupRows(group.parentElement,group).length);
-  });
-}
-document.getElementById("runEditedAct").addEventListener("click",()=>{
-  if(!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0)stopActiveAct();
-  else runAct(editingIndex);
-});
-document.getElementById("resetActPose").addEventListener("click",resetActPose);
 async function deleteAct(index,name){
   if(!confirm("Delete Act \""+name+"\"?"))return;
   try{
@@ -404,7 +279,6 @@ document.getElementById("saveAct").addEventListener("click",async()=>{
       await loadActs();
       editingIndex=acts.findIndex(act=>act.name===name);
       if(editingIndex<0)throw new Error("Saved Act is no longer in the library.");
-      actBaseline=actSnapshot();syncActDirty();
       document.getElementById("cancelEdit").hidden=false;
       actStatus.textContent="Act saved.";
     }catch(error){
@@ -420,16 +294,12 @@ document.getElementById("saveAct").addEventListener("click",async()=>{
   }
 });
 document.getElementById("newAct").addEventListener("click",()=>{
-  clearEditor();showActEditor(true);document.getElementById("cancelEdit").hidden=false;
-  actStatus.textContent="New Act.";
+  clearEditor();actStatus.textContent="New Act.";
   document.getElementById("actEditor").scrollIntoView({behavior:"smooth"});
 });
 document.getElementById("cancelEdit").addEventListener("click",()=>{
   clearEditor();actStatus.textContent="Edit cancelled.";
 });
-actBaseline=actSnapshot();syncActDirty();
-document.getElementById("actEditor").addEventListener("input",syncActDirty);
-document.getElementById("actEditor").addEventListener("change",syncActDirty);
 async function initialize(){
   try{
     await loadActions();

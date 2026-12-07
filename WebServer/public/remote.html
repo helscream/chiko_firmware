@@ -11,18 +11,16 @@
 main{width:min(100%,520px);margin:auto;padding:24px 18px 40px}
 a{color:var(--link);text-decoration:none}.back{display:inline-block;margin-bottom:24px}
 h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
-p{color:var(--muted);line-height:1.5}.controls-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.controls-heading h2{margin:0;font-size:1.15rem}.controls-heading p{margin:4px 0 0;font-size:.88rem}
-.controls-heading .icon-button{flex:none}
-.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-gap:12px;width:min(100%,420px);margin:22px auto}
-.pad-cell{min-width:0}.pad-cell[data-position="forward"]{grid-column:2;grid-row:1}
-.pad-cell[data-position="left"]{grid-column:1;grid-row:2}
-.pad-cell[data-position="stop"]{grid-column:2;grid-row:2}
-.pad-cell[data-position="right"]{grid-column:3;grid-row:2}
-.pad-cell[data-position="backward"]{grid-column:2;grid-row:3}
-.pad button{display:grid;place-items:center;width:100%;height:82px;min-height:0;padding:0}
+p{color:var(--muted);line-height:1.5}.pad{display:grid;
+grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,82px);
+gap:12px;width:min(100%,380px);margin:30px auto}
+.pad button{display:grid;place-items:center;width:100%;height:100%;min-height:0;padding:0}
 .pad button:disabled{opacity:.42;cursor:not-allowed}
+.pad [data-direction="forward"]{grid-column:2;grid-row:1}
+.pad [data-direction="left"]{grid-column:1;grid-row:2}
+.pad [data-direction="stop"]{grid-column:2;grid-row:2}
+.pad [data-direction="right"]{grid-column:3;grid-row:2}
+.pad [data-direction="backward"]{grid-column:2;grid-row:3}
 .pad svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2;
 stroke-linecap:round;stroke-linejoin:round}
 .pad [data-direction="stop"] svg{fill:currentColor;stroke:none}
@@ -30,26 +28,24 @@ button{min-height:82px;border:1px solid var(--border);border-radius:22px;backgro
 color:var(--text);font-size:1.05rem;font-weight:700;touch-action:manipulation}
 button:active{background:var(--control-active);transform:scale(.97)}.stop{background:var(--danger)}
 .status{text-align:center;min-height:24px}
-.shortcut-heading{width:min(100%,420px);margin:0 auto 10px;font-size:.9rem;color:var(--muted)}
 .shortcut-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
-width:min(100%,420px);margin:0 auto 20px}
-.shortcut-cell{min-width:0}
+width:min(100%,380px);margin:-12px auto 20px}
 .shortcut-button{min-width:0;min-height:54px;padding:8px 4px;border-radius:14px;
-font-size:.92rem;overflow-wrap:anywhere;width:100%}
+font-size:.92rem;overflow-wrap:anywhere}
 .shortcut-button:disabled{opacity:.5;cursor:not-allowed}
-.inline-setting{margin-top:8px;min-width:0}
-.inline-setting label{display:block;margin:6px 0 3px;font-size:.75rem;color:var(--muted)}
-.inline-setting input,.inline-setting select{width:100%;min-width:0;min-height:40px;padding:6px;
-border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit;font-size:.8rem}
-.selection-value{display:block;margin-top:3px;color:var(--muted);font-size:.72rem;overflow-wrap:anywhere}
-.settings-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:12px auto}
-.settings-actions button{min-height:44px;padding:8px 16px;border-radius:12px;font-size:.9rem}
-.settings-actions .save-settings{background:var(--intent-proceed);border-color:var(--intent-proceed);color:#fff}
-.settings-hint{width:min(100%,420px);margin:12px auto 0;font-size:.86rem}
-.playground-controls [hidden]{display:none}
-.playground-controls .status:empty{display:none}
+.customize{margin:0 auto 20px;width:min(100%,420px);padding:12px 14px;
+border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg)}
+.customize summary{cursor:pointer;font-weight:700}
+.customize h3{margin:18px 0 8px}
+.shortcut-setting{margin:12px 0;padding:12px;border:1px solid var(--border-subtle);border-radius:12px}
+.shortcut-setting label{display:block;margin:8px 0 4px;font-size:.88rem;color:var(--muted)}
+.shortcut-setting input,.shortcut-setting select{width:100%;min-height:42px;padding:8px 10px;
+border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit}
+#playgroundControlsSettings>button{width:100%;min-height:50px;
+margin-top:12px;border:0;border-radius:12px;
+background:var(--primary);color:var(--primary-text);font:inherit;font-weight:750}
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
-.custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
+.custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
 .action-tile{min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .action-tile strong{display:block;overflow-wrap:anywhere}
@@ -67,48 +63,42 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="playground">
 <h1>Playground</h1>
-<p>Run your robot's actions, Acts and faces from one place.</p>
+<p>Use the arrow pad to run linked actions or Acts. Stop remains available.</p>
 <div class="playground-layout"><div class="playground-controls">
-<div class="controls-heading"><div><h2>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
-<button id="editControls" class="icon-button" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/settings.svg#icon"></use></svg></button></div>
-<form id="playgroundControlsSettings">
-<p id="settingsHint" class="settings-hint" hidden>Choose what each button does. Stop remains available while editing.</p>
 <div class="pad">
-<div class="pad-cell" data-position="forward">
-<button type="button" data-direction="forward" aria-label="Forward" title="Forward" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/up.svg#icon"></use></svg></button><div id="directionSetting_forward" hidden></div></div>
-<div class="pad-cell" data-position="left">
-<button type="button" data-direction="left" aria-label="Left" title="Left" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/left.svg#icon"></use></svg></button><div id="directionSetting_left" hidden></div></div>
-<div class="pad-cell" data-position="stop">
-<button type="button" class="stop" data-direction="stop" aria-label="Stop" title="Stop">
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/stop.svg#icon"></use></svg></button></div>
-<div class="pad-cell" data-position="right">
-<button type="button" data-direction="right" aria-label="Right" title="Right" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></button><div id="directionSetting_right" hidden></div></div>
-<div class="pad-cell" data-position="backward">
-<button type="button" data-direction="backward" aria-label="Back" title="Back" disabled>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/down.svg#icon"></use></svg></button><div id="directionSetting_backward" hidden></div></div>
+<button data-direction="forward" aria-label="Forward" title="Forward" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/up.svg#icon"></use></svg></button>
+<button data-direction="left" aria-label="Left" title="Left" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/left.svg#icon"></use></svg></button>
+<button class="stop" data-direction="stop" aria-label="Stop" title="Stop">
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/stop.svg#icon"></use></svg></button>
+<button data-direction="right" aria-label="Right" title="Right" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></button>
+<button data-direction="backward" aria-label="Back" title="Back" disabled>
+<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/down.svg#icon"></use></svg></button>
 </div>
-<h3 class="shortcut-heading">Shortcuts</h3>
 <div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
 <button class="shortcut-button" type="button" disabled>Loading...</button></div>
-<div id="settingsActions" class="settings-actions" hidden>
-<button class="save-settings" type="submit" disabled>Save controls</button>
-<button id="cancelControls" type="button">Cancel</button></div>
-</form><p id="controlSettingsStatus" class="status" role="status"></p>
+<details class="customize" id="customize-buttons" hidden><summary>Customize buttons</summary>
+<p>Link direction arrows and the three extra buttons to saved actions, Acts, or eye movements.</p>
+<form id="playgroundControlsSettings">
+<h3>Direction pad</h3>
+<div id="directionPadSettingsRows"></div>
+<h3>Extra custom buttons</h3>
+<div id="playgroundButtonSettingsRows"></div>
+<button data-icon="save" type="submit" disabled>Save button settings</button>
+</form><p id="controlSettingsStatus" class="status" role="status"></p></details>
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
 </div><div class="playground-library">
 <section class="custom"><h2>Actions</h2>
-<p>Play an action; tap Stop to run its Exit routine.</p>
+<p>Tap an action to run it. Tap it again to stop and run its Exit routine.</p>
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
 <a class="manage" href="/actions">Manage actions</a>
 </section>
 <section class="custom"><h2>Acts</h2>
-<p>Play a saved sequence of actions.</p>
+<p>Run a saved sequence of custom actions, or select it when customizing the buttons above.</p>
 <div id="playgroundActs" class="action-grid">Loading Acts...</div>
 <p id="actStatus" class="status" role="status"></p>
 <a class="manage" href="/acts">Manage Acts</a>
@@ -136,8 +126,8 @@ const actButtons=document.getElementById("playgroundActs");
 const playgroundShortcuts=document.getElementById("playgroundShortcuts");
 const controlSettingsForm=document.getElementById("playgroundControlsSettings");
 const controlSettingsStatus=document.getElementById("controlSettingsStatus");
-const editControls=document.getElementById("editControls");
-const cancelControls=document.getElementById("cancelControls");
+const directionPadSettingsRows=document.getElementById("directionPadSettingsRows");
+const shortcutSettingsRows=document.getElementById("playgroundButtonSettingsRows");
 const shortcutStatus=document.getElementById("shortcutStatus");
 let runningActionIndex=-1;
 let runningActIndex=-1;
@@ -146,7 +136,6 @@ let stopRequestedType="";
 let playgroundActions=[];
 let playgroundActs=[];
 let controlSettingsReady=false;
-let editingControls=false;
 let directionPadBindings={
   forward:{type:0},left:{type:0},right:{type:0},backward:{type:0}
 };
@@ -180,61 +169,18 @@ async function move(direction){
   }catch(error){statusText.textContent="Command failed: "+error.message;}
 }
 document.querySelectorAll("[data-direction]").forEach(button=>{
-  button.addEventListener("click",()=>{
-    if(!editingControls||button.dataset.direction==="stop")activateDirectionPadButton(button);
-  });
-});
-function setEditingControls(editing){
-  editingControls=editing;
-  editControls.setAttribute("aria-expanded",String(editing));
-  document.getElementById("settingsHint").hidden=!editing;
-  document.getElementById("settingsActions").hidden=!editing;
-  directionPadOrder.forEach(direction=>{
-    document.getElementById("directionSetting_"+direction).hidden=!editing;
-    const button=document.querySelector('.pad [data-direction="'+direction+'"]');
-    button.disabled=editing||button.dataset.unavailable==="true";
-  });
-  playgroundShortcuts.querySelectorAll(".shortcut-cell").forEach(cell=>{
-    cell.querySelector(".inline-setting").hidden=!editing;
-    const button=cell.querySelector(".shortcut-button");
-    button.disabled=editing||button.dataset.unavailable==="true";
-  });
-}
-editControls.addEventListener("click",()=>{
-  if(!controlSettingsReady||editingControls)return;
-  controlSettingsStatus.textContent="";
-  setEditingControls(true);
-});
-cancelControls.addEventListener("click",async()=>{
-  editControls.disabled=cancelControls.disabled=true;
-  try{
-    await Promise.all([
-      loadDirectionPadSettings(playgroundActions,playgroundActs),
-      loadPlaygroundButtonSettings(playgroundActions,playgroundActs)
-    ]);
-    setEditingControls(false);
-    controlSettingsStatus.textContent="Changes discarded.";
-  }catch(error){
-    controlSettingsStatus.textContent="Unable to reload settings: "+error.message;
-  }finally{editControls.disabled=cancelControls.disabled=false;}
+  button.addEventListener("click",()=>activateDirectionPadButton(button));
 });
 function makeSelectOption(select,label,value){
   select.add(new Option(label,String(value)));
 }
-function showSelection(row,select){
-  const summary=document.createElement("span");
-  summary.className="selection-value";
-  summary.setAttribute("aria-hidden","true");
-  const update=()=>{summary.textContent=select.selectedOptions[0]?.textContent||"";};
-  select.addEventListener("change",update);
-  row.appendChild(summary);
-  update();
-}
 function makeDirectionPadSetting(direction,binding,actions,acts){
-  const row=document.createElement("div");
-  row.className="inline-setting";
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent=directionLabels[direction];
   const actionCaption=document.createElement("label");
-  actionCaption.textContent=directionLabels[direction]+" action";
+  actionCaption.textContent="Saved item";
   const actionSelect=document.createElement("select");
   actionSelect.id="directionAction_"+direction;
   actionCaption.htmlFor=actionSelect.id;
@@ -245,15 +191,9 @@ function makeDirectionPadSetting(direction,binding,actions,acts){
     makeSelectOption(actionSelect,"Act · "+act.name,"act:"+act.name));
   const actionExists=actions.some(action=>action.name===binding.actionName);
   const actExists=acts.some(act=>act.name===binding.actionName);
-  if((binding.type===1&&!actionExists)||(binding.type===3&&!actExists))
-    makeSelectOption(actionSelect,"Unavailable: "+binding.actionName,
-      (binding.type===1?"action:":"act:")+binding.actionName);
   actionSelect.value=binding.type===1&&actionExists?"action:"+binding.actionName:
-    binding.type===3&&actExists?"act:"+binding.actionName:
-    binding.type===1?"action:"+binding.actionName:
-    binding.type===3?"act:"+binding.actionName:"";
-  row.append(actionCaption,actionSelect);
-  showSelection(row,actionSelect);
+    binding.type===3&&actExists?"act:"+binding.actionName:"";
+  row.append(title,actionCaption,actionSelect);
   return row;
 }
 async function loadDirectionPadSettings(actions,acts){
@@ -263,6 +203,7 @@ async function loadDirectionPadSettings(actions,acts){
   if(!Array.isArray(result.bindings)||result.bindings.length!==directionPadOrder.length)
     throw new Error("invalid direction pad settings");
   const bindings={};
+  directionPadSettingsRows.replaceChildren();
   directionPadOrder.forEach((direction,index)=>{
     const binding=result.bindings[index];
     bindings[direction]=binding;
@@ -271,15 +212,14 @@ async function loadDirectionPadSettings(actions,acts){
       actions.some(action=>action.name===binding.actionName);
     const actExists=binding.type===3&&
       acts.some(act=>act.name===binding.actionName);
-    button.dataset.unavailable=String(!actionExists&&!actExists);
-    button.disabled=editingControls||button.dataset.unavailable==="true";
+    button.disabled=!actionExists&&!actExists;
     const buttonLabel=directionLabels[direction];
     const description=actionExists?buttonLabel+" action: "+binding.actionName:
       actExists?buttonLabel+" Act: "+binding.actionName:
       buttonLabel+" (no action assigned)";
     button.title=description;
     button.setAttribute("aria-label",description);
-    document.getElementById("directionSetting_"+direction).replaceChildren(
+    directionPadSettingsRows.appendChild(
       makeDirectionPadSetting(direction,binding,actions,acts));
   });
   directionPadBindings=bindings;
@@ -313,32 +253,67 @@ async function activateDirectionPadButton(button){
   }
 }
 function makePlaygroundButtonSetting(button,index,actions,acts){
-  const row=document.createElement("div");
-  row.className="inline-setting";
-  row.hidden=!editingControls;
+  const row=document.createElement("section");
+  row.className="shortcut-setting";
+  const title=document.createElement("strong");
+  title.textContent="Button "+(index+1);
   const labelCaption=document.createElement("label");
-  labelCaption.textContent="Label";
+  labelCaption.textContent="Button label";
   const labelInput=document.createElement("input");
   labelInput.required=true;labelInput.maxLength=24;labelInput.value=button.label;
-  labelInput.setAttribute("aria-label","Shortcut "+(index+1)+" label");
   const labelId="shortcutLabel"+index;labelInput.id=labelId;labelCaption.htmlFor=labelId;
-  const targetCaption=document.createElement("label");
-  targetCaption.textContent="Plays";
-  const targetSelect=document.createElement("select");
-  targetSelect.setAttribute("aria-label","Shortcut "+(index+1)+" action");
-  targetSelect.id="shortcutTarget"+index;targetCaption.htmlFor=targetSelect.id;
-  makeSelectOption(targetSelect,"Disabled","0:");
-  actions.forEach(action=>makeSelectOption(targetSelect,"Action · "+action.name,"1:"+action.name));
-  acts.forEach(act=>makeSelectOption(targetSelect,"Act · "+act.name,"3:"+act.name));
-  eyeTargets.forEach(([name,value])=>makeSelectOption(targetSelect,"Eyes · "+name,"2:"+value));
-  const target=button.type===1?button.actionName:
-    button.type===3?button.actName:button.type===2?button.eyeTarget:"";
-  const value=button.type+":"+(target??"");
-  if(![...targetSelect.options].some(option=>option.value===value))
-    makeSelectOption(targetSelect,"Unavailable: "+target,value);
-  targetSelect.value=value;
-  row.append(labelCaption,labelInput,targetCaption,targetSelect);
-  showSelection(row,targetSelect);
+  const typeCaption=document.createElement("label");
+  typeCaption.textContent="Button action";
+  const typeSelect=document.createElement("select");
+  const typeId="shortcutType"+index;typeSelect.id=typeId;typeCaption.htmlFor=typeId;
+  [["Disabled",0],["Custom action",1],["Eye movement",2],["Act",3]].forEach(([name,value])=>
+    makeSelectOption(typeSelect,name,value));
+  typeSelect.value=String(button.type);
+
+  const actionWrap=document.createElement("div");
+  const actionCaption=document.createElement("label");
+  actionCaption.textContent="Saved action";
+  const actionSelect=document.createElement("select");
+  const actionId="shortcutAction"+index;actionSelect.id=actionId;actionCaption.htmlFor=actionId;
+  makeSelectOption(actionSelect,"Choose an action", "");
+  actions.forEach(action=>makeSelectOption(actionSelect,action.name,action.name));
+  if(button.actionName&&!actions.some(action=>action.name===button.actionName)){
+    makeSelectOption(actionSelect,"Missing action: "+button.actionName,button.actionName);
+  }
+  actionSelect.value=button.actionName||"";
+  actionWrap.append(actionCaption,actionSelect);
+
+  const actWrap=document.createElement("div");
+  const actCaption=document.createElement("label");
+  actCaption.textContent="Act";
+  const actSelect=document.createElement("select");
+  const actId="shortcutAct"+index;actSelect.id=actId;actCaption.htmlFor=actId;
+  makeSelectOption(actSelect,"Choose an Act","");
+  acts.forEach(act=>makeSelectOption(actSelect,act.name,act.name));
+  const savedActName=button.actName||"";
+  if(savedActName&&!acts.some(act=>act.name===savedActName))
+    makeSelectOption(actSelect,"Missing Act: "+savedActName,savedActName);
+  actSelect.value=savedActName;
+  actWrap.append(actCaption,actSelect);
+
+  const eyeWrap=document.createElement("div");
+  const eyeCaption=document.createElement("label");
+  eyeCaption.textContent="Eye movement";
+  const eyeSelect=document.createElement("select");
+  const eyeId="shortcutEye"+index;eyeSelect.id=eyeId;eyeCaption.htmlFor=eyeId;
+  eyeTargets.forEach(([name,value])=>makeSelectOption(eyeSelect,name,value));
+  eyeSelect.value=String(button.eyeTarget);
+  eyeWrap.append(eyeCaption,eyeSelect);
+
+  const updateTargetVisibility=()=>{
+    actionWrap.hidden=typeSelect.value!=="1";
+    actWrap.hidden=typeSelect.value!=="3";
+    eyeWrap.hidden=typeSelect.value!=="2";
+  };
+  typeSelect.addEventListener("change",updateTargetVisibility);
+  updateTargetVisibility();
+  row.append(title,labelCaption,labelInput,typeCaption,typeSelect,
+    actionWrap,actWrap,eyeWrap);
   return row;
 }
 async function loadPlaygroundButtonSettings(actions,acts){
@@ -346,6 +321,7 @@ async function loadPlaygroundButtonSettings(actions,acts){
   const result=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
   playgroundShortcuts.replaceChildren();
+  shortcutSettingsRows.replaceChildren();
   result.buttons.forEach((button,index)=>{
     const actionExists=actions.some(action=>action.name===button.actionName);
     const actName=button.actName||"";
@@ -353,16 +329,15 @@ async function loadPlaygroundButtonSettings(actions,acts){
     const shortcut=document.createElement("button");
     shortcut.type="button";shortcut.className="shortcut-button";
     shortcut.textContent=button.label;
-    shortcut.dataset.unavailable=String(button.type===0||
-      (button.type===1&&!actionExists)||(button.type===3&&!actExists));
-    shortcut.disabled=editingControls||shortcut.dataset.unavailable==="true";
+    shortcut.disabled=button.type===0||
+      (button.type===1&&!actionExists)||(button.type===3&&!actExists);
     shortcut.setAttribute("aria-label",button.label);
     if(button.type===1&&!actionExists)shortcut.title="Linked action is unavailable";
     if(button.type===3&&!actExists)shortcut.title="Linked Act is unavailable";
     shortcut.addEventListener("click",()=>runPlaygroundShortcut(index));
-    const cell=document.createElement("div");cell.className="shortcut-cell";
-    cell.append(shortcut,makePlaygroundButtonSetting(button,index,actions,acts));
-    playgroundShortcuts.appendChild(cell);
+    playgroundShortcuts.appendChild(shortcut);
+    shortcutSettingsRows.appendChild(
+      makePlaygroundButtonSetting(button,index,actions,acts));
   });
 }
 async function runPlaygroundShortcut(index){
@@ -390,10 +365,10 @@ controlSettingsForm.addEventListener("submit",async event=>{
   if(!controlSettingsReady)return;
   const saveButton=controlSettingsForm.querySelector('button[type="submit"]');
   saveButton.disabled=true;
-  editControls.disabled=cancelControls.disabled=true;
   const directionBody=new URLSearchParams();
   directionPadOrder.forEach((direction,index)=>{
-    const target=document.getElementById("directionAction_"+direction).value;
+    const target=directionPadSettingsRows.querySelector(
+      "#directionAction_"+direction).value;
     const isAct=target.startsWith("act:");
     const type=target.startsWith("action:")?"1":isAct?"3":"0";
     directionBody.set("type"+index,type);
@@ -401,16 +376,16 @@ controlSettingsForm.addEventListener("submit",async event=>{
       type==="1"?target.slice(7):isAct?target.slice(4):"");
   });
   const shortcutBody=new URLSearchParams();
-  [...playgroundShortcuts.querySelectorAll(".shortcut-cell")].forEach((row,index)=>{
+  [...shortcutSettingsRows.children].forEach((row,index)=>{
     const label=row.querySelector("#shortcutLabel"+index).value.trim();
-    const value=row.querySelector("#shortcutTarget"+index).value;
-    const type=value.slice(0,1);
-    const target=value.slice(2);
+    const type=row.querySelector("#shortcutType"+index).value;
     shortcutBody.set("label"+index,label);
     shortcutBody.set("type"+index,type);
-    shortcutBody.set("actionName"+index,type==="1"?target:"");
-    shortcutBody.set("actName"+index,type==="3"?target:"");
-    shortcutBody.set("eyeTarget"+index,type==="2"?target:"0");
+    shortcutBody.set("actionName"+index,type==="1"?
+      row.querySelector("#shortcutAction"+index).value:
+      type==="3"?row.querySelector("#shortcutAct"+index).value:"");
+    shortcutBody.set("eyeTarget"+index,type==="2"?
+      row.querySelector("#shortcutEye"+index).value:"0");
   });
   controlSettingsStatus.textContent="Saving button settings...";
   try{
@@ -426,15 +401,11 @@ controlSettingsForm.addEventListener("submit",async event=>{
         loadDirectionPadSettings(playgroundActions,playgroundActs),
         loadPlaygroundButtonSettings(playgroundActions,playgroundActs)
       ]);
-      setEditingControls(false);
     }catch(error){
       controlSettingsStatus.textContent="Settings saved, but could not reload them: "+error.message;
     }
   }catch(error){controlSettingsStatus.textContent="Button settings were not fully saved: "+error.message;}
-  finally{
-    saveButton.disabled=!controlSettingsReady;
-    editControls.disabled=cancelControls.disabled=false;
-  }
+  finally{saveButton.disabled=!controlSettingsReady;}
 });
 function renderPlaygroundActs(){
   actButtons.replaceChildren();
@@ -468,7 +439,7 @@ async function loadPlaygroundActions(){
     if(!actResponse.ok)throw new Error(actResult.error||("HTTP "+actResponse.status));
     const access=await accessResponse.json();
     if(!accessResponse.ok)throw new Error(access.error||"Unable to load access.");
-    editControls.hidden=access.role!=="admin";
+    document.getElementById("customize-buttons").hidden=access.role!=="admin";
     if(!Array.isArray(actionResult.actions)||!Array.isArray(actResult.acts))
       throw new Error("invalid saved actions or Acts response");
     playgroundActions=actionResult.actions;
@@ -514,7 +485,6 @@ async function loadPlaygroundActions(){
       controlSettingsStatus.textContent="Unable to load custom button settings: "+error.message;
     }
     controlSettingsReady=directionSettingsLoaded&&customSettingsLoaded&&access.role==="admin";
-    editControls.disabled=!controlSettingsReady;
     controlSettingsForm.querySelector('button[type="submit"]').disabled=
       !controlSettingsReady;
   }catch(error){
@@ -522,12 +492,10 @@ async function loadPlaygroundActions(){
     playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
     controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
     controlSettingsReady=false;
-    editControls.disabled=true;
     controlSettingsForm.querySelector('button[type="submit"]').disabled=true;
   }
 }
 async function runPlaygroundAction(index){
-  if(index===runningActionIndex)return stopActivePlaygroundAction();
   try{
     const response=await fetch("/api/actions/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -541,7 +509,6 @@ async function runPlaygroundAction(index){
   }catch(error){actionStatus.textContent="Action failed: "+error.message;}
 }
 async function runPlaygroundAct(index){
-  if(index===runningActIndex)return stopActivePlaygroundAction();
   try{
     const response=await fetch("/api/acts/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},

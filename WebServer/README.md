@@ -13,21 +13,8 @@ The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
 The dashboard opens the Playground; its shared navigation and live robot status
 remain available on every dashboard page. Joint calibration is under Settings.
-Admins can use the gear on Playground controls to assign the arrows and rename
-or assign shortcuts in place; Save applies the shared settings, and Cancel
-discards edits. The Stop button remains available while editing.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
-Admins can change the shared robot name (1–32 ASCII letters, digits, spaces,
-underscores or hyphens). This reconnects Wi-Fi, changes the access-point SSID,
-and changes the station hostname. Updating firmware is required to edit it.
-Settings also controls the servo idle timeout (1–3600 seconds, default 30).
-After that long without motion or an active routine, the servos turn off:
-the robot can lose posture or fall. A motion request automatically powers them
-back on and may move the robot; a manual power-off remains off until manually
-enabled. During an Action or Act, double taps are ignored except the active
-Action's assigned tap, which requests a graceful stop. Previewed Actions have
-no assigned tap; an Act uses the current step's Action assignment.
 The shared joint control waits for the robot to
 confirm a command and for its status to update; check the robot if confirmation
 is uncertain.
@@ -221,90 +208,34 @@ SSIDs and passwords remain on-device and are never written to Realtime
 Database. A robot must have internet access for cloud control; its local
 access-point page is only for network provisioning.
 
-The dashboard navigation, robot selector, and robot status stay visible while
-scrolling, smoothly docking at the top of the page. The selector's dot shows
-online or offline status; hover over it for details. Page status messages also
-appear in this strip with a brief pulse for new messages, and Settings has a
-floating Save button. Status and editor collapse animations respect the system's
-reduced-motion preference.
-
 ## Action and Act editors
 
-Use separators to group subsequent commands or Act steps up to the next
-separator. A separator can have a description and can collapse or expand its
-group; moving or removing it changes the group boundaries. Each command or
-step can also have an optional comment shown in its collapsed summary. These
-are editor metadata, not robot commands, and are saved and copied with the item.
-Each Action routine has controls to collapse or expand all its commands and
-separator groups independently of the other routines.
-Command summaries show the command type and, for joint movements, their speed.
-The inline tree connects each routine or Act to its groups and ordered items.
-Play on a command or separator runs the current selection once, without saving
-it or automatically running the rest of the Action. Act step and group Play
-uses the saved referenced Actions with the editor's current loop, Enter and
-Exit options. Empty groups cannot be played. These previews require updated
-firmware and database rules; older firmware rejects them.
-Drag the handle on a command or Act step to reorder it within its routine or
-Act, including across separator boundaries. Use the handle's arrow keys or
-the move buttons for keyboard reordering; Escape cancels an active drag.
-Separators can also be reordered: an expanded separator moves alone, while a
-collapsed separator moves with its commands or steps through the next separator.
-Moving a separator changes the group boundaries at its destination.
-Collapsing a group does not change execution. Each routine or Act supports up
-to 12 separators; descriptions and comments can each be up to 80 characters,
-with 512 characters total for the item's serialized metadata including
-positions. The floating Save button keeps the item open for further editing;
-use New in the editor to start another item. The editor opens when creating,
-editing or copying an item and closes on Cancel.
+Use the separator button to add an optional comment between commands or Act
+steps. Move or remove separators using their controls. Separators are editor
+metadata, not robot commands, and do not count toward the 12-command or
+12-step limit. Each routine or Act supports up to 12 separators, each comment
+up to 80 characters, and all separator metadata on one item is limited to 512
+characters including positions. Separators are saved with the item and copied
+with it. The floating Save button keeps the item open for further editing;
+use New to start another item.
 
 Deploy Hosting and the generated database rules together for this feature.
 The robot ignores the editor metadata; it is included in configuration
 downloads but is not stored in the robot's action or Act routines.
 
-The editor has floating Play, Reset and Save controls. Whole-item Play uses the
-saved item and is disabled for an edited Action or Act until changes are saved;
-the Save button is highlighted while changes are pending. Play changes to Stop
-for any active or unconfirmed routine and when the reported state is stale.
-Play is disabled until a recent status is available. Reset requests a stop,
-runs the current routine's Exit, then moves all joints to zero at 50% speed.
-Reset does not enable joint power and is rejected if the joints are disabled
-or another non-Action motion is active. Stop can cancel a pending reset before
-the robot begins processing its zero movement; once processing begins, Stop
-does not guarantee cancellation. Reset requires updated firmware and database rules.
-An unconfirmed start or reset may still have
-run; an unconfirmed Stop does not mean the robot stopped. Stop interrupts the
-current routine and then runs its configured Exit routine, which can move the
-joints. Already commanded joint movements can continue until they finish or
-an Exit command changes their targets. An Action command/group preview has no
-automatic Exit routine; an Act preview uses the current step's Exit behavior.
-An Action selection leaves its final eye or face state visible after completion.
-When enabled in Settings, the physical
-power button requests the same local stop without relying on Wi-Fi. Cloud
-control depends on the network and must not be treated as an emergency stop.
-Neither stop is a safety interlock: a previously queued cloud start can still
-run after a physical stop, and commands from different clients can race.
-
 ## Face Painter
 
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
-an always-visible pixel grid, symmetry guides, left/right and top/bottom symmetry,
-drawing, erasing, flood fill, frame duplication,
-reordering, timing, and a local animation preview.
-The preview timeline shows frames in duration proportion; its playhead follows
-Enter, repeats Loop, and moves to Exit when Preview exit is pressed. The timeline
-uses the same snapshot as the running preview, so edits appear after it ends or
-is restarted.
-The pencil and eraser offer icon buttons for square, horizontal rectangular, and
-two diagonal 1:3 brushes. The size slider sets brush thickness from 1 to 16 pixels; diagonal
-brushes are rasterized onto the pixel grid. The snapped brush preview is clipped
-at the canvas edges and replaces the pointer over the drawing area for pencil
-and eraser, showing their selected shape and size. Fill affects only enclosed unlit
-areas; areas connected to the canvas edge are left unchanged.
-Each robot has six face slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
+left/right and top/bottom symmetry, drawing, erasing, frame duplication,
+reordering, timing, and a local animation preview. Each robot has six face
+slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
 required. Without Loop frames, the last Enter frame stays visible until Exit.
 Editor and account icon buttons have accessible names and hover tooltips;
 sign-in controls retain text labels.
+Undo and redo cover drawing strokes, frame edits, durations, and the face name;
+use the buttons or Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y also redoes). Loading or
+starting a new face clears the editor history.
 The Playground can play or stop a saved face, and an Action can select a face
 by slot; Acts can use those Actions. Stopping a face or requesting a built-in
 eye expression runs its Exit before returning to the eyes. Other display pages
@@ -315,8 +246,11 @@ separate Stop Face command, so stop the Action to stop that repetition.
 Save sends one atomic cloud update; a face changed since it was loaded must be
 reloaded before saving over it.
 The robot downloads one compressed frame at a time and publishes its saved
-revision in its state. The dashboard reports when that revision is available
-offline. Synchronization can take considerably longer than a command, and
+revision in its state. Each saved face's slot shows whether that revision is
+synced or pending; the selected slot provides more detail. These statuses
+describe saved cloud versions, not unsaved editor changes. If a refresh fails,
+the sync status is shown as unavailable. Synchronization can take considerably
+longer than a command, and
 HTTPS requests during synchronization can temporarily delay commands. A face
 being displayed is not replaced or deleted until playback finishes. Failed,
 incomplete, or interrupted downloads retain the last complete offline copy and
@@ -345,13 +279,6 @@ event stream rather than waiting for its normal polling interval. The browser
 continues to use the Firebase SDK and the existing queue and result paths.
 Commands from the stream are persisted before execution, just like commands
 recovered through polling.
-While a command result is awaiting publication, the robot checks the queue for
-an explicit Stop and handles it separately without re-executing the pending
-command. Before acknowledging that Stop, the robot removes earlier queued
-Action and Act starts; their callers will see an unconfirmed command. Firebase
-push-key ordering depends on client clocks, so this is not a guarantee across
-unsynchronized clients. Stop still cannot reach the robot if its network
-connection fails.
 
 To limit peak TLS memory, the robot closes the stream before executing a
 command or making configuration, state, and result requests, then reconnects.
@@ -359,9 +286,6 @@ The initial stream snapshot recovers commands queued while it was disconnected.
 If streaming fails or an event exceeds the bounded parser buffer, the robot
 falls back to polling and periodically retries streaming. A slow or failed
 HTTPS request can still delay commands; this is not a hard real-time transport.
-The local Wi-Fi setup server runs only in access-point mode, freeing its task
-stack for TLS while the robot is connected to a network. TLS failures can still
-prevent cloud commands, including Stop, from reaching the robot.
 
 The firmware trusts Google's WR1 intermediate in addition to its roots to
 reduce peak TLS verification memory for the current database certificate chain.

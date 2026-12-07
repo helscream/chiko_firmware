@@ -8,17 +8,64 @@
   let loadedRevision = null;
   let editGeneration = 0;
   let faces = Array(6).fill(null), drawingPointer = null, lastPoint = null;
-  let activeBrush = null;
-  let brushShape = "square";
-  let brushKey = "", brushOffsets = [];
-  let cursorPosition = null, cursorOffsets = null;
-  const fillCursorOffsets = [[0, 0]];
   let previewTimer = null, previewState = null;
-  let previewFrameRequest = null, timelineFrames = [], timelinePlayhead = null;
+  let undoStack = [], redoStack = [], strokeStart = null, strokeChanged = false;
+  let observedName = $("faceName").value, cleanState = null;
+  let syncKnown = false, refreshSequence = 0, storageIsBusy = false;
 
   function current() { return phases[phase][frame] || null; }
   function markDirty() { dirty = true; editGeneration++; updateSize(); }
+  function snapshot(name = $("faceName").value) {
+    return { name, phase, frame, phases: phases.map((items) =>
+      items.map((item) => ({ duration: item.duration, pixels: item.pixels.slice() }))) };
+  }
+  function stateKey(state) {
+    return JSON.stringify([state.name, state.phases.map((items) =>
+      items.map((item) => [item.duration, codec.toBase64(item.pixels)]))]);
+  }
+  function updateHistory() {
+    $("undo").disabled = !undoStack.length || drawingPointer !== null;
+    $("redo").disabled = !redoStack.length || drawingPointer !== null;
+  }
+  function remember(state) {
+    undoStack.push(state);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+    updateHistory();
+  }
+  function resetHistory() {
+    undoStack = []; redoStack = [];
+    observedName = $("faceName").value;
+    cleanState = stateKey(snapshot());
+    updateHistory();
+  }
+  function restore(source, destination) {
+    if (!source.length || drawingPointer !== null) return;
+    destination.push(snapshot());
+    const state = source.pop();
+    phases = state.phases; phase = state.phase; frame = state.frame;
+    $("phase").value = String(phase);
+    $("faceName").value = observedName = state.name;
+    editGeneration++;
+    dirty = cleanState === null || stateKey(state) !== cleanState;
+    render(); updateHistory();
+  }
+  $("undo").addEventListener("click", () => restore(undoStack, redoStack));
+  $("redo").addEventListener("click", () => restore(redoStack, undoStack));
+  document.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const target = event.target;
+    if (target && (target.isContentEditable ||
+        (target.tagName === "INPUT" && target.id !== "faceName") || target.tagName === "TEXTAREA")) return;
+    const key = event.key.toLowerCase();
+    if (key === "z" || (key === "y" && !event.shiftKey)) {
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) restore(redoStack, undoStack);
+      else restore(undoStack, redoStack);
+    }
+  });
   function storageBusy(busy) {
+    storageIsBusy = busy;
     ["slot", "newFace", "loadFace", "saveFace", "deleteFace"].forEach((id) => {
       $(id).disabled = busy;
     });
@@ -31,9 +78,7 @@
     for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) {
       const on = pixels && (pixels[y * 16 + (x >> 3)] & (1 << (x & 7)));
       const index = (y * 128 + x) * 4;
-      image.data[index] = 0;
-      image.data[index + 1] = on ? 184 : 0;
-      image.data[index + 2] = on ? 230 : 0;
+      image.data[index] = image.data[index + 1] = image.data[index + 2] = on ? 255 : 0;
       image.data[index + 3] = 255;
     }
     context.putImageData(image, 0, 0);
@@ -63,149 +108,100 @@
     $("moveLater").disabled = !item || frame >= phases[phase].length - 1;
     $("addFrame").disabled = phases[phase].length >= 8;
     updateSize();
-    updatePixelCursor();
-    if (!previewState) renderTimeline(phases);
   }
-  function selectedBrush() {
-    const shape = brushShape, size = Number($("brushScale").value);
-    const key = `${shape}:${size}`;
-    if (key !== brushKey) {
-      brushOffsets = window.ChikoFacePainterTools.brushOffsets(shape, size);
-      brushKey = key;
-    }
-    return brushOffsets;
+  function pixel(x, y, on) {
+    const item = current();
+    if (!item || x < 0 || y < 0 || x >= 128 || y >= 64) return false;
+    const index = y * 16 + (x >> 3), mask = 1 << (x & 7);
+    if (Boolean(item.pixels[index] & mask) === on) return false;
+    if (on) item.pixels[index] |= mask;
+    else item.pixels[index] &= ~mask;
+    return true;
+  }
+  function mirroredPixel(x, y) {
+    const xs = $("mirrorX").checked ? [x, 127 - x] : [x];
+    const ys = $("mirrorY").checked ? [y, 63 - y] : [y];
+    let changed = false;
+    xs.forEach((px) => ys.forEach((py) => { if (pixel(px, py, tool === "draw")) changed = true; }));
+    return changed;
   }
   function stroke(from, to) {
     let x = from.x, y = from.y;
     const dx = Math.abs(to.x - x), sx = x < to.x ? 1 : -1;
     const dy = -Math.abs(to.y - y), sy = y < to.y ? 1 : -1;
-    let error = dx + dy;
+    let error = dx + dy, changed = false;
     for (;;) {
-      window.ChikoFacePainterTools.stamp(current().pixels, x, y,
-        activeBrush, tool === "draw",
-        $("mirrorX").checked, $("mirrorY").checked);
+      if (mirroredPixel(x, y)) changed = true;
       if (x === to.x && y === to.y) break;
       const twice = 2 * error;
       if (twice >= dy) { error += dy; x += sx; }
       if (twice <= dx) { error += dx; y += sy; }
     }
-    paintCanvas(drawing, current().pixels);
-    markDirty();
+    if (changed) {
+      if (!strokeChanged) { remember(strokeStart); strokeChanged = true; }
+      paintCanvas(drawing, current().pixels);
+      markDirty();
+    }
   }
   function point(event) {
     const bounds = drawing.getBoundingClientRect();
     return { x: Math.max(0, Math.min(127, Math.floor((event.clientX - bounds.left) * 128 / bounds.width))),
       y: Math.max(0, Math.min(63, Math.floor((event.clientY - bounds.top) * 64 / bounds.height))) };
   }
-  function updatePixelCursor() {
-    const bounds = drawing.getBoundingClientRect();
-    const cursor = $("pixelCursor");
-    const hidden = !cursorPosition || !current() ||
-      cursorPosition.clientX < bounds.left || cursorPosition.clientX >= bounds.right ||
-      cursorPosition.clientY < bounds.top || cursorPosition.clientY >= bounds.bottom;
-    cursor.toggleAttribute("hidden", hidden);
-    $("canvasWrap").classList.toggle("brush-cursor", !hidden &&
-      tool !== "fill" && cursorPosition.pointerType !== "touch");
-    if (hidden) return;
-    const selected = point(cursorPosition);
-    const offsets = tool === "fill" ? fillCursorOffsets : (activeBrush || selectedBrush());
-    $("pixelCursorBrush").setAttribute("transform", `translate(${selected.x} ${selected.y})`);
-    if (cursorOffsets !== offsets) {
-      cursorOffsets = offsets;
-      const cells = new Set(offsets.map(([x, y]) => `${x},${y}`));
-      const outline = [];
-      offsets.forEach(([x, y]) => {
-        if (!cells.has(`${x},${y - 1}`)) outline.push(`M${x} ${y}h1`);
-        if (!cells.has(`${x + 1},${y}`)) outline.push(`M${x + 1} ${y}v1`);
-        if (!cells.has(`${x},${y + 1}`)) outline.push(`M${x} ${y + 1}h1`);
-        if (!cells.has(`${x - 1},${y}`)) outline.push(`M${x} ${y}v1`);
-      });
-      $("pixelCursorPath").setAttribute("d", offsets.map(([x, y]) =>
-        `M${x} ${y}h1v1h-1z`).join(""));
-      $("pixelCursorHalo").setAttribute("d", outline.join(""));
-      $("pixelCursorOutline").setAttribute("d", outline.join(""));
-    }
-  }
-  function showPixelCursor(event) {
-    cursorPosition = {clientX: event.clientX, clientY: event.clientY,
-      pointerType: event.pointerType};
-    updatePixelCursor();
-  }
-  function fill(start) {
-    const item = current();
-    if (window.ChikoFacePainterTools.fill(item.pixels, start.x, start.y,
-      $("mirrorX").checked, $("mirrorY").checked)) {
-      paintCanvas(drawing, item.pixels); markDirty(); setStatus("");
-    } else setStatus("Select an enclosed, unlit area to fill.");
-  }
   drawing.addEventListener("pointerdown", (event) => {
     if (!current() || drawingPointer !== null || event.button > 0) return;
-    event.preventDefault();
-    showPixelCursor(event);
-    if (tool === "fill") { fill(point(event)); return; }
-    activeBrush = selectedBrush();
-    setStatus("");
-    drawingPointer = event.pointerId;
+    event.preventDefault(); strokeStart = snapshot(); strokeChanged = false; drawingPointer = event.pointerId;
+    updateHistory();
     drawing.setPointerCapture(event.pointerId);
     lastPoint = point(event); stroke(lastPoint, lastPoint);
   });
   drawing.addEventListener("pointermove", (event) => {
-    showPixelCursor(event);
     if (event.pointerId !== drawingPointer) return;
     const next = point(event); stroke(lastPoint, next); lastPoint = next;
   });
   function endStroke(event) {
-    if (event.pointerId === drawingPointer) { drawingPointer = null; lastPoint = null; activeBrush = null; }
-    if (event.pointerType === "touch" || event.type === "pointercancel") cursorPosition = null;
-    updatePixelCursor();
+    if (event.pointerId === drawingPointer) {
+      drawingPointer = null; lastPoint = null; strokeStart = null; updateHistory();
+    }
   }
-  drawing.addEventListener("pointerleave", () => { cursorPosition = null; updatePixelCursor(); });
   drawing.addEventListener("pointerup", endStroke);
   drawing.addEventListener("pointercancel", endStroke);
   drawing.addEventListener("lostpointercapture", endStroke);
-  ["draw", "erase", "fill"].forEach((name) => $(name + "Tool").addEventListener("click", () => {
+  ["draw", "erase"].forEach((name) => $(name + "Tool").addEventListener("click", () => {
     tool = name;
-    $("brushSize").hidden = name === "fill";
-    ["draw", "erase", "fill"].forEach(selected =>
-      $(selected + "Tool").setAttribute("aria-pressed", selected === name ? "true" : "false"));
-    updatePixelCursor();
+    $("drawTool").setAttribute("aria-pressed", name === "draw" ? "true" : "false");
+    $("eraseTool").setAttribute("aria-pressed", name === "erase" ? "true" : "false");
   }));
-  const brushShapes = ["square", "rectangle", "diagonal", "reverse-diagonal"];
-  brushShapes.forEach(shape => $("brush-shape-" + shape).addEventListener("click", () => {
-    brushShape = shape;
-    brushShapes.forEach(selected => $("brush-shape-" + selected)
-      .setAttribute("aria-pressed", selected === shape ? "true" : "false"));
-    updatePixelCursor();
-  }));
-  $("brushScale").addEventListener("input", () => {
-    $("brushSizeValue").textContent = $("brushScale").value;
-    updatePixelCursor();
-  });
-  ["X", "Y"].forEach(axis => $("mirror" + axis).addEventListener("change", () =>
-    $("canvasWrap").classList.toggle("mirror-" + axis.toLowerCase(), $("mirror" + axis).checked)));
+  $("showGrid").addEventListener("change", () => $("canvasWrap").classList.toggle("grid", $("showGrid").checked));
   $("clearFrame").addEventListener("click", () => {
-    if (current()) { current().pixels.fill(0); markDirty(); render(); }
+    if (current() && current().pixels.some((value) => value !== 0)) {
+      remember(snapshot()); current().pixels.fill(0); markDirty(); render();
+    }
   });
   $("phase").addEventListener("change", () => { phase = Number($("phase").value); frame = 0; render(); });
   $("addFrame").addEventListener("click", () => {
     if (phases[phase].length >= 8) return;
+    remember(snapshot());
     phases[phase].push({ duration: 200, pixels: new Uint8Array(codec.BYTES) });
     frame = phases[phase].length - 1; markDirty(); render();
   });
   $("duplicateFrame").addEventListener("click", () => {
     if (!current() || phases[phase].length >= 8) return;
+    remember(snapshot());
     const item = current();
     phases[phase].splice(frame + 1, 0, { duration: item.duration, pixels: item.pixels.slice() });
     frame++; markDirty(); render();
   });
   $("deleteFrame").addEventListener("click", () => {
     if (!current()) return;
+    remember(snapshot());
     phases[phase].splice(frame, 1); frame = Math.max(0, Math.min(frame, phases[phase].length - 1));
     markDirty(); render();
   });
   function move(delta) {
     const target = frame + delta;
     if (target < 0 || target >= phases[phase].length) return;
+    remember(snapshot());
     [phases[phase][frame], phases[phase][target]] = [phases[phase][target], phases[phase][frame]];
     frame = target; markDirty(); render();
   }
@@ -218,86 +214,32 @@
       if (current()) $("duration").value = String(current().duration);
       return;
     }
-    current().duration = duration; markDirty(); setStatus("");
-    if (!previewState) renderTimeline(phases);
+    if (current().duration !== duration) {
+      remember(snapshot()); current().duration = duration; markDirty();
+    }
+    setStatus("");
   });
-  $("faceName").addEventListener("input", markDirty);
+  $("faceName").addEventListener("input", () => {
+    if ($("faceName").value === observedName) return;
+    remember(snapshot(observedName)); observedName = $("faceName").value; markDirty();
+  });
 
-  function renderTimeline(source) {
-    const track = $("timelineTrack"), names = ["Enter", "Loop", "Exit"];
-    const total = source.flat().reduce((sum, item) => sum + item.duration, 0);
-    track.replaceChildren();
-    track.style.width = `${Math.min(3000, Math.max(320, total * .08))}px`;
-    timelineFrames = source.map((items, phaseIndex) => items.map((item, index) => {
-      const cell = document.createElement("div");
-      cell.className = "timeline-frame";
-      cell.dataset.phase = String(phaseIndex);
-      cell.style.flex = `${item.duration} 1 0`;
-      cell.setAttribute("role", "listitem");
-      cell.setAttribute("aria-label", `${names[phaseIndex]} frame ${index + 1}, ${item.duration} milliseconds`);
-      cell.title = `${names[phaseIndex]} ${index + 1}: ${item.duration} ms`;
-      const label = document.createElement("span");
-      label.textContent = `${names[phaseIndex]} ${index + 1}`;
-      const duration = document.createElement("span");
-      duration.textContent = `${item.duration} ms`;
-      cell.append(label, duration);
-      track.appendChild(cell);
-      return cell;
-    }));
-    if (!total) {
-      const empty = document.createElement("span");
-      empty.className = "timeline-empty";
-      empty.textContent = "No frames yet.";
-      track.appendChild(empty);
-    }
-    timelinePlayhead = document.createElement("span");
-    timelinePlayhead.className = "timeline-playhead";
-    timelinePlayhead.hidden = true;
-    timelinePlayhead.setAttribute("aria-hidden", "true");
-    track.appendChild(timelinePlayhead);
-  }
-  function stopPreviewTimer() {
-    if (previewTimer !== null) clearTimeout(previewTimer);
-    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
-    previewTimer = null;
-    previewFrameRequest = null;
-  }
-  function movePlayhead(phaseIndex, index, duration) {
-    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
-    const cell = timelineFrames[phaseIndex][index], track = $("timelineTrack");
-    track.querySelectorAll(".is-playing").forEach(element => element.classList.remove("is-playing"));
-    cell.classList.add("is-playing");
-    timelinePlayhead.hidden = false;
-    const start = performance.now();
-    function tick(now) {
-      const bounds = cell.getBoundingClientRect(), trackBounds = track.getBoundingClientRect();
-      const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      const left = bounds.left - trackBounds.left + bounds.width * progress;
-      timelinePlayhead.style.left = `${left}px`;
-      const scroll = $("timelineScroll");
-      if (left < scroll.scrollLeft || left > scroll.scrollLeft + scroll.clientWidth)
-        scroll.scrollLeft = Math.max(0, left - scroll.clientWidth / 2);
-      previewFrameRequest = progress < 1 ? requestAnimationFrame(tick) : null;
-    }
-    tick(start);
-  }
+  function stopPreviewTimer() { if (previewTimer !== null) clearTimeout(previewTimer); previewTimer = null; }
   function previewStep() {
     if (!previewState) return;
-    previewTimer = null;
     const state = previewState;
     for (let attempts = 0; attempts < 3; attempts++) {
       const items = state.phases[state.phase];
       if (state.index < items.length) {
-        const index = state.index++, item = items[index];
+        const item = items[state.index++];
         paintCanvas(preview, item.pixels);
-        movePlayhead(state.phase, index, item.duration);
         previewTimer = setTimeout(previewStep, item.duration);
         return;
       }
       if (state.phase === 0) { state.phase = 1; state.index = 0; }
       else if (state.phase === 1 && items.length) state.index = 0;
       else if (state.phase === 1) return;
-      else { stopPreviewTimer(); previewState = null; renderTimeline(phases); return; }
+      else { previewState = null; return; }
     }
   }
   $("previewStart").addEventListener("click", () => {
@@ -307,7 +249,6 @@
     stopPreviewTimer();
     previewState = { phase: 0, index: 0,
       phases: phases.map((items) => items.map((item) => ({ duration: item.duration, pixels: item.pixels.slice() }))) };
-    renderTimeline(previewState.phases);
     previewStep();
   });
   $("previewStop").addEventListener("click", () => {
@@ -324,23 +265,33 @@
   }
   function updateSyncStatus() {
     const saved = faces[Number($("slot").value)];
-    $("saveFace").disabled = Boolean(saved && !saved.canModify);
-    $("deleteFace").disabled = !saved || !saved.canModify;
-    $("syncStatus").textContent = saved
+    $("saveFace").disabled = storageIsBusy || Boolean(saved && !saved.canModify);
+    $("deleteFace").disabled = storageIsBusy || !saved || !saved.canModify;
+    $("syncStatus").textContent = !syncKnown ? "Face sync status unavailable." : saved
       ? (saved.synced ? "Robot has this version for offline playback." : "Saved in cloud; waiting for robot synchronization.")
       : "This slot is empty.";
   }
-  async function refreshFaces() {
-    const result = await api("/api/faces");
-    faces = result.faces;
+  function renderSlots() {
     const selected = $("slot").value || "0";
     $("slot").replaceChildren();
     faces.forEach((saved, index) => {
       const option = document.createElement("option"); option.value = String(index);
-      option.textContent = `${index + 1}: ${saved ? saved.name : "Empty"}`;
+      const status = syncKnown ? (saved?.synced ? "Synced" : "Pending sync") : "Sync status unavailable";
+      option.textContent = `${index + 1}: ${saved ? `${saved.name} — ${status}` : syncKnown ? "Empty" : "Unknown"}`;
       $("slot").appendChild(option);
     });
     $("slot").value = selected; updateSyncStatus();
+  }
+  async function refreshFaces() {
+    const sequence = ++refreshSequence;
+    try {
+      const result = await api("/api/faces");
+      if (sequence !== refreshSequence) return;
+      faces = result.faces; syncKnown = true; renderSlots();
+    } catch (error) {
+      if (sequence === refreshSequence) { syncKnown = false; renderSlots(); }
+      throw error;
+    }
   }
   $("slot").addEventListener("change", updateSyncStatus);
   function discardEdits() { return !dirty || confirm("Discard unsaved face changes?"); }
@@ -348,7 +299,7 @@
     if (!discardEdits()) return;
     phases = [[], [{ duration: 200, pixels: new Uint8Array(codec.BYTES) }], []];
     phase = 1; frame = 0; $("phase").value = "1"; $("faceName").value = "";
-    loadedSlot = -1; loadedRevision = null; dirty = false; editGeneration++; render(); setStatus("New face ready.");
+    loadedSlot = -1; loadedRevision = null; dirty = false; editGeneration++; resetHistory(); render(); setStatus("New face ready.");
   });
   $("loadFace").addEventListener("click", async () => {
     if (!discardEdits()) return;
@@ -374,7 +325,7 @@
         throw new Error("The editor changed while loading; your edits were retained.");
       phases = next; phase = phases[1].length ? 1 : 0; frame = 0;
       $("phase").value = String(phase); $("faceName").value = meta.name;
-      loadedSlot = slot; loadedRevision = meta.revision; dirty = false; editGeneration++; render(); setStatus("Face loaded.");
+      loadedSlot = slot; loadedRevision = meta.revision; dirty = false; editGeneration++; resetHistory(); render(); setStatus("Face loaded.");
     } catch (error) { setStatus("Unable to load face: " + error.message); }
     finally { storageBusy(false); }
   });
@@ -387,12 +338,13 @@
     const face = { slot, name, counts: phases.map((items) => items.length),
       durations: items.map((item) => item.duration),
       frames: items.map((item) => codec.toBase64(codec.encode(item.pixels))) };
-    const generation = editGeneration;
+    const savedState = stateKey(snapshot());
     storageBusy(true);
     try {
       const expectedRevision = loadedSlot === slot ? loadedRevision : faces[slot]?.revision || "";
       const result = await api("/api/faces/save", { face: JSON.stringify(face), expectedRevision });
-      loadedSlot = slot; loadedRevision = result.revision; dirty = editGeneration !== generation;
+      loadedSlot = slot; loadedRevision = result.revision; cleanState = savedState;
+      dirty = stateKey(snapshot()) !== cleanState;
       try { await refreshFaces(); }
       catch (error) {
         setStatus("Saved to cloud, but unable to refresh face status: " + error.message);
@@ -409,7 +361,7 @@
     storageBusy(true);
     try {
       await api("/api/faces/delete", { slot, expectedRevision: faces[slot].revision });
-      if (loadedSlot === slot) { loadedSlot = -1; loadedRevision = null; markDirty(); }
+      if (loadedSlot === slot) { loadedSlot = -1; loadedRevision = null; cleanState = null; markDirty(); }
       try { await refreshFaces(); }
       catch (error) {
         setStatus("Deleted from cloud, but unable to refresh face status: " + error.message);
@@ -430,7 +382,7 @@
   window.addEventListener("beforeunload", (event) => {
     if (dirty) { event.preventDefault(); event.returnValue = ""; }
   });
-  render(); paintCanvas(preview, null);
+  resetHistory(); render(); paintCanvas(preview, null);
   refreshFaces().catch((error) => setStatus("Unable to load faces: " + error.message));
   setInterval(() => refreshFaces().catch((error) => setStatus("Unable to refresh faces: " + error.message)), 15000);
 })();

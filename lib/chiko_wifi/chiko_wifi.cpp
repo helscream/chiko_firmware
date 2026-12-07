@@ -66,6 +66,7 @@ void WifiConnectionTask(void*) {
   bool activeAccessPointMode = false;
   uint32_t appliedSettingsGeneration = 0;
   ChikoSettings activeSettings = {};
+  bool landingPageServerStarted = false;
   bool attemptedLandingPageServerStart = false;
   unsigned long lastLandingPageServerAttempt = 0;
   unsigned long lastReconnectAttempt = 0;
@@ -137,18 +138,18 @@ void WifiConnectionTask(void*) {
       activeSettings = requestedSettings;
       modeInitialized = true;
       appliedSettingsGeneration = settingsGeneration;
-      attemptedLandingPageServerStart = false;
     } else if (settingsApplyRequested) {
       activeSettings = requestedSettings;
       appliedSettingsGeneration = settingsGeneration;
     }
 
-    if (activeAccessPointMode &&
+    if (!landingPageServerStarted &&
         (!attemptedLandingPageServerStart ||
          millis() - lastLandingPageServerAttempt >= 5000)) {
       attemptedLandingPageServerStart = true;
       lastLandingPageServerAttempt = millis();
-      if (!startWifiLandingPageServer()) {
+      landingPageServerStarted = startWifiLandingPageServer();
+      if (!landingPageServerStarted) {
         chikoLog(LOG_TAG, "Failed to start the WiFi landing page server.");
       }
     }

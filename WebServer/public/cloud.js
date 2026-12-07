@@ -9,7 +9,6 @@
     powerButtonStopEnabled: true,
     powerButtonSleepEnabled: true,
     powerButtonHoldSeconds: 8,
-    servoIdleSeconds: 30,
   };
   const defaultButtons = [
     { label: "Happy", type: 2, actionName: "", actName: "", eyeTarget: 5 },
@@ -34,15 +33,15 @@
   let jointTarget = null;
   let jointAwaitingUpdate = false;
   let jointTimer = null;
-  let commandEnqueueBarrier = Promise.resolve();
 
   const brandMarkup = `<a class="chiko-brand" href="/" aria-label="Chikobot home">
     <img class="chiko-brand-icon" src="/assets/brand.svg" alt=""><img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt=""></a>`;
   const gate = document.createElement("section");
   gate.id = "chiko-auth-gate";
   gate.innerHTML = `
-    <form id="chiko-login" hidden aria-labelledby="chiko-login-intro">
+    <form id="chiko-login">
       <div class="chiko-auth-brand">${brandMarkup}</div>
+      <h1>Chikobot Cloud</h1>
       <p id="chiko-login-intro">Sign in to manage your robots.</p>
       <label>Email<input name="email" type="email" autocomplete="username" required></label>
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
@@ -51,6 +50,7 @@
       <button id="chiko-google-sign-in" class="chiko-secondary" data-intent="proceed" type="button">Continue with Google</button>
       <button id="chiko-toggle-account" class="chiko-link" data-intent="positive" type="button">Create an account</button>
       <p id="chiko-login-error" role="status"></p>
+      <small>Robot credentials are managed separately.</small>
     </form>
     <form id="chiko-claim-robot" hidden>
       <div class="chiko-auth-brand">${brandMarkup}</div>
@@ -64,7 +64,7 @@
       <button id="chiko-claim-back" class="chiko-secondary" data-icon="signOut" type="button">Sign out</button>
       <p id="chiko-claim-error" role="status"></p>
     </form>
-    <div id="chiko-loading">
+    <div id="chiko-loading" hidden>
       <div class="chiko-auth-brand">${brandMarkup}</div>
       <h1>Chikobot Cloud</h1>
       <p id="chiko-loading-status" role="status">Loading your robots...</p>
@@ -78,13 +78,9 @@
     #chiko-auth-gate[hidden]{display:none}
     #chiko-login,#chiko-claim-robot,#chiko-loading{width:min(100%,420px);margin:auto;padding:24px;border:1px solid var(--border);
       border-radius:20px;background:var(--surface);box-shadow:var(--shadow)}
-    #chiko-claim-robot h1,#chiko-loading h1{margin-top:0}
+    #chiko-login h1,#chiko-claim-robot h1,#chiko-loading h1{margin-top:0}
     .chiko-auth-brand{margin-bottom:20px}
-    #chiko-login .chiko-auth-brand{display:flex;justify-content:center;margin:6px 0 16px}
-    #chiko-login .chiko-brand{font-size:clamp(1.4rem,7vw,2rem);gap:12px}
-    #chiko-login .chiko-brand-icon{width:52px;height:52px}
-    #chiko-login p,#chiko-claim-robot p,#chiko-loading p{color:var(--muted);line-height:1.5}
-    #chiko-login #chiko-login-intro{text-align:center;font-size:.9rem;margin:0 0 18px}
+    #chiko-login p,#chiko-login small,#chiko-claim-robot p,#chiko-loading p{color:var(--muted);line-height:1.5}
     #chiko-claim-robot .chiko-claim-warning{color:var(--warning)}
     #chiko-login label,#chiko-claim-robot label{display:block;margin:14px 0}
     #chiko-login input,#chiko-claim-robot input{display:block;width:100%;margin-top:6px;padding:12px;
@@ -108,12 +104,12 @@
   accountBar.id = "chiko-account-bar";
   accountBar.hidden = true;
   accountBar.innerHTML = `<div class="chiko-account-heading">${brandMarkup}
-    <div class="chiko-account-actions">
+    <div class="chiko-account-actions"><span id="chiko-account-email"></span>
+      <select id="chiko-robot-select" aria-label="Select robot"></select>
       <button id="chiko-add-robot" data-icon="addRobot" type="button">Add robot</button>
       <button id="chiko-sign-out" data-icon="signOut" type="button">Sign out</button>
     </div></div>
     <div class="chiko-dashboard-strip">
-    <div class="chiko-dashboard-content">
     <nav id="chiko-nav" aria-label="Dashboard navigation">
       <a href="/remote" data-page="remote">Playground</a>
       <a href="/face-painter" data-page="face-painter">Face Painter</a>
@@ -122,70 +118,14 @@
       <a href="/settings" data-page="settings">Settings</a>
     </nav>
     <section id="chiko-robot-status" aria-label="Robot status">
-      <div id="chiko-robot-select-wrapper" title="Robot status: Connecting">
-        <span id="chiko-online" aria-hidden="true" data-online="false"></span>
-        <select id="chiko-robot-select" aria-label="Select robot. Robot status: Connecting"></select>
-      </div>
+      <strong id="chiko-online">Connecting</strong>
       <span id="chiko-battery" class="chiko-status-item" role="img" tabindex="0" aria-label="Battery unavailable"></span>
       <span id="chiko-wifi" class="chiko-status-item" role="img" tabindex="0" aria-label="Wi-Fi unavailable"></span>
       <button id="chiko-joints" type="button" disabled aria-label="Joint power unavailable"></button>
     </section></div>
-    <span id="chiko-status-message" role="status"></span></div>`;
+    <span id="chiko-status-message" role="status"></span>`;
   document.body.insertBefore(accountBar, document.querySelector("main"));
   window.ChikoIcons.apply(accountBar);
-
-  const dashboardStrip = accountBar.querySelector(".chiko-dashboard-strip");
-  let dockUpdatePending = false;
-  function updateDashboardDock() {
-    if (dockUpdatePending) return;
-    dockUpdatePending = true;
-    window.requestAnimationFrame(() => {
-      dockUpdatePending = false;
-      dashboardStrip.classList.toggle("is-docked",
-        !accountBar.hidden && dashboardStrip.getBoundingClientRect().top <= 0);
-    });
-  }
-  window.addEventListener("scroll", updateDashboardDock, { passive: true });
-  window.addEventListener("resize", updateDashboardDock);
-  new ResizeObserver((entries) => {
-    document.documentElement.style.setProperty("--chiko-strip-height", `${entries[0].target.offsetHeight}px`);
-    updateDashboardDock();
-  }).observe(dashboardStrip);
-  const statusMessage = accountBar.querySelector("#chiko-status-message");
-  const pageStatuses = document.querySelectorAll('main [role="status"]');
-  const previousMessages = new WeakMap();
-  const statusObserver = new MutationObserver((mutations) => {
-    mutations.forEach(({ target }) => {
-      const element = target.nodeType === 1 ? target : target.parentElement;
-      const status = element && element.closest('main [role="status"]');
-      if (!status || !previousMessages.has(status)) return;
-      const previous = previousMessages.get(status);
-      const message = status.textContent.trim();
-      if (message === previous) return;
-      previousMessages.set(status, message);
-      if (message) statusMessage.textContent = message;
-      else if (statusMessage.textContent === previous) statusMessage.textContent = "";
-    });
-  });
-  let displayedMessage = statusMessage.textContent.trim();
-  new MutationObserver(() => {
-    const message = statusMessage.textContent.trim();
-    if (message === displayedMessage) return;
-    displayedMessage = message;
-    statusMessage.classList.remove("chiko-status-appearing");
-    dashboardStrip.classList.remove("chiko-status-pulse");
-    if (!message) return;
-    void dashboardStrip.offsetWidth;
-    statusMessage.classList.add("chiko-status-appearing");
-    dashboardStrip.classList.add("chiko-status-pulse");
-  }).observe(statusMessage, { childList: true, characterData: true, subtree: true });
-  pageStatuses.forEach((status) => {
-    const message = status.textContent.trim();
-    previousMessages.set(status, message);
-    status.setAttribute("aria-live", "off");
-    if (message) statusMessage.textContent = message;
-    statusObserver.observe(status, { childList: true, characterData: true, subtree: true });
-  });
   const page = window.location.pathname.replace(/\/$/, "").replace(/\.html$/, "").split("/").pop();
   const activePage = page === "calibration" ? "settings" : page;
   const activeLink = Array.from(accountBar.querySelectorAll("#chiko-nav a"))
@@ -208,14 +148,9 @@
     const online = Boolean(state && Number(state.lastSeen) > 0 &&
       Date.now() - Number(state.lastSeen) < 45000);
     const onlineLabel = accountBar.querySelector("#chiko-online");
-    const status = stateError ? "Status unavailable"
+    onlineLabel.textContent = stateError ? "Status unavailable"
       : (online ? "Online" : (state ? "Offline · last reported" : "Offline"));
     onlineLabel.dataset.online = online && !stateError ? "true" : "false";
-    const statusDescription = `Robot status: ${status}`;
-    const selector = accountBar.querySelector("#chiko-robot-select");
-    selector.setAttribute("aria-label", `Select robot. ${statusDescription}`);
-    selector.title = statusDescription;
-    accountBar.querySelector("#chiko-robot-select-wrapper").title = statusDescription;
     const lastReported = online ? "" : " (last reported)";
     const battery = accountBar.querySelector("#chiko-battery");
     const batteryAvailable = state && state.batteryAvailable && typeof state.batteryVoltage === "number" &&
@@ -563,8 +498,7 @@
     });
   }
 
-  async function sendCommand(command, timeoutMilliseconds, ticket) {
-    if (ticket) await ticket.before;
+  async function sendCommand(command, timeoutMilliseconds) {
     const commandRef = root.child("commands").push();
     const resultRef = root.child(`results/${commandRef.key}`);
     const payload = {
@@ -573,11 +507,7 @@
       createdAt: Date.now(),
       expiresAt: Date.now() + 30000,
     };
-    try {
-      await commandRef.set(payload);
-    } finally {
-      if (ticket) ticket.release();
-    }
+    await commandRef.set(payload);
     return new Promise((resolve, reject) => {
       let completed = false;
       const finish = async (error, result) => {
@@ -611,47 +541,18 @@
     });
   }
 
-  async function runAction(index, ticket) {
+  async function runAction(index) {
     const config = await getConfig();
     const action = (config.actions || [])[index];
     if (!action) throw new Error("Action not found.");
-    return sendCommand({ type: "runAction", name: action.name }, undefined, ticket);
+    return sendCommand({ type: "runAction", name: action.name });
   }
 
-  async function runAct(index, ticket) {
+  async function runAct(index) {
     const config = await getConfig();
     const act = (config.acts || [])[index];
     if (!act) throw new Error("Act not found.");
-    return sendCommand({ type: "runAct", name: act.name }, undefined, ticket);
-  }
-
-  async function previewRoutine(form, ticket) {
-    const config = await getConfig();
-    const commands = parseRoutine(form.commands);
-    if (!commands.length || commands.length > 12)
-      throw new Error("Select between 1 and 12 commands.");
-    const limits = getSettings(config).jointMaxAngles;
-    const faceMeta = (await root.child("faceMeta").once("value")).val() || {};
-    for (const command of commands) {
-      if (command.type === "joint" &&
-          Math.abs(command.angle) > Number(limits[command.target] ?? 90))
-        throw new Error("A joint command exceeds its configured angle limit.");
-      if (command.type === "face" &&
-          (!faceMeta[`slot${command.target}`] || faceMeta[`slot${command.target}`].deleted))
-        throw new Error("The selected face is unavailable.");
-    }
-    return sendCommand({type: "previewRoutine", commands}, undefined, ticket);
-  }
-
-  async function previewAct(form, ticket) {
-    const config = await getConfig();
-    const steps = parseActSteps(form.steps);
-    if (steps.length > 12) throw new Error("Select at most 12 action steps.");
-    for (const step of steps) {
-      if (!(config.actions || []).some(action => action.name === step.actionName))
-        throw new Error("An action in the selection is no longer available.");
-    }
-    return sendCommand({type: "previewAct", steps}, undefined, ticket);
+    return sendCommand({ type: "runAct", name: act.name });
   }
 
   function validateAction(action, actions, index) {
@@ -820,7 +721,7 @@
     throw new Error("Unsupported custom button action.");
   }
 
-  async function apiRequest(path, init, ticket) {
+  async function apiRequest(path, init) {
     await authReady;
     if (!user) return errorResponse("Sign in to control your robot.", 401);
     if (!root) return errorResponse("Link or select a robot before using this page.", 409);
@@ -959,14 +860,12 @@
           actions: (config.actions || []).map((action) => ({...action, canModify: canModify(action, access)})),
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
         });
       }
       if (path === "/api/actions/status" && method === "GET") {
         return jsonResponse({
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
         });
       }
       if (path === "/api/actions" && method === "POST") {
@@ -976,19 +875,12 @@
         return jsonResponse(await deleteAction(form));
       }
       if (path === "/api/actions/run" && method === "POST") {
-        const result = await runAction(Number(form.index), ticket);
+        const result = await runAction(Number(form.index));
         return jsonResponse({ ok: true, stopping: false, ...result }, 202);
       }
-      if (path === "/api/actions/preview" && method === "POST") {
-        return jsonResponse({ok: true, ...(await previewRoutine(form, ticket))}, 202);
-      }
       if (path === "/api/actions/stop" && method === "POST") {
-        const result = await sendCommand({ type: "stopAction" }, undefined, ticket);
+        const result = await sendCommand({ type: "stopAction" });
         return jsonResponse({ ok: true, stopping: true, ...result }, 202);
-      }
-      if (path === "/api/actions/reset" && method === "POST") {
-        const result = await sendCommand({ type: "resetPose" }, undefined, ticket);
-        return jsonResponse({ ok: true, ...result }, 202);
       }
       if (path === "/api/acts" && method === "GET") {
         const access = await getAccess();
@@ -996,14 +888,12 @@
           acts: (config.acts || []).map((act) => ({...act, canModify: canModify(act, access)})),
           runningIndex: Number(state.runningActIndex ?? -1),
           runningActionIndex: Number(state.runningActionIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
         });
       }
       if (path === "/api/acts/status" && method === "GET") {
         return jsonResponse({
           runningIndex: Number(state.runningActIndex ?? -1),
           runningActionIndex: Number(state.runningActionIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
         });
       }
       if (path === "/api/acts" && method === "POST") {
@@ -1013,11 +903,8 @@
         return jsonResponse(await deleteAct(form));
       }
       if (path === "/api/acts/run" && method === "POST") {
-        const result = await runAct(Number(form.index), ticket);
+        const result = await runAct(Number(form.index));
         return jsonResponse({ ok: true, stopping: false, ...result }, 202);
-      }
-      if (path === "/api/acts/preview" && method === "POST") {
-        return jsonResponse({ok: true, ...(await previewAct(form, ticket))}, 202);
       }
       if (path === "/api/playground/dpad" && method === "GET") {
         return jsonResponse({
@@ -1084,8 +971,7 @@
         return jsonResponse({
           ...settings,
           isAdmin: access.role === "admin",
-          robotName: settings.robotName || state.robotName || "CHIKO_AP",
-          servoIdleSupported: state.servoIdleVersion === 1,
+          robotName: state.robotName || "Chikobot",
           firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
@@ -1118,10 +1004,6 @@
           return errorResponse("Joint angle limits must be 0 to 90 degrees.", 400);
         }
         const nextSettings = {
-          robotName: form.robotName === undefined
-            ? (settings.robotName || state.robotName || "CHIKO_AP") : form.robotName,
-          servoIdleSeconds: form.servoIdleSeconds === undefined
-            ? settings.servoIdleSeconds : Number(form.servoIdleSeconds),
           timezoneOffsetMinutes: Number(form.timezoneOffsetMinutes),
           daylightOffsetMinutes: Number(form.daylightOffsetMinutes),
           batteryMinVoltage: Number(form.batteryMinVoltage),
@@ -1131,16 +1013,7 @@
           powerButtonSleepEnabled: form.powerButtonSleepEnabled === "1",
           powerButtonHoldSeconds: Number(form.powerButtonHoldSeconds),
         };
-        if (state.servoIdleVersion !== 1 &&
-            (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
-             nextSettings.servoIdleSeconds !== settings.servoIdleSeconds)) {
-          return errorResponse("Update the robot firmware before changing its name or servo idle timeout.", 409);
-        }
-        if (!/^[A-Za-z0-9 _-]{1,32}$/.test(nextSettings.robotName) ||
-            !/[A-Za-z0-9_-]/.test(nextSettings.robotName) ||
-            !Number.isInteger(nextSettings.servoIdleSeconds) ||
-            nextSettings.servoIdleSeconds < 1 || nextSettings.servoIdleSeconds > 3600 ||
-            !Number.isInteger(nextSettings.timezoneOffsetMinutes) ||
+        if (!Number.isInteger(nextSettings.timezoneOffsetMinutes) ||
             nextSettings.timezoneOffsetMinutes < -720 ||
             nextSettings.timezoneOffsetMinutes > 840 ||
             !Number.isInteger(nextSettings.daylightOffsetMinutes) ||
@@ -1192,22 +1065,10 @@
     if (!url.pathname.startsWith("/api/")) {
       return nativeFetch(input, init);
     }
-    const method = (init && init.method || "GET").toUpperCase();
-    if (method === "POST" && ["/api/actions/run", "/api/acts/run",
-      "/api/actions/preview", "/api/acts/preview",
-      "/api/actions/stop", "/api/actions/reset"].includes(url.pathname)) {
-      const before = commandEnqueueBarrier;
-      let release;
-      const done = new Promise((resolve) => { release = resolve; });
-      commandEnqueueBarrier = before.then(() => done);
-      return apiRequest(url.pathname, init, {before, release}).finally(release);
-    }
     return apiRequest(url.pathname, init);
   };
 
   if (!window.firebase || !firebase.apps || firebase.apps.length === 0) {
-    gate.querySelector("#chiko-login").hidden = false;
-    gate.querySelector("#chiko-loading").hidden = true;
     gate.querySelector("#chiko-login-error").textContent =
       "The cloud service could not start. Please try again later.";
     gate.hidden = false;
@@ -1269,6 +1130,9 @@
       gate.querySelector("#chiko-loading-status").textContent = "Loading your robots...";
       gate.querySelector("#chiko-retry").hidden = true;
       accountBar.hidden = false;
+      accountBar.querySelector("#chiko-account-email").textContent =
+        user.email || "Signed in";
+      accountBar.querySelector("#chiko-account-email").title = user.email || "Signed in";
       try {
         let timeout;
         const accessible = await Promise.race([

@@ -23,7 +23,6 @@ struct ChikoSettings {
   uint8_t powerButtonStopEnabled;
   uint8_t powerButtonSleepEnabled;
   uint8_t powerButtonHoldSeconds;
-  uint16_t servoIdleSeconds;
 };
 
 bool initializeChikoSettings(void);

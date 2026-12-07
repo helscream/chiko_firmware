@@ -13,8 +13,7 @@
 namespace {
 
 const char LOG_TAG[] = "SETTINGS";
-const uint8_t SETTINGS_VERSION = 5;
-const uint8_t SETTINGS_V4_VERSION = 4;
+const uint8_t SETTINGS_VERSION = 4;
 const uint8_t SETTINGS_V3_VERSION = 3;
 const uint8_t SETTINGS_V2_VERSION = 2;
 const uint8_t LEGACY_SETTINGS_VERSION = 1;
@@ -28,28 +27,6 @@ bool settingsInitialized = false;
 struct StoredSettings {
   uint8_t version;
   ChikoSettings settings;
-};
-
-struct LegacyChikoSettingsV4 {
-  char robotName[33];
-  char apPassword[64];
-  char stationSsid[33];
-  char stationPassword[64];
-  int16_t timezoneOffsetMinutes;
-  int16_t daylightOffsetMinutes;
-  float batteryMinVoltage;
-  uint16_t maxJointSpeedDegreesPerSecond;
-  uint8_t jointMaxAngles[4];
-  uint8_t wifiBootMode;
-  uint8_t captivePortalEnabled;
-  uint8_t powerButtonStopEnabled;
-  uint8_t powerButtonSleepEnabled;
-  uint8_t powerButtonHoldSeconds;
-};
-
-struct LegacyStoredSettingsV4 {
-  uint8_t version;
-  LegacyChikoSettingsV4 settings;
 };
 
 struct LegacyChikoSettings {
@@ -116,7 +93,6 @@ void makeDefaultSettings(ChikoSettings* settings) {
   settings->powerButtonStopEnabled = 1;
   settings->powerButtonSleepEnabled = 1;
   settings->powerButtonHoldSeconds = 8;
-  settings->servoIdleSeconds = 30;
 }
 
 bool isValidRobotName(const char* value) {
@@ -173,8 +149,7 @@ bool isValidSettings(const ChikoSettings& settings) {
       settings.powerButtonStopEnabled > 1 ||
       settings.powerButtonSleepEnabled > 1 ||
       settings.powerButtonHoldSeconds < 1 ||
-      settings.powerButtonHoldSeconds > 30 ||
-      settings.servoIdleSeconds < 1 || settings.servoIdleSeconds > 3600) {
+      settings.powerButtonHoldSeconds > 30) {
     return false;
   }
   for (uint8_t index = 0; index < sizeof(settings.jointMaxAngles); ++index) {
@@ -210,8 +185,7 @@ bool initializeChikoSettings(void) {
   }
 
   const size_t storedSize = preferences.getBytesLength(SETTINGS_KEY);
-  if (storedSize == sizeof(StoredSettings) &&
-      storedSize != sizeof(LegacyStoredSettingsV4)) {
+  if (storedSize == sizeof(StoredSettings)) {
     StoredSettings stored = {};
     const bool readStored =
         preferences.getBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
@@ -219,36 +193,13 @@ bool initializeChikoSettings(void) {
     if (readStored && stored.version == SETTINGS_VERSION &&
         isValidSettings(stored.settings)) {
       loaded = stored.settings;
-    } else {
-      chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
-    }
-  } else if (storedSize == sizeof(LegacyStoredSettingsV4)) {
-    LegacyStoredSettingsV4 stored = {};
-    const bool readStored =
-        preferences.getBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
-        sizeof(stored);
-    if (readStored && stored.version == SETTINGS_VERSION &&
-        sizeof(StoredSettings) == sizeof(LegacyStoredSettingsV4)) {
-      StoredSettings current = {};
-      memcpy(&current, &stored, sizeof(current));
-      if (isValidSettings(current.settings)) {
-        loaded = current.settings;
-      } else {
-        chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
-      }
-    } else if (readStored && (stored.version == SETTINGS_V3_VERSION ||
-                              stored.version == SETTINGS_V4_VERSION)) {
-      static_assert(offsetof(ChikoSettings, servoIdleSeconds) <=
-                        sizeof(LegacyChikoSettingsV4),
-                    "Legacy settings layout changed");
-      memcpy(&loaded, &stored.settings, offsetof(ChikoSettings, servoIdleSeconds));
-      if (stored.version == SETTINGS_V3_VERSION &&
-          loaded.maxJointSpeedDegreesPerSecond <
+    } else if (readStored && stored.version == SETTINGS_V3_VERSION) {
+      loaded = stored.settings;
+      if (loaded.maxJointSpeedDegreesPerSecond <
           MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
         loaded.maxJointSpeedDegreesPerSecond =
             MIN_JOINT_SPEED_DEGREES_PER_SECOND;
-      } else if (stored.version == SETTINGS_V3_VERSION &&
-                 loaded.maxJointSpeedDegreesPerSecond >
+      } else if (loaded.maxJointSpeedDegreesPerSecond >
                  MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
         loaded.maxJointSpeedDegreesPerSecond =
             MAX_JOINT_SPEED_DEGREES_PER_SECOND;
@@ -257,7 +208,7 @@ bool initializeChikoSettings(void) {
         migratedSettings = true;
       } else {
         makeDefaultSettings(&loaded);
-        chikoLog(LOG_TAG, "Legacy settings are invalid; using defaults.");
+        chikoLog(LOG_TAG, "Version 3 settings are invalid; using defaults.");
       }
     } else {
       chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");

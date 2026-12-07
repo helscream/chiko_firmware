@@ -52,17 +52,6 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`users/other/robotIds/${robot}`, other, "PUT", key)).status, 401);
   assert.equal((await request(`users/member/robotIds/${robot}`, member, "PUT", key)).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 200);
-  for (const [type, payload] of [
-    ["previewRoutine", {commands: [{type: "eyes", target: 1}]}],
-    ["previewAct", {steps: [{actionName: "Old", loopCount: 1, runEnter: true, runExit: false}]}],
-    ["resetPose", {}],
-  ]) {
-    const command = {type, ...payload, createdBy: "member", createdAt: Date.now(), expiresAt: Date.now() + 30000};
-    assert.equal((await request(`${p}/commands/${type}`, member, "PUT", command)).status, 200);
-    assert.equal((await request(`${p}/commands/${type}Other`, other, "PUT",
-      {...command, createdBy: "other"})).status, 401);
-    assert.equal((await request(`${p}/commands/${type}`, member, "DELETE")).status, 200);
-  }
   assert.equal((await request(`${p}/invitations/${key}`, member, "PUT",
     {email: "member@example.test", role: "admin"})).status, 401);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
@@ -92,16 +81,6 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [30, 90, 90, 90],
     powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
-  const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
-  assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
-  assert.equal((await request(`${p}/config/settings`, member, "PUT", newSettings)).status, 401);
-  for (const invalid of [
-    {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
-    {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
-  ]) {
-    assert.equal((await request(`${p}/config/settings`, owner, "PUT",
-      {...newSettings, ...invalid})).status, 401);
-  }
   assert.equal((await request(`${p}/config/actions/2`, member, "PUT",
     {...action, name: "Too far", loop: [{type: "joint", target: 0, angle: 31, speed: 20, blocking: true}]})).status, 401);
   assert.equal((await request(`${p}/config/actions/0`, member, "DELETE")).status, 401);
