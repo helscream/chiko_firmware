@@ -10,6 +10,8 @@
 main{width:min(100%,1100px);margin:auto;padding:24px 18px 48px}a{color:var(--link)}
 h1{font-size:clamp(1.8rem,6vw,2.7rem);margin-bottom:8px}p{color:var(--muted);line-height:1.5}
 .layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:16px}
+.library{margin-bottom:16px}
+.library h2,.editor-heading{margin:0 0 8px}
 .card{min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
 .canvas-wrap{position:relative;width:100%;aspect-ratio:2;background:#000;overflow:hidden;border:1px solid var(--border)}
 canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
@@ -38,13 +40,20 @@ background-size:calc(100% / 128) calc(100% / 64)}
 .layer-row.dragging{opacity:.7;box-shadow:0 4px 14px #0004}
 .layer-row button{min-width:40px;padding:6px;touch-action:none}
 .layer-name{flex:1 1 90px;min-width:0;min-height:36px}
-.face-sync-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:4px}
-.face-sync-list li{display:flex;align-items:center;gap:8px}
-.face-sync-list button{flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
+.face-sync-list{list-style:none;padding:0;margin:12px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}
+.face-sync-list li{display:flex;align-items:center;gap:8px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.face-slot-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.face-slot-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.face-slot-actions button.chiko-icon{width:36px;min-width:36px;height:36px;min-height:36px;padding:8px}
+.face-slot-actions button.chiko-icon svg{width:18px;height:18px}
 .face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
 .face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .face-sync-icon.synced{color:var(--primary)}
-.onion{margin:10px 0}.onion summary{cursor:pointer;color:var(--muted)}.onion input[type=range]{width:100%;min-height:0;padding:0;accent-color:var(--primary)}
+.onion{margin:16px 0;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.onion summary{cursor:pointer;color:var(--text);font-weight:600}
+.onion input[type=range]{width:100%;min-height:0;padding:0;accent-color:var(--primary)}
+.onion input[type=file]{width:100%;font-size:.85rem}
+.onion input[type=file]::file-selector-button{margin-right:8px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--control);color:var(--text);font:inherit;cursor:pointer}
 .canvas-wrap.mirror-x::before{background:linear-gradient(to right,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
 .canvas-wrap.mirror-y::before{background:linear-gradient(to bottom,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
 .canvas-wrap.mirror-x.mirror-y::before{background:linear-gradient(to right,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px)),linear-gradient(to bottom,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
@@ -113,7 +122,16 @@ input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 </style></head><body><main>
 <h1>Face Painter</h1>
 <p>Draw a 128 × 64 monochrome face. Build up to eight frames in each Enter, Loop and Exit routine.</p>
-<div class="layout"><section class="card" aria-label="Face editor">
+<section class="card library" aria-labelledby="libraryHeading">
+<h2 id="libraryHeading">Library</h2>
+<ul id="faceSyncList" class="face-sync-list" aria-label="Face slots"></ul>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
+<a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>
+</section>
+<div id="editorLayout" class="layout" hidden><section class="card" aria-labelledby="editorHeading">
+<h2 id="editorHeading" class="editor-heading" tabindex="-1">Face editor</h2>
+<p id="editorSlot" class="hint"></p>
 <div class="toolbar" role="group" aria-label="Drawing tools">
 <button id="drawTool" data-icon="draw" type="button" aria-pressed="true">Draw</button>
 <button id="eraseTool" data-icon="erase" type="button" aria-pressed="false">Erase</button>
@@ -148,23 +166,7 @@ input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 </div>
 <div class="canvas-wrap" id="canvasWrap"><canvas id="drawing" width="128" height="64"
 aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas><img id="onionImage" alt="" hidden><svg id="shapeOverlay" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true"></svg><svg id="pixelCursor" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true" hidden><g id="pixelCursorBrush"><path id="pixelCursorPath"></path><path id="pixelCursorHalo"></path><path id="pixelCursorOutline"></path></g></svg></div>
-<h2 class="panel-heading">Layers</h2>
-<div class="buttons"><button id="addLayer" data-icon="add" type="button">Add layer</button>
-<button id="duplicateLayer" data-icon="copy" type="button">Duplicate layer</button>
-<button id="deleteLayer" data-icon="delete" type="button">Delete layer</button></div>
-<ul id="layers" class="layers" aria-label="Layers, top first"></ul>
-<p class="hint">Layers are shared by every frame. The robot lights every pixel of each visible layer.</p>
-<details class="onion"><summary>Tracing image (onion layer)</summary>
-<label for="onionFile">Choose a picture to trace. It stays on this device and is not saved.</label>
-<input id="onionFile" type="file" accept="image/*">
-<div id="onionControls" hidden>
-<label class="check"><input id="onionShow" type="checkbox" checked>Show image</label>
-<label for="onionOpacity">Opacity</label><input id="onionOpacity" type="range" min="5" max="100" value="40">
-<label for="onionScale">Size</label><input id="onionScale" type="range" min="25" max="300" value="100">
-<label for="onionX">Horizontal position</label><input id="onionX" type="range" min="-100" max="100" value="0">
-<label for="onionY">Vertical position</label><input id="onionY" type="range" min="-100" max="100" value="0">
-<div class="buttons"><button id="onionRemove" data-icon="delete" type="button">Remove image</button></div>
-</div></details>
+<label for="faceName">Face name</label><input id="faceName" type="text" maxlength="24" autocomplete="off">
 <p class="hint">Drag to draw or tap to fill an enclosed area. Cyan pixels light up on the robot; frame overlays are guides only. Undo/redo: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y).</p>
 <h3 class="timeline-heading">Timeline</h3>
 <p class="timeline-legend"><span>Enter</span><span>Loop</span><span>Exit</span></p>
@@ -191,20 +193,26 @@ aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.
 <h2>Preview</h2><canvas id="preview" class="preview" width="128" height="64" aria-label="Animation preview"></canvas>
 <div class="buttons"><button id="previewStart" data-icon="play" type="button" aria-pressed="false">Play preview</button></div>
 <p class="hint">Loop repeats until the preview is stopped.</p>
-<h2>Saved faces</h2>
-<ul id="faceSyncList" class="face-sync-list" aria-label="Saved face synchronization status"></ul>
-<label for="slot">Face slot</label><select id="slot"></select>
-<label for="faceName">Face name</label><input id="faceName" type="text" maxlength="24" autocomplete="off">
-<div class="buttons"><button id="loadFace" data-icon="load" type="button">Load face</button>
-<button id="newFace" data-icon="new" type="button">New face</button><button id="saveFace" data-icon="save" type="button">Save face</button>
-<button id="deleteFace" data-icon="delete" type="button">Delete saved face</button></div>
-<div class="buttons"><button id="runFace" data-icon="play" type="button">Play on robot</button>
-<button id="stopFace" data-icon="stop" type="button">Stop on robot</button></div>
-<p id="syncStatus" class="hint"></p>
-<p id="status" class="status" role="status" aria-live="polite"></p>
-<p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
-<a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>
-</aside></div></main>
+<p id="editorStatus" class="status"></p>
+<details class="onion"><summary>Tracing image (onion layer)</summary>
+<label for="onionFile">Choose a picture to trace. It stays on this device and is not saved.</label>
+<input id="onionFile" type="file" accept="image/*">
+<div id="onionControls" hidden>
+<label class="check"><input id="onionShow" type="checkbox" checked>Show image</label>
+<label for="onionOpacity">Opacity</label><input id="onionOpacity" type="range" min="5" max="100" value="40">
+<label for="onionScale">Size</label><input id="onionScale" type="range" min="25" max="300" value="100">
+<label for="onionX">Horizontal position</label><input id="onionX" type="range" min="-100" max="100" value="0">
+<label for="onionY">Vertical position</label><input id="onionY" type="range" min="-100" max="100" value="0">
+<div class="buttons"><button id="onionRemove" data-icon="delete" type="button">Remove image</button></div>
+</div></details>
+<h2 class="panel-heading">Layers</h2>
+<div class="buttons"><button id="addLayer" data-icon="add" type="button">Add layer</button>
+<button id="duplicateLayer" data-icon="copy" type="button">Duplicate layer</button>
+<button id="deleteLayer" data-icon="delete" type="button">Delete layer</button></div>
+<ul id="layers" class="layers" aria-label="Layers, top first"></ul>
+<p class="hint">Layers are shared by every frame. The robot lights every pixel of each visible layer.</p>
+</aside><div class="floating-controls"><button id="saveFace" data-icon="save" type="button">Save face</button></div>
+</div></main>
 <script src="/icons.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>

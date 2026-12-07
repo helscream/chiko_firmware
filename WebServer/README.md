@@ -239,8 +239,12 @@ downloads but is not stored in the robot's action or Act routines.
 
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
 left/right and top/bottom symmetry, drawing, erasing, frame duplication,
-reordering, timing, and a local animation preview with a moving playhead. Select
-frames and edit them using the integrated timeline and its controls. Use the
+reordering, timing, and a local animation preview with a moving playhead. The
+Library shows all six slots: create a face in an empty slot, or edit, play,
+stop, or delete a saved face using that slot's buttons. The editor saves to the
+slot opened for editing; its floating save button highlights unsaved changes.
+The preview, tracing-image controls, and layers are beside the drawing area.
+Select frames and edit them using the integrated timeline and its controls. Use the
 colored buttons above it to add a frame to Enter, Loop, or Exit. Each timeline
 frame has its own routine, duration, duplicate, and delete controls.
 The preview

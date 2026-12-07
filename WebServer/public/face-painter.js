@@ -9,7 +9,7 @@
   let layers = [{ id: 1, name: "Layer 1", alpha: 1, visible: true }], activeLayer = 1, nextLayerId = 2;
   let draft = null, drag = null, layerDrag = null, onionUrl = null;
   let phases = [[], [newFrame(200)], []];
-  let phase = 1, frame = 0, tool = "draw", dirty = false, loadedSlot = -1;
+  let phase = 1, frame = 0, tool = "draw", dirty = false, loadedSlot = -1, editingSlot = -1;
   let loadedRevision = null;
   let editGeneration = 0;
   let faces = Array(6).fill(null), drawingPointer = null, lastPoint = null;
@@ -22,7 +22,7 @@
   let previewFrameRequest = null, timelineFrames = [], timelinePlayhead = null;
   let timelineDropTargets = [], timelineDrag = null, suppressTimelineClick = false;
   let history = [], redoHistory = [], historyCurrent, savedContent, strokeInProgress = false;
-  let syncAvailable = false, refreshSequence = 0;
+  let syncAvailable = false, refreshSequence = 0, storagePending = false;
   const overlayCounts = {previousFrames: 0, nextFrames: 0};
   const addFrameButtons = ["addEnterFrame", "addLoopFrame", "addExitFrame"];
 
@@ -42,6 +42,14 @@
   function updateHistoryButtons() {
     $("undo").disabled = !history.length && !draft;
     $("redo").disabled = !redoHistory.length;
+    updateSaveButton();
+  }
+  function updateSaveButton() {
+    const changed = dirty || Boolean(draft), button = $("saveFace");
+    const label = changed ? "Save face (unsaved changes)" : "Save face";
+    button.classList.toggle("needs-save", changed);
+    button.setAttribute("aria-label", label);
+    button.title = label;
   }
   function resetHistory() {
     history = []; redoHistory = [];
@@ -118,14 +126,13 @@
   function markDirty() {
     dirty = true; editGeneration++; updateSize();
     if (!strokeInProgress) recordHistory();
+    else updateSaveButton();
   }
   function storageBusy(busy) {
-    ["slot", "newFace", "loadFace", "saveFace", "deleteFace"].forEach((id) => {
-      $(id).disabled = busy;
-    });
-    if (!busy) updateSyncStatus();
+    storagePending = busy;
+    renderFaces();
   }
-  function setStatus(message) { $("status").textContent = message; }
+  function setStatus(message) { $("status").textContent = message; $("editorStatus").textContent = message; }
   function overlayColor(index) {
     const hue = index * 6 / 24, sector = Math.floor(hue), fraction = hue - sector;
     const high = 255, low = 64;
@@ -1075,36 +1082,50 @@
     if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
     return result;
   }
-  function updateSyncStatus() {
-    const saved = faces[Number($("slot").value)];
-    $("saveFace").disabled = Boolean(saved && !saved.canModify);
-    $("deleteFace").disabled = !saved || !saved.canModify;
-    $("syncStatus").textContent = !syncAvailable ? "Sync status unavailable." : saved
-      ? (saved.synced ? "Robot has this version for offline playback." : "Saved in cloud; waiting for robot synchronization.")
-      : "This slot is empty.";
-  }
   function renderFaces() {
-    const selected = $("slot").value || "0";
-    $("slot").replaceChildren();
+    const active = document.activeElement;
+    const focusSlot = active && active.dataset && active.dataset.slot;
+    const focusAction = active && active.dataset && active.dataset.action;
+    let restoreFocus = null;
     $("faceSyncList").replaceChildren();
     faces.forEach((saved, index) => {
-      const state = !syncAvailable ? "Sync status unavailable" : saved && saved.synced ? "Synced" : "Pending sync";
-      const option = document.createElement("option"); option.value = String(index);
-      option.textContent = `${index + 1}: ${saved ? `${saved.name} — ${state}` : "Empty"}`;
-      $("slot").appendChild(option);
-      if (!saved) return;
-      const row = document.createElement("li"), button = document.createElement("button");
-      button.type = "button"; button.textContent = `${index + 1}: ${saved.name}`;
-      button.addEventListener("click", () => { $("slot").value = String(index); updateSyncStatus(); });
-      const icon = document.createElement("span");
-      icon.className = `face-sync-icon ${syncAvailable && saved.synced ? "synced" : ""}`;
-      icon.setAttribute("role", "img"); icon.setAttribute("aria-label", state); icon.title = state;
-      if (window.ChikoIcons) icon.innerHTML = window.ChikoIcons.svg(
-        !syncAvailable ? "syncUnknown" : saved.synced ? "syncSynced" : "syncPending");
-      else icon.textContent = state;
-      row.append(button, icon); $("faceSyncList").appendChild(row);
+      const row = document.createElement("li"), name = document.createElement("span");
+      name.className = "face-slot-name";
+      name.textContent = `${index + 1}: ${saved ? saved.name : syncAvailable ? "Empty" : "Unavailable"}`;
+      row.appendChild(name);
+      if (saved) {
+        const state = !syncAvailable ? "Sync status unavailable" : saved.synced ? "Synced" : "Pending sync";
+        const icon = document.createElement("span");
+        icon.className = `face-sync-icon ${syncAvailable && saved.synced ? "synced" : ""}`;
+        icon.setAttribute("role", "img"); icon.setAttribute("aria-label", state); icon.title = state;
+        if (window.ChikoIcons) icon.innerHTML = window.ChikoIcons.svg(
+          !syncAvailable ? "syncUnknown" : saved.synced ? "syncSynced" : "syncPending");
+        else icon.textContent = state;
+        row.appendChild(icon);
+      }
+      const actions = document.createElement("div");
+      actions.className = "face-slot-actions";
+      function addAction(action, icon, label, handler, disabled) {
+        const button = layerButton(icon, `${label} (slot ${index + 1})`, handler);
+        if (!window.ChikoIcons) button.textContent = label;
+        button.dataset.slot = String(index); button.dataset.action = action;
+        button.disabled = storagePending || disabled;
+        if (!button.disabled && button.dataset.slot === focusSlot && action === focusAction) restoreFocus = button;
+        actions.appendChild(button);
+      }
+      if (saved) {
+        addAction("play", "play", "Play on robot", () => runFace(index), false);
+        addAction("stop", "stop", "Stop robot face playback", stopFace, false);
+        addAction("edit", "edit", "Edit face", () => loadFace(index), false);
+        addAction("delete", "delete", "Delete face", () => deleteFace(index), !saved.canModify);
+      } else {
+        addAction("create", "new", "Create face", () => newFace(index), !syncAvailable);
+      }
+      row.appendChild(actions); $("faceSyncList").appendChild(row);
     });
-    $("slot").value = selected; updateSyncStatus();
+    const edited = faces[editingSlot];
+    $("saveFace").disabled = storagePending || editingSlot < 0 || Boolean(edited && !edited.canModify);
+    if (restoreFocus && !storagePending) restoreFocus.focus();
   }
   async function refreshFaces() {
     const sequence = ++refreshSequence;
@@ -1118,19 +1139,22 @@
       throw error;
     }
   }
-  $("slot").addEventListener("change", updateSyncStatus);
   function discardEdits() { return (!dirty && !draft) || confirm("Discard unsaved face changes?"); }
-  $("newFace").addEventListener("click", () => {
+  function newFace(slot) {
     if (!discardEdits()) return;
+    if (previewState) stopPreview();
     cancelDraft();
     layers = [{ id: 1, name: "Layer 1", alpha: 1, visible: true }]; activeLayer = 1; nextLayerId = 2;
     phases = [[], [newFrame(200)], []];
     phase = 1; frame = 0; $("faceName").value = "";
-    loadedSlot = -1; loadedRevision = null; editGeneration++; resetHistory(); render(); setStatus("New face ready.");
-  });
-  $("loadFace").addEventListener("click", async () => {
+    editingSlot = slot; loadedSlot = -1; loadedRevision = null; editGeneration++; resetHistory();
+    $("editorSlot").textContent = `Editing slot ${slot + 1}`;
+    $("editorLayout").hidden = false; paintCanvas(preview, null); render(); setStatus("New face ready.");
+    renderFaces();
+    $("editorHeading").focus();
+  }
+  async function loadFace(slot) {
     if (!discardEdits()) return;
-    const slot = Number($("slot").value);
     const generation = editGeneration;
     storageBusy(true);
     try {
@@ -1171,16 +1195,21 @@
         layers = previousLayers;
         throw new Error("The editor changed while loading; your edits were retained.");
       }
+      if (previewState) stopPreview();
       cancelDraft();
       activeLayer = layers[layers.length - 1].id; nextLayerId = layers.length + 1;
       phases = next; phase = phases[1].length ? 1 : 0; frame = 0;
       $("faceName").value = meta.name;
-      loadedSlot = slot; loadedRevision = meta.revision; editGeneration++; resetHistory(); render(); setStatus("Face loaded.");
+      editingSlot = slot; loadedSlot = slot; loadedRevision = meta.revision; editGeneration++; resetHistory();
+      $("editorSlot").textContent = `Editing slot ${slot + 1}`;
+      $("editorLayout").hidden = false; paintCanvas(preview, null); render(); setStatus("Face loaded.");
+      $("editorHeading").focus();
     } catch (error) { setStatus("Unable to load face: " + error.message); }
     finally { storageBusy(false); }
-  });
+  }
   $("saveFace").addEventListener("click", async () => {
-    const slot = Number($("slot").value), name = $("faceName").value.trim();
+    const slot = editingSlot, name = $("faceName").value.trim();
+    if (slot < 0) { setStatus("Create or edit a face before saving."); return; }
     if (!name || name.length > 24) { setStatus("Enter a face name (up to 24 characters)."); return; }
     if (!phases[0].length && !phases[1].length) { setStatus("Add an Enter or Loop frame."); return; }
     if (faces[slot] && loadedSlot !== slot && !confirm("Replace the saved face in this slot?")) return;
@@ -1202,6 +1231,7 @@
       loadedSlot = slot; loadedRevision = result.revision;
       savedContent = savedSnapshot;
       dirty = Boolean(draft) || contentKey(snapshot()) !== savedContent;
+      updateSaveButton();
       try { await refreshFaces(); }
       catch (error) {
         setStatus("Saved to cloud, but unable to refresh face status: " + error.message);
@@ -1212,8 +1242,7 @@
     } catch (error) { setStatus("Unable to save face: " + error.message); }
     finally { storageBusy(false); }
   });
-  $("deleteFace").addEventListener("click", async () => {
-    const slot = Number($("slot").value);
+  async function deleteFace(slot) {
     if (!faces[slot] || !confirm("Delete this saved face from the cloud and robot?")) return;
     storageBusy(true);
     try {
@@ -1227,19 +1256,19 @@
       setStatus("Deleted from cloud; the robot will remove its offline copy after synchronization.");
     } catch (error) { setStatus("Unable to delete face: " + error.message); }
     finally { storageBusy(false); }
-  });
-  $("runFace").addEventListener("click", async () => {
-    try { await api("/api/faces/run", { slot: $("slot").value }); setStatus("Face started on robot."); }
+  }
+  async function runFace(slot) {
+    try { await api("/api/faces/run", { slot }); setStatus("Face started on robot."); }
     catch (error) { setStatus("Unable to play face: " + error.message); }
-  });
-  $("stopFace").addEventListener("click", async () => {
+  }
+  async function stopFace() {
     try { await api("/api/faces/stop", {}); setStatus("Robot is playing the Exit routine."); }
     catch (error) { setStatus("Unable to stop face: " + error.message); }
-  });
+  }
   window.addEventListener("beforeunload", (event) => {
     if (dirty || draft) { event.preventDefault(); event.returnValue = ""; }
   });
-  resetHistory(); render(); paintCanvas(preview, null);
+  resetHistory(); render(); paintCanvas(preview, null); renderFaces();
   refreshFaces().catch((error) => setStatus("Unable to load faces: " + error.message));
   setInterval(() => refreshFaces().catch((error) => setStatus("Unable to refresh faces: " + error.message)), 15000);
 })();
