@@ -9,6 +9,7 @@
     powerButtonStopEnabled: true,
     powerButtonSleepEnabled: true,
     powerButtonHoldSeconds: 8,
+    servoIdleSeconds: 30,
   };
   const defaultButtons = [
     { label: "Happy", type: 2, actionName: "", actName: "", eyeTarget: 5 },
@@ -1083,7 +1084,8 @@
         return jsonResponse({
           ...settings,
           isAdmin: access.role === "admin",
-          robotName: state.robotName || "Chikobot",
+          robotName: settings.robotName || state.robotName || "CHIKO_AP",
+          servoIdleSupported: state.servoIdleVersion === 1,
           firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
@@ -1116,6 +1118,10 @@
           return errorResponse("Joint angle limits must be 0 to 90 degrees.", 400);
         }
         const nextSettings = {
+          robotName: form.robotName === undefined
+            ? (settings.robotName || state.robotName || "CHIKO_AP") : form.robotName,
+          servoIdleSeconds: form.servoIdleSeconds === undefined
+            ? settings.servoIdleSeconds : Number(form.servoIdleSeconds),
           timezoneOffsetMinutes: Number(form.timezoneOffsetMinutes),
           daylightOffsetMinutes: Number(form.daylightOffsetMinutes),
           batteryMinVoltage: Number(form.batteryMinVoltage),
@@ -1125,7 +1131,16 @@
           powerButtonSleepEnabled: form.powerButtonSleepEnabled === "1",
           powerButtonHoldSeconds: Number(form.powerButtonHoldSeconds),
         };
-        if (!Number.isInteger(nextSettings.timezoneOffsetMinutes) ||
+        if (state.servoIdleVersion !== 1 &&
+            (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
+             nextSettings.servoIdleSeconds !== settings.servoIdleSeconds)) {
+          return errorResponse("Update the robot firmware before changing its name or servo idle timeout.", 409);
+        }
+        if (!/^[A-Za-z0-9 _-]{1,32}$/.test(nextSettings.robotName) ||
+            !/[A-Za-z0-9_-]/.test(nextSettings.robotName) ||
+            !Number.isInteger(nextSettings.servoIdleSeconds) ||
+            nextSettings.servoIdleSeconds < 1 || nextSettings.servoIdleSeconds > 3600 ||
+            !Number.isInteger(nextSettings.timezoneOffsetMinutes) ||
             nextSettings.timezoneOffsetMinutes < -720 ||
             nextSettings.timezoneOffsetMinutes > 840 ||
             !Number.isInteger(nextSettings.daylightOffsetMinutes) ||

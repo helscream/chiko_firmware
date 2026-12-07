@@ -119,8 +119,11 @@ class Joint{
          * @param JointPort The pin number for the servo.
          * @param speed The speed to initialize the joint with (default: DEFAULT_JOINT_SPEED).
          * @param offset The offset to apply to the joint (default: 0).
+         * @param startTask Start the movement task immediately unless startup is deferred.
          */
-        void init_joint(int JointPort, float speed = DEFAULT_JOINT_SPEED, float offset=0);
+        void init_joint(int JointPort, float speed = DEFAULT_JOINT_SPEED,
+                        float offset = 0, bool startTask = true);
+        void startMovementTask(int JointPort);
 
         /**
          * @brief Move the joint by a step in the specified direction.

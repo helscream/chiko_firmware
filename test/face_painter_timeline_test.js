@@ -33,6 +33,10 @@ function editor() {
     append(...children) { children.forEach(child => this.appendChild(child)); }
     replaceChildren(...children) { this.children = []; this.append(...children); }
     setAttribute(name, value) { this.attributes[name] = String(value); }
+    toggleAttribute(name, enabled) {
+      if (enabled) this.attributes[name] = "";
+      else delete this.attributes[name];
+    }
     querySelectorAll(selector) {
       return selector === ".is-playing" ? this.children.filter(child => child.classList.contains("is-playing")) : [];
     }
@@ -164,4 +168,51 @@ test("brush icon selection updates pressed state and draws the selected shape", 
   assert.equal(green(9, 9), 184);
   assert.equal(green(11, 11), 184);
   assert.equal(green(11, 9), 0);
+});
+
+test("cursor follows the snapped pencil and eraser footprint and selected size", () => {
+  const ui = editor(), drawing = ui.get("drawing"), cursor = ui.get("pixelCursor");
+  const tools = require("../WebServer/public/face-painter-tools.js");
+  const footprint = (shape, size) => tools.brushOffsets(shape, size)
+    .map(([x, y]) => `M${x} ${y}h1v1h-1z`).join("");
+  drawing.fire("pointermove", {clientX: 10.9, clientY: 20.1, pointerType: "mouse"});
+  assert.equal("hidden" in cursor.attributes, false);
+  assert.equal(ui.get("canvasWrap").classList.contains("brush-cursor"), true);
+  assert.equal(ui.get("pixelCursorBrush").attributes.transform, "translate(10 20)");
+  assert.equal(ui.get("pixelCursorPath").attributes.d, footprint("square", 1));
+
+  ui.get("brushScale").value = "3";
+  ui.get("brushScale").fire("input");
+  for (const shape of ["square", "rectangle", "diagonal", "reverse-diagonal"]) {
+    ui.get("brush-shape-" + shape).fire("click");
+    assert.equal(ui.get("pixelCursorPath").attributes.d, footprint(shape, 3));
+    assert.equal(ui.get("pixelCursorHalo").attributes.d, ui.get("pixelCursorOutline").attributes.d);
+  }
+  ui.get("eraseTool").fire("click");
+  assert.equal(ui.get("pixelCursorPath").attributes.d, footprint("reverse-diagonal", 3));
+  assert.equal(ui.get("canvasWrap").classList.contains("brush-cursor"), true);
+  ui.get("fillTool").fire("click");
+  assert.equal(ui.get("pixelCursorPath").attributes.d, footprint("square", 1));
+  assert.equal(ui.get("canvasWrap").classList.contains("brush-cursor"), false);
+  drawing.fire("pointerleave");
+  assert.equal("hidden" in cursor.attributes, true);
+});
+
+test("cursor keeps the active stroke size, then hides on touch release or an empty frame", () => {
+  const ui = editor(), drawing = ui.get("drawing");
+  drawing.fire("pointerdown", {button: 0, pointerId: 1, clientX: 0, clientY: 0,
+    pointerType: "touch", preventDefault() {}});
+  const initial = ui.get("pixelCursorPath").attributes.d;
+  assert.equal(ui.get("pixelCursorBrush").attributes.transform, "translate(0 0)");
+  ui.get("brushScale").value = "4";
+  ui.get("brushScale").fire("input");
+  assert.equal(ui.get("pixelCursorPath").attributes.d, initial);
+  drawing.fire("pointerup", {pointerId: 1, pointerType: "touch"});
+  assert.equal("hidden" in ui.get("pixelCursor").attributes, true);
+  drawing.fire("pointermove", {clientX: 127.9, clientY: 63.9, pointerType: "mouse"});
+  assert.notEqual(ui.get("pixelCursorPath").attributes.d, initial);
+  assert.equal(ui.get("pixelCursorBrush").attributes.transform, "translate(127 63)");
+  ui.get("deleteFrame").fire("click");
+  assert.equal("hidden" in ui.get("pixelCursor").attributes, true);
+  assert.equal(ui.get("canvasWrap").classList.contains("brush-cursor"), false);
 });

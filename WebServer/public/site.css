@@ -343,7 +343,7 @@ body main .setting-card, body main .card, body main .joint {
   border: 1px solid var(--border-subtle); border-radius: 20px;
   background: var(--surface); box-shadow: var(--shadow);
 }
-body main .playground-controls { padding: 4px 16px 16px; }
+body main .playground-controls { padding: 18px 16px; }
 body main .custom { margin-top: 16px; }
 main.home { width: min(100%, 1120px); margin: auto; }
 .hero { text-align: center; padding: 24px 0; }

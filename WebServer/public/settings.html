@@ -73,10 +73,21 @@
     </section>
     <form id="settings-form">
       <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2>Robot name</h2>
+        <p>Changing the name reconnects Wi-Fi and changes the hotspot name and network hostname.</p>
+        <label>Robot name
+          <input name="robotName" maxlength="32" pattern="[A-Za-z0-9 _\x2D]*[A-Za-z0-9_\x2D][A-Za-z0-9 _\x2D]*" required>
+        </label>
+      </section>
+      <section class="setting-card">
         <div class="setting-kicker">Motion</div>
         <h2>Motion limits</h2>
         <p>Set the maximum speed and travel for each joint.</p>
         <div class="fields">
+          <label>Servo idle timeout (seconds)
+            <input name="servoIdleSeconds" type="number" min="1" max="3600" step="1" required>
+          </label>
           <label>Maximum joint speed (degrees/second)
             <input name="maxJointSpeedDegreesPerSecond" type="number" min="100" max="720" step="1" required>
           </label>
@@ -93,6 +104,7 @@
             <input name="rightLegMaxAngle" type="number" min="0" max="90" step="1" required>
           </label>
         </div>
+        <p>After this idle time, servos turn off and the robot may lose posture or fall. Motion automatically turns them back on and may move the robot. Manual power-off remains off.</p>
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Battery</div>
@@ -143,7 +155,7 @@
   <script>
     const form=document.getElementById("settings-form");
     const statusText=document.getElementById("settings-status");
-    const fieldNames=["maxJointSpeedDegreesPerSecond","batteryMinVoltage",
+    const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
       "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonHoldSeconds"];
     const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
     async function loadSettings(){
@@ -155,10 +167,15 @@
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
       Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
       fieldNames.forEach(name=>form.elements[name].value=settings[name]);
+      if(!settings.servoIdleSupported){
+        form.elements.robotName.disabled=true;
+        form.elements.servoIdleSeconds.disabled=true;
+      }
       angleFields.forEach((name,index)=>form.elements[name].value=settings.jointMaxAngles[index]);
       form.elements.powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
       form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
-      statusText.textContent=settings.isAdmin?"Settings loaded.":"Only admins can change settings or calibrate joints.";
+      statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
+        settings.servoIdleSupported?"Settings loaded.":"Update the robot firmware to edit its name or servo idle timeout.";
     }
     form.addEventListener("submit",async event=>{
       event.preventDefault();

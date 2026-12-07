@@ -50,7 +50,7 @@ async function main() {
   const state = {
     robotName: "Ada", lastSeen: Date.now(), jointsEnabled: true,
     wifiConnected: true, rssi: -50, batteryAvailable: true,
-    batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty",
+    batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty", servoIdleVersion: 1,
   };
   const values = {
     "users/user/robotIds": { first: true, second: true, revoked: true, pending: true },
@@ -217,6 +217,33 @@ async function main() {
   refs.get("robots/second/state/robotName").fail(new Error("denied"));
   assert.equal(select.options[1].textContent, "Robot 2 (name could not be loaded)");
   assert.equal((await (await window.fetch("/api/settings")).json()).firmwareVersion, "abc-dirty");
+  const initialSettings = await (await window.fetch("/api/settings")).json();
+  assert.equal(initialSettings.robotName, "Ada");
+  assert.equal(initialSettings.servoIdleSeconds, 30);
+  const settingsForm = new URLSearchParams({
+    robotName: "Ada 2", servoIdleSeconds: "60", timezoneOffsetMinutes: "0",
+    daylightOffsetMinutes: "0", batteryMinVoltage: "3.3",
+    maxJointSpeedDegreesPerSecond: "300", leftFootMaxAngle: "90",
+    rightFootMaxAngle: "90", leftLegMaxAngle: "90", rightLegMaxAngle: "90",
+    powerButtonStopEnabled: "1", powerButtonSleepEnabled: "1",
+    powerButtonHoldSeconds: "8",
+  });
+  let settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 200);
+  assert.equal(command.robotName, "Ada 2");
+  assert.equal(command.servoIdleSeconds, 60);
+  settingsForm.set("robotName", "   ");
+  settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 400);
+  settingsForm.set("robotName", "Ada 2");
+  settingsForm.set("servoIdleSeconds", "0");
+  settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 400);
+  settingsForm.set("servoIdleSeconds", "60");
+  state.servoIdleVersion = 0;
+  settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 409);
+  state.servoIdleVersion = 1;
   assert.equal(bar.querySelector("#chiko-online").dataset.online, "true");
   assert.equal(select.attributes["aria-label"], "Select robot. Robot status: Online");
   assert.equal(select.title, "Robot status: Online");

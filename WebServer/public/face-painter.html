@@ -14,8 +14,12 @@ h1{font-size:clamp(1.8rem,6vw,2.7rem);margin-bottom:8px}p{color:var(--muted);lin
 .canvas-wrap{position:relative;width:100%;aspect-ratio:2;background:#000;overflow:hidden;border:1px solid var(--border)}
 canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
 #drawing{height:100%;touch-action:none;cursor:crosshair}
+.canvas-wrap.brush-cursor #drawing{cursor:none}
 #pixelCursor{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
-#pixelCursor path{fill:#fff;fill-opacity:.6;stroke:#000;stroke-width:.4;vector-effect:non-scaling-stroke}
+#pixelCursorPath{fill:#fff;fill-opacity:.35}
+#pixelCursorHalo,#pixelCursorOutline{fill:none;stroke-linecap:square;vector-effect:non-scaling-stroke}
+#pixelCursorHalo{stroke:#000;stroke-width:3}
+#pixelCursorOutline{stroke:#fff;stroke-width:1}
 .canvas-wrap::after{content:"";position:absolute;inset:0;pointer-events:none;
 background-image:linear-gradient(to right,#ffffff30 1px,transparent 1px),linear-gradient(to bottom,#ffffff30 1px,transparent 1px);
 background-size:calc(100% / 128) calc(100% / 64)}
@@ -81,7 +85,7 @@ border-top:3px solid var(--routine-enter);color:var(--muted);font-size:.7rem;whi
 <label class="check"><input id="mirrorY" type="checkbox">Mirror top/bottom</label>
 </div>
 <div class="canvas-wrap" id="canvasWrap"><canvas id="drawing" width="128" height="64"
-aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas><svg id="pixelCursor" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true" hidden><path id="pixelCursorPath"></path></svg></div>
+aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas><svg id="pixelCursor" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true" hidden><g id="pixelCursorBrush"><path id="pixelCursorPath"></path><path id="pixelCursorHalo"></path><path id="pixelCursorOutline"></path></g></svg></div>
 <p class="hint">Drag to draw or tap to fill an enclosed area. Colored pixels light up on the robot. Select a routine and frame below.</p>
 <label for="phase">Routine</label><select id="phase"><option value="0">Enter</option>
 <option value="1" selected>Loop</option><option value="2">Exit</option></select>

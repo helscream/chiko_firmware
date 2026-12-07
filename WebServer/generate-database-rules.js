@@ -76,6 +76,8 @@ const frames = Array.from({length: 24}, (_, i) =>
 const faceDataRule = `${slotName} && newData.hasChildren(['revision']) && newData.child('revision').isString() && newData.child('revision').val() !== data.child('revision').val() && ${faceNewMeta}.child('revision').val() === newData.child('revision').val() && ${frames}`;
 const canIndex = `auth != null && auth.uid === $uid && ((newData.val() === true && (${owner} || ${legacy} || (!${robot}.child('ownerUid').exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId))) || (newData.isString() && auth.token.email_verified === true && ${robot}.child('invitations').child(newData.val()).child('email').val() === auth.token.email))`;
 const settings = [
+  "(!newData.child('robotName').exists() || (newData.child('robotName').isString() && newData.child('robotName').val().length <= 32 && newData.child('robotName').val().matches(/^[A-Za-z0-9 _-]*[A-Za-z0-9_-][A-Za-z0-9 _-]*$/)))",
+  `(!newData.child('servoIdleSeconds').exists() || (${number("servoIdleSeconds", 1, 3600)}))`,
   number("timezoneOffsetMinutes", -720, 840),
   number("daylightOffsetMinutes", -120, 120),
   `newData.child('batteryMinVoltage').isNumber() && newData.child('batteryMinVoltage').val() >= 2.5 && newData.child('batteryMinVoltage').val() <= 4.2`,

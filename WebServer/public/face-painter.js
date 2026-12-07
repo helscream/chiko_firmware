@@ -11,6 +11,8 @@
   let activeBrush = null;
   let brushShape = "square";
   let brushKey = "", brushOffsets = [];
+  let cursorPosition = null, cursorOffsets = null;
+  const fillCursorOffsets = [[0, 0]];
   let previewTimer = null, previewState = null;
   let previewFrameRequest = null, timelineFrames = [], timelinePlayhead = null;
 
@@ -61,6 +63,7 @@
     $("moveLater").disabled = !item || frame >= phases[phase].length - 1;
     $("addFrame").disabled = phases[phase].length >= 8;
     updateSize();
+    updatePixelCursor();
     if (!previewState) renderTimeline(phases);
   }
   function selectedBrush() {
@@ -94,17 +97,39 @@
     return { x: Math.max(0, Math.min(127, Math.floor((event.clientX - bounds.left) * 128 / bounds.width))),
       y: Math.max(0, Math.min(63, Math.floor((event.clientY - bounds.top) * 64 / bounds.height))) };
   }
-  function showPixelCursor(event) {
+  function updatePixelCursor() {
     const bounds = drawing.getBoundingClientRect();
     const cursor = $("pixelCursor");
-    cursor.hidden = !current() || event.clientX < bounds.left || event.clientX >= bounds.right ||
-      event.clientY < bounds.top || event.clientY >= bounds.bottom;
-    if (!cursor.hidden) {
-      const selected = point(event);
-      const offsets = tool === "fill" ? [[0, 0]] : (activeBrush || selectedBrush());
-      $("pixelCursorPath").setAttribute("d", offsets.map(([dx, dy]) =>
-        `M${selected.x + dx} ${selected.y + dy}h1v1h-1z`).join(""));
+    const hidden = !cursorPosition || !current() ||
+      cursorPosition.clientX < bounds.left || cursorPosition.clientX >= bounds.right ||
+      cursorPosition.clientY < bounds.top || cursorPosition.clientY >= bounds.bottom;
+    cursor.toggleAttribute("hidden", hidden);
+    $("canvasWrap").classList.toggle("brush-cursor", !hidden &&
+      tool !== "fill" && cursorPosition.pointerType !== "touch");
+    if (hidden) return;
+    const selected = point(cursorPosition);
+    const offsets = tool === "fill" ? fillCursorOffsets : (activeBrush || selectedBrush());
+    $("pixelCursorBrush").setAttribute("transform", `translate(${selected.x} ${selected.y})`);
+    if (cursorOffsets !== offsets) {
+      cursorOffsets = offsets;
+      const cells = new Set(offsets.map(([x, y]) => `${x},${y}`));
+      const outline = [];
+      offsets.forEach(([x, y]) => {
+        if (!cells.has(`${x},${y - 1}`)) outline.push(`M${x} ${y}h1`);
+        if (!cells.has(`${x + 1},${y}`)) outline.push(`M${x + 1} ${y}v1`);
+        if (!cells.has(`${x},${y + 1}`)) outline.push(`M${x} ${y + 1}h1`);
+        if (!cells.has(`${x - 1},${y}`)) outline.push(`M${x} ${y}v1`);
+      });
+      $("pixelCursorPath").setAttribute("d", offsets.map(([x, y]) =>
+        `M${x} ${y}h1v1h-1z`).join(""));
+      $("pixelCursorHalo").setAttribute("d", outline.join(""));
+      $("pixelCursorOutline").setAttribute("d", outline.join(""));
     }
+  }
+  function showPixelCursor(event) {
+    cursorPosition = {clientX: event.clientX, clientY: event.clientY,
+      pointerType: event.pointerType};
+    updatePixelCursor();
   }
   function fill(start) {
     const item = current();
@@ -131,10 +156,10 @@
   });
   function endStroke(event) {
     if (event.pointerId === drawingPointer) { drawingPointer = null; lastPoint = null; activeBrush = null; }
-    if (event.pointerType === "touch" || event.type === "pointercancel")
-      $("pixelCursor").hidden = true;
+    if (event.pointerType === "touch" || event.type === "pointercancel") cursorPosition = null;
+    updatePixelCursor();
   }
-  drawing.addEventListener("pointerleave", () => { $("pixelCursor").hidden = true; });
+  drawing.addEventListener("pointerleave", () => { cursorPosition = null; updatePixelCursor(); });
   drawing.addEventListener("pointerup", endStroke);
   drawing.addEventListener("pointercancel", endStroke);
   drawing.addEventListener("lostpointercapture", endStroke);
@@ -143,15 +168,18 @@
     $("brushSize").hidden = name === "fill";
     ["draw", "erase", "fill"].forEach(selected =>
       $(selected + "Tool").setAttribute("aria-pressed", selected === name ? "true" : "false"));
+    updatePixelCursor();
   }));
   const brushShapes = ["square", "rectangle", "diagonal", "reverse-diagonal"];
   brushShapes.forEach(shape => $("brush-shape-" + shape).addEventListener("click", () => {
     brushShape = shape;
     brushShapes.forEach(selected => $("brush-shape-" + selected)
       .setAttribute("aria-pressed", selected === shape ? "true" : "false"));
+    updatePixelCursor();
   }));
   $("brushScale").addEventListener("input", () => {
     $("brushSizeValue").textContent = $("brushScale").value;
+    updatePixelCursor();
   });
   ["X", "Y"].forEach(axis => $("mirror" + axis).addEventListener("change", () =>
     $("canvasWrap").classList.toggle("mirror-" + axis.toLowerCase(), $("mirror" + axis).checked)));

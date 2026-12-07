@@ -13,8 +13,21 @@ The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
 The dashboard opens the Playground; its shared navigation and live robot status
 remain available on every dashboard page. Joint calibration is under Settings.
+Admins can use the gear on Playground controls to assign the arrows and rename
+or assign shortcuts in place; Save applies the shared settings, and Cancel
+discards edits. The Stop button remains available while editing.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
+Admins can change the shared robot name (1–32 ASCII letters, digits, spaces,
+underscores or hyphens). This reconnects Wi-Fi, changes the access-point SSID,
+and changes the station hostname. Updating firmware is required to edit it.
+Settings also controls the servo idle timeout (1–3600 seconds, default 30).
+After that long without motion or an active routine, the servos turn off:
+the robot can lose posture or fall. A motion request automatically powers them
+back on and may move the robot; a manual power-off remains off until manually
+enabled. During an Action or Act, double taps are ignored except the active
+Action's assigned tap, which requests a graceful stop. Previewed Actions have
+no assigned tap; an Act uses the current step's Action assignment.
 The shared joint control waits for the robot to
 confirm a command and for its status to update; check the robot if confirmation
 is uncertain.
@@ -284,7 +297,8 @@ is restarted.
 The pencil and eraser offer icon buttons for square, horizontal rectangular, and
 two diagonal 1:3 brushes. The size slider sets brush thickness from 1 to 16 pixels; diagonal
 brushes are rasterized onto the pixel grid. The snapped brush preview is clipped
-at the canvas edges. Fill affects only enclosed unlit
+at the canvas edges and replaces the pointer over the drawing area for pencil
+and eraser, showing their selected shape and size. Fill affects only enclosed unlit
 areas; areas connected to the canvas edge are left unchanged.
 Each robot has six face slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
