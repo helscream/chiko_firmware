@@ -72,10 +72,12 @@ const faceMetaRule = `${slotName} && newData.hasChildren(['revision','createdBy'
 const faceNewMeta = "newData.parent().parent().child('faceMeta').child($slot)";
 const faceTotal = `(${faceNewMeta}.child('counts/0').val() + ${faceNewMeta}.child('counts/1').val() + ${faceNewMeta}.child('counts/2').val())`;
 const frames = Array.from({length: 24}, (_, i) =>
-  `(${faceNewMeta}.child('deleted').val() === true || ${faceTotal} <= ${i} ? !newData.child('frame${i}').exists() : newData.child('frame${i}').exists())`).join(" && ");
+  `(${faceNewMeta}.child('deleted').val() === true || ${faceTotal} <= ${i} ? (!newData.child('frame${i}').exists() && !newData.child('layers${i}').exists()) : (newData.child('frame${i}').exists() && newData.child('layerMeta').exists() === newData.child('layers${i}').exists()))`).join(" && ");
 const faceDataRule = `${slotName} && newData.hasChildren(['revision']) && newData.child('revision').isString() && newData.child('revision').val() !== data.child('revision').val() && ${faceNewMeta}.child('revision').val() === newData.child('revision').val() && ${frames}`;
 const canIndex = `auth != null && auth.uid === $uid && ((newData.val() === true && (${owner} || ${legacy} || (!${robot}.child('ownerUid').exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId))) || (newData.isString() && auth.token.email_verified === true && ${robot}.child('invitations').child(newData.val()).child('email').val() === auth.token.email))`;
 const settings = [
+  "(!newData.child('robotName').exists() || (newData.child('robotName').isString() && newData.child('robotName').val().length <= 32 && newData.child('robotName').val().matches(/^[A-Za-z0-9 _-]*[A-Za-z0-9_-][A-Za-z0-9 _-]*$/)))",
+  `(!newData.child('servoIdleSeconds').exists() || (${number("servoIdleSeconds", 1, 3600)}))`,
   number("timezoneOffsetMinutes", -720, 840),
   number("daylightOffsetMinutes", -120, 120),
   `newData.child('batteryMinVoltage').isNumber() && newData.child('batteryMinVoltage').val() >= 2.5 && newData.child('batteryMinVoltage').val() <= 4.2`,
@@ -96,7 +98,7 @@ const bindings = {
   ".validate": "newData.hasChildren(['0','1','2','3']) && !newData.child('4').exists()",
   "$n": {".validate": `$n.matches(/^[0-3]$/) && ${number("type", 0, 3)} && newData.child('type').val() !== 2 && (newData.child('type').val() !== 1 || ${namedTarget("actions", "actionName")}) && (newData.child('type').val() !== 3 || ${namedTarget("acts", "actionName")})`},
 };
-const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
+const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'previewRoutine' || newData.child('type').val() === 'previewAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'resetPose' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
 const rules = {rules: {
   ".read": false, ".write": false,
   users: {"$uid": {robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}}}},
@@ -117,7 +119,7 @@ const rules = {rules: {
     },
     faceMeta: {".read": read, "$slot": {".write": `${faceWrite} && newData.exists()`, ".validate": faceMetaRule}},
     faceData: {".read": read, "$slot": {".write": `${faceWrite} && newData.exists()`, ".validate": faceDataRule,
-      "$field": {".validate": "$field === 'revision' ? newData.isString() : ($field.matches(/^frame([0-9]|1[0-9]|2[0-3])$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 1376 && newData.val().matches(/^[A-Za-z0-9+\\/=]+$/))"},
+      "$field": {".validate": "$field === 'revision' ? newData.isString() : ($field === 'layerMeta' ? (newData.isString() && newData.val().length <= 1200) : ($field.matches(/^layers([0-9]|1[0-9]|2[0-3])$/) ? (newData.isString() && newData.val().length <= 9000) : ($field.matches(/^frame([0-9]|1[0-9]|2[0-3])$/) && newData.isString() && newData.val().length > 0 && newData.val().length <= 1376 && newData.val().matches(/^[A-Za-z0-9+\\/=]+$/))))"},
     }},
     commands: {".read": read, "$id": {".write": commandWrite}},
     results: {".read": read, "$id": {".write": `${device} || (${allowed} && !newData.exists())`}},

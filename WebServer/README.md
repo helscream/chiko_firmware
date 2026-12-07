@@ -13,8 +13,14 @@ The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
 The dashboard opens the Playground; its shared navigation and live robot status
 remain available on every dashboard page. Joint calibration is under Settings.
+Admins can use the Playground gear to assign arrows and rename or assign
+shortcuts in place. Save applies the shared settings; Cancel discards edits.
+Stop remains available while editing.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
+With compatible firmware, admins can change the robot name and servo idle
+timeout. A name change reconnects Wi-Fi and changes the hotspot and hostname.
+Idle servos can release the robot's posture; automatic wake can move the robot.
 The shared joint control waits for the robot to
 confirm a command and for its status to update; check the robot if confirmation
 is uncertain.
@@ -210,14 +216,20 @@ access-point page is only for network provisioning.
 
 ## Action and Act editors
 
-Use the separator button to add an optional comment between commands or Act
-steps. Move or remove separators using their controls. Separators are editor
-metadata, not robot commands, and do not count toward the 12-command or
-12-step limit. Each routine or Act supports up to 12 separators, each comment
-up to 80 characters, and all separator metadata on one item is limited to 512
-characters including positions. Separators are saved with the item and copied
-with it. The floating Save button keeps the item open for further editing;
-use New to start another item.
+Use separators to group commands or Act steps, add descriptions, and collapse
+groups. Commands and steps can also have comments, shown in their collapsed
+summaries. Drag handles or use their arrow keys to reorder items. Expanded
+separators move alone; collapsed separators move with their groups. Each routine
+or Act supports up to 12 separators; descriptions and comments can each be up
+to 80 characters, with 512 characters total for serialized metadata.
+The editor opens when creating, editing or copying an item. Floating controls
+provide Play, Reset and Save; changed items must be saved before whole-item
+playback. Command and group previews use the editor's current contents.
+Previews and Reset require compatible robot firmware and database rules.
+The firmware currently in this repository does not implement these commands.
+Reset requests a stop and runs Exit before moving joints to zero; Exit can
+move the robot. Cloud Stop and Reset depend on connectivity and are not safety
+interlocks. Unconfirmed commands may still run.
 
 Deploy Hosting and the generated database rules together for this feature.
 The robot ignores the editor metadata; it is included in configuration
@@ -227,13 +239,23 @@ downloads but is not stored in the robot's action or Act routines.
 
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
 left/right and top/bottom symmetry, drawing, erasing, frame duplication,
-reordering, timing, and a local animation preview. Each robot has six face
+reordering, timing, and a local animation preview with a moving timeline. Each robot has six face
 slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
 required. Without Loop frames, the last Enter frame stays visible until Exit.
 Editor and account icon buttons have accessible names and hover tooltips;
 sign-in controls retain text labels.
-Undo and redo cover drawing strokes, frame edits, durations, and the face name;
+Brush shapes, fill, line, spline, circle/oval and selection tools are available.
+Shape handles remain editable until Apply (Enter) or Cancel (Esc). Up to six
+layers are shared across frames; visibility controls the flattened bitmap sent
+to the robot. Visible layers are fully opaque in the editor. Layer data is saved in the
+cloud so it can be edited after loading. A tracing image can be added as an
+onion layer; it stays on the device and is not saved.
+Frame overlay controls independently show up to 23 previous and next frames in
+Enter, Loop, Exit timeline order, without wrapping. Previous frames are orange
+and next frames purple; more distant frames fade. These editor-only overlays
+respect layer visibility and are not saved or included in playback.
+Undo and redo cover drawing strokes, shapes, layers, frame edits, durations, and the face name;
 use the buttons or Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y also redoes). Loading or
 starting a new face clears the editor history.
 The Playground can play or stop a saved face, and an Action can select a face
@@ -247,7 +269,7 @@ Save sends one atomic cloud update; a face changed since it was loaded must be
 reloaded before saving over it.
 The robot downloads one compressed frame at a time and publishes its saved
 revision in its state. Each saved face's slot shows whether that revision is
-synced or pending; the selected slot provides more detail. These statuses
+synced, pending, or unavailable with an icon; the selected slot provides more detail. These statuses
 describe saved cloud versions, not unsaved editor changes. If a refresh fails,
 the sync status is shown as unavailable. Synchronization can take considerably
 longer than a command, and

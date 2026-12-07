@@ -14,10 +14,47 @@ h1{font-size:clamp(1.8rem,6vw,2.7rem);margin-bottom:8px}p{color:var(--muted);lin
 .canvas-wrap{position:relative;width:100%;aspect-ratio:2;background:#000;overflow:hidden;border:1px solid var(--border)}
 canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#000}
 #drawing{height:100%;touch-action:none;cursor:crosshair}
-.canvas-wrap.grid::after{content:"";position:absolute;inset:0;pointer-events:none;
+.canvas-wrap.brush-cursor #drawing{cursor:none}
+#pixelCursor{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+#pixelCursorPath{fill:#fff;fill-opacity:.35}
+#pixelCursorHalo,#pixelCursorOutline{fill:none;stroke-linecap:square;vector-effect:non-scaling-stroke}
+#pixelCursorHalo{stroke:#000;stroke-width:3}
+#pixelCursorOutline{stroke:#fff;stroke-width:1}
+.canvas-wrap::after{content:"";position:absolute;inset:0;pointer-events:none;
 background-image:linear-gradient(to right,#ffffff30 1px,transparent 1px),linear-gradient(to bottom,#ffffff30 1px,transparent 1px);
 background-size:calc(100% / 128) calc(100% / 64)}
+.canvas-wrap::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:1}
+#onionImage{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:.4;z-index:1}
+#shapeOverlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+#shapeOverlay .marquee{fill:none;stroke:#fff;stroke-width:1.5;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+#shapeOverlay .guide{fill:none;stroke:#ffad52;stroke-width:1;vector-effect:non-scaling-stroke}
+#shapeOverlay .handle{fill:#ffad52;stroke:#000;stroke-width:1;vector-effect:non-scaling-stroke}
+#shapeOverlay .rot{fill:#fff}
+.shape-actions{align-items:center}.shape-actions[hidden]{display:none}
+.panel-heading{margin:16px 0 4px;font-size:1.05rem}
+.layers{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.layer-row{display:flex;align-items:center;gap:6px;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--bg);transition:background .15s,border-color .15s}
+.layer-row.active{border-color:var(--primary);background:var(--control-active)}
+.layer-row.dragging{opacity:.7;box-shadow:0 4px 14px #0004}
+.layer-row button{min-width:40px;padding:6px;touch-action:none}
+.layer-name{flex:1 1 90px;min-width:0;min-height:36px}
+.face-sync-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:4px}
+.face-sync-list li{display:flex;align-items:center;gap:8px}
+.face-sync-list button{flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
+.face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
+.face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.face-sync-icon.synced{color:var(--primary)}
+.onion{margin:10px 0}.onion summary{cursor:pointer;color:var(--muted)}.onion input[type=range]{width:100%;min-height:0;padding:0;accent-color:var(--primary)}
+.canvas-wrap.mirror-x::before{background:linear-gradient(to right,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
+.canvas-wrap.mirror-y::before{background:linear-gradient(to bottom,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
+.canvas-wrap.mirror-x.mirror-y::before{background:linear-gradient(to right,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px)),linear-gradient(to bottom,transparent calc(50% - 1px),#ffad52 calc(50% - 1px),#ffad52 calc(50% + 1px),transparent calc(50% + 1px))}
 .toolbar,.frames,.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.brush-size{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.brush-shape-picker{flex:1 1 210px;color:var(--muted);font-size:.9rem}
+.brush-shapes{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.brush-size label{flex:1 1 120px;margin:0;font-size:.9rem;color:var(--muted)}
+.brush-size input{display:block;margin-top:4px}
+.brush-size input[type=range]{width:100%;padding:0;accent-color:var(--primary)}
 button,select,input{min-height:42px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;
 background:var(--control);color:var(--text);font:inherit}
 button{cursor:pointer}button[aria-pressed=true],button.selected{background:var(--primary);color:var(--primary-text)}
@@ -25,7 +62,28 @@ button:disabled{opacity:.5;cursor:not-allowed}label{display:block;margin:10px 0 
 .check{display:inline-flex;align-items:center;gap:6px;margin:0 10px 0 0}.check input{min-height:0;width:19px;height:19px}
 input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 .frames button{min-width:44px}.status{min-height:1.5em;overflow-wrap:anywhere}
+.frame-overlays{display:flex;flex-wrap:wrap;gap:8px 16px}
+.frame-overlays label{flex:1 1 200px;color:var(--muted);font-size:.9rem}
+.frame-overlays input{display:block;width:100%;min-height:0;padding:0;accent-color:var(--primary)}
+.frame-overlays .previous::before,.frame-overlays .next::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:50%;background:#ff6018}
+.frame-overlays .next::before{background:#a060ff}
 .hint{font-size:.9rem}.preview{max-width:320px;margin:auto;border:1px solid var(--border)}
+.timeline-heading{margin:18px 0 6px;font-size:1rem}
+.timeline-legend{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 8px;color:var(--muted);font-size:.75rem}
+.timeline-legend span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:var(--routine-enter)}
+.timeline-legend span:nth-child(2)::before{background:var(--routine-loop)}
+.timeline-legend span:nth-child(3)::before{background:var(--routine-exit)}
+.timeline-scroll{max-width:100%;overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
+.timeline-track{position:relative;display:flex;min-height:54px}
+.timeline-frame{min-width:0;overflow:hidden;padding:7px 0;box-shadow:inset -1px 0 var(--border);
+border-top:3px solid var(--routine-enter);color:var(--muted);font-size:.7rem;white-space:nowrap}
+.timeline-frame[data-phase="1"]{border-top-color:var(--routine-loop)}
+.timeline-frame[data-phase="2"]{border-top-color:var(--routine-exit)}
+.timeline-frame.is-playing{background:var(--control-active);color:var(--text)}
+.timeline-frame span{display:block;overflow:hidden;padding:0 3px;text-overflow:clip}
+.timeline-empty{padding:10px;color:var(--muted);font-size:.85rem}
+.timeline-playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--primary);pointer-events:none;z-index:1}
+.timeline-playhead::before{content:"";position:absolute;top:0;left:-4px;border:5px solid transparent;border-top-color:var(--primary)}
 @media(max-width:720px){.layout{grid-template-columns:1fr}main{padding:18px 12px 36px}}
 </style></head><body><main>
 <h1>Face Painter</h1>
@@ -34,21 +92,65 @@ input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 <div class="toolbar" role="group" aria-label="Drawing tools">
 <button id="drawTool" data-icon="draw" type="button" aria-pressed="true">Draw</button>
 <button id="eraseTool" data-icon="erase" type="button" aria-pressed="false">Erase</button>
+<button id="fillTool" data-icon="fill" type="button" aria-pressed="false">Fill</button>
+<button id="lineTool" data-icon="line" type="button" aria-pressed="false">Line</button>
+<button id="splineTool" data-icon="spline" type="button" aria-pressed="false">Spline</button>
+<button id="ellipseTool" data-icon="ellipse" type="button" aria-pressed="false">Circle / oval</button>
+<button id="selectTool" data-icon="select" type="button" aria-pressed="false">Select and move</button>
 <button id="clearFrame" data-icon="clear" type="button">Clear frame</button>
-<button id="undo" type="button" disabled>Undo</button>
-<button id="redo" type="button" disabled>Redo</button>
+<button id="undo" data-icon="undo" type="button" disabled>Undo</button>
+<button id="redo" data-icon="redo" type="button" disabled>Redo</button>
+</div>
+<div id="shapeActions" class="toolbar shape-actions" role="group" aria-label="Shape editing" hidden>
+<button id="applyShape" data-icon="check" type="button">Apply (Enter)</button>
+<button id="cancelShape" data-icon="cancel" type="button">Cancel (Esc)</button>
+<span class="hint">Drag the handles to edit. Spline: tap to add points. Selection: drag the corners to scale.</span>
+</div>
+<div id="brushSize" class="brush-size" role="group" aria-label="Brush settings">
+<div class="brush-shape-picker"><span>Brush shape</span>
+<div class="brush-shapes" role="group" aria-label="Brush shape">
+<button id="brush-shape-square" data-icon="brushSquare" type="button" aria-pressed="true">Square 1:1</button>
+<button id="brush-shape-rectangle" data-icon="brushRectangle" type="button" aria-pressed="false">Rectangle 1:3</button>
+<button id="brush-shape-diagonal" data-icon="brushDiagonal" type="button" aria-pressed="false">Rectangle 1:3 +45°</button>
+<button id="brush-shape-reverse-diagonal" data-icon="brushReverseDiagonal" type="button" aria-pressed="false">Rectangle 1:3 −45°</button>
+</div></div>
+<label for="brushScale">Size: <output id="brushSizeValue" for="brushScale">1</output> px
+<input id="brushScale" type="range" min="1" max="16" step="1" value="1"></label>
 </div>
 <div class="toolbar">
 <label class="check"><input id="mirrorX" type="checkbox">Mirror left/right</label>
 <label class="check"><input id="mirrorY" type="checkbox">Mirror top/bottom</label>
-<label class="check"><input id="showGrid" type="checkbox">Pixel grid</label>
 </div>
 <div class="canvas-wrap" id="canvasWrap"><canvas id="drawing" width="128" height="64"
-aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas></div>
-<p class="hint">Drag to draw. White pixels light up on the robot. Undo/redo: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y).</p>
+aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.</canvas><img id="onionImage" alt="" hidden><svg id="shapeOverlay" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true"></svg><svg id="pixelCursor" viewBox="0 0 128 64" preserveAspectRatio="none" aria-hidden="true" hidden><g id="pixelCursorBrush"><path id="pixelCursorPath"></path><path id="pixelCursorHalo"></path><path id="pixelCursorOutline"></path></g></svg></div>
+<h2 class="panel-heading">Layers</h2>
+<div class="buttons"><button id="addLayer" data-icon="add" type="button">Add layer</button>
+<button id="duplicateLayer" data-icon="copy" type="button">Duplicate layer</button>
+<button id="deleteLayer" data-icon="delete" type="button">Delete layer</button></div>
+<ul id="layers" class="layers" aria-label="Layers, top first"></ul>
+<p class="hint">Layers are shared by every frame. The robot lights every pixel of each visible layer.</p>
+<details class="onion"><summary>Tracing image (onion layer)</summary>
+<label for="onionFile">Choose a picture to trace. It stays on this device and is not saved.</label>
+<input id="onionFile" type="file" accept="image/*">
+<div id="onionControls" hidden>
+<label class="check"><input id="onionShow" type="checkbox" checked>Show image</label>
+<label for="onionOpacity">Opacity</label><input id="onionOpacity" type="range" min="5" max="100" value="40">
+<label for="onionScale">Size</label><input id="onionScale" type="range" min="25" max="300" value="100">
+<label for="onionX">Horizontal position</label><input id="onionX" type="range" min="-100" max="100" value="0">
+<label for="onionY">Vertical position</label><input id="onionY" type="range" min="-100" max="100" value="0">
+<div class="buttons"><button id="onionRemove" data-icon="delete" type="button">Remove image</button></div>
+</div></details>
+<p class="hint">Drag to draw or tap to fill an enclosed area. Cyan pixels light up on the robot; frame overlays are guides only. Undo/redo: Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y).</p>
 <label for="phase">Routine</label><select id="phase"><option value="0">Enter</option>
 <option value="1" selected>Loop</option><option value="2">Exit</option></select>
 <div id="frames" class="frames" aria-label="Frames"></div>
+<div class="frame-overlays" role="group" aria-label="Frame overlays">
+<label class="previous" for="previousFrames">Previous frames: <output id="previousFramesValue" for="previousFrames">0</output>
+<input id="previousFrames" type="range" min="0" max="23" step="1" value="0"></label>
+<label class="next" for="nextFrames">Next frames: <output id="nextFramesValue" for="nextFrames">0</output>
+<input id="nextFrames" type="range" min="0" max="23" step="1" value="0"></label>
+</div>
+<p class="hint">Orange shows previous frames; purple shows next frames. More distant frames fade. Overlays follow Enter, Loop, then Exit and are not saved.</p>
 <div class="buttons"><button id="addFrame" data-icon="add" type="button">Add frame</button>
 <button id="duplicateFrame" data-icon="copy" type="button">Duplicate frame</button>
 <button id="deleteFrame" data-icon="delete" type="button">Delete frame</button>
@@ -61,7 +163,13 @@ aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.
 <h2>Preview</h2><canvas id="preview" class="preview" width="128" height="64" aria-label="Animation preview"></canvas>
 <div class="buttons"><button id="previewStart" data-icon="play" type="button">Preview</button>
 <button id="previewStop" data-icon="exit" type="button">Preview exit</button></div>
+<h3 class="timeline-heading">Timeline</h3>
+<p class="timeline-legend"><span>Enter</span><span>Loop</span><span>Exit</span></p>
+<div id="timelineScroll" class="timeline-scroll" role="region" aria-label="Preview timeline" tabindex="0">
+<div id="timelineTrack" class="timeline-track" role="list"></div></div>
+<p class="hint">Loop repeats until Preview exit is pressed.</p>
 <h2>Saved faces</h2>
+<ul id="faceSyncList" class="face-sync-list" aria-label="Saved face synchronization status"></ul>
 <label for="slot">Face slot</label><select id="slot"></select>
 <label for="faceName">Face name</label><input id="faceName" type="text" maxlength="24" autocomplete="off">
 <div class="buttons"><button id="loadFace" data-icon="load" type="button">Load face</button>
@@ -69,7 +177,7 @@ aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.
 <button id="deleteFace" data-icon="delete" type="button">Delete saved face</button></div>
 <div class="buttons"><button id="runFace" data-icon="play" type="button">Play on robot</button>
 <button id="stopFace" data-icon="stop" type="button">Stop on robot</button></div>
-<p id="syncStatus" class="hint" aria-live="polite">Loading face sync status.</p>
+<p id="syncStatus" class="hint"></p>
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
 <a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>
@@ -80,5 +188,5 @@ aria-label="128 by 64 face drawing canvas">Your browser does not support canvas.
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
 <script src="/firebase-config.js"></script><script src="/cloud.js"></script>
-<script src="/face-codec.js"></script><script src="/face-painter.js"></script>
+<script src="/face-codec.js"></script><script src="/face-painter-tools.js"></script><script src="/face-layers.js"></script><script src="/face-painter.js"></script>
 </body></html>

@@ -37,7 +37,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     method: "PUT", headers: {Authorization: "Bearer owner", "Content-Type": "application/json"},
     body: JSON.stringify({ownerUid: "owner", deviceUid: robot,
       members: {legacy: {role: "member", email: "legacy@example.test"}},
-      state: {collectionsVersion: 1, faceStorageVersion: 1},
+      state: {collectionsVersion: 1, faceStorageVersion: 1, servoIdleVersion: 1},
       faceMeta: {slot2: {name: "Legacy", revision: "legacy", counts: [1, 0, 0], durations: [100]}},
       faceData: {slot2: {frame0: "gAA="}},
       config: {collectionsVersion: 1, actions: [{name: "Old", gestureFace: -1}]} }),
@@ -52,6 +52,17 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`users/other/robotIds/${robot}`, other, "PUT", key)).status, 401);
   assert.equal((await request(`users/member/robotIds/${robot}`, member, "PUT", key)).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 200);
+  for (const [type, payload] of [
+    ["previewRoutine", {commands: [{type: "eyes", target: 1}]}],
+    ["previewAct", {steps: [{actionName: "Old", loopCount: 1, runEnter: true, runExit: false}]}],
+    ["resetPose", {}],
+  ]) {
+    const command = {type, ...payload, createdBy: "member", createdAt: Date.now(), expiresAt: Date.now() + 30000};
+    assert.equal((await request(`${p}/commands/${type}`, member, "PUT", command)).status, 200);
+    assert.equal((await request(`${p}/commands/${type}Other`, other, "PUT",
+      {...command, createdBy: "other"})).status, 401);
+    assert.equal((await request(`${p}/commands/${type}`, member, "DELETE")).status, 200);
+  }
   assert.equal((await request(`${p}/invitations/${key}`, member, "PUT",
     {email: "member@example.test", role: "admin"})).status, 401);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
@@ -81,6 +92,16 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [30, 90, 90, 90],
     powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
+  const namedSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
+  assert.equal((await request(`${p}/config/settings`, owner, "PUT", namedSettings)).status, 200);
+  assert.equal((await request(`${p}/config/settings`, member, "PUT", namedSettings)).status, 401);
+  for (const invalid of [
+    {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
+    {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
+  ]) {
+    assert.equal((await request(`${p}/config/settings`, owner, "PUT",
+      {...namedSettings, ...invalid})).status, 401);
+  }
   assert.equal((await request(`${p}/config/actions/2`, member, "PUT",
     {...action, name: "Too far", loop: [{type: "joint", target: 0, angle: 31, speed: 20, blocking: true}]})).status, 401);
   assert.equal((await request(`${p}/config/actions/0`, member, "DELETE")).status, 401);
@@ -115,6 +136,19 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`${p}/faceMeta/slot0`, member, "PUT", meta)).status, 401);
   let result = await request(p, member, "PATCH", {"faceMeta/slot0": meta, "faceData/slot0": data});
   assert.equal(result.status, 200, JSON.stringify(result.body));
+  const layerMeta = '[{"n":"Layer 1","a":1,"v":1}]';
+  const layerFrame = '["gAA="]';
+  result = await request(p, member, "PATCH", {
+    "faceMeta/slot4": {...meta, revision: "layers1"},
+    "faceData/slot4": {revision: "layers1", frame0: "gAA=", layerMeta, layers0: layerFrame},
+  });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal((await request(`${p}/faceData/slot4`, member)).body.layers0, layerFrame);
+  result = await request(p, member, "PATCH", {
+    "faceMeta/slot4": {...meta, revision: "layers2", previousRevision: "layers1"},
+    "faceData/slot4": {revision: "layers2", frame0: "gAA=", layerMeta},
+  });
+  assert.equal(result.status, 401);
   const maxFrames = {revision: "max1"};
   for (let i = 0; i < 24; i++) maxFrames[`frame${i}`] = "gAA=";
   result = await request(p, member, "PATCH", {
