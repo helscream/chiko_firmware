@@ -20,8 +20,11 @@
   const fillCursorOffsets = [[0, 0]];
   let previewTimer = null, previewState = null;
   let previewFrameRequest = null, timelineFrames = [], timelinePlayhead = null;
+  let timelineDropTargets = [], timelineDrag = null, suppressTimelineClick = false;
   let history = [], redoHistory = [], historyCurrent, savedContent, strokeInProgress = false;
   let syncAvailable = false, refreshSequence = 0;
+  const overlayCounts = {previousFrames: 0, nextFrames: 0};
+  const addFrameButtons = ["addEnterFrame", "addLoopFrame", "addExitFrame"];
 
   function snapshot() {
     return {
@@ -71,7 +74,7 @@
       recompute(item);
       return item;
     }));
-    $("phase").value = String(phase); $("faceName").value = state.name;
+    $("faceName").value = state.name;
     historyCurrent = snapshot(); dirty = contentKey(historyCurrent) !== savedContent;
     editGeneration++; updateHistoryButtons(); render();
   }
@@ -123,33 +126,43 @@
     if (!busy) updateSyncStatus();
   }
   function setStatus(message) { $("status").textContent = message; }
-  function frameOverlay(items, selected, direction, count) {
-    const opacity = new Uint8Array(128 * 64);
-    for (let distance = 1; distance <= count; distance++) {
-      const neighbor = items[selected + direction * distance];
-      if (!neighbor) break;
-      const strength = Math.round(128 - (distance - 1) * 102 / 22);
-      for (let byte = 0; byte < codec.BYTES; byte++) {
-        const bits = neighbor.pixels[byte];
-        if (!bits) continue;
-        for (let bit = 0; bit < 8; bit++) {
-          const index = byte * 8 + bit;
-          if ((bits & (1 << bit)) && !opacity[index]) opacity[index] = strength;
+  function overlayColor(index) {
+    const hue = index * 6 / 24, sector = Math.floor(hue), fraction = hue - sector;
+    const high = 255, low = 64;
+    const rising = Math.round(low + (high - low) * fraction);
+    const falling = Math.round(high - (high - low) * fraction);
+    return [[high, rising, low], [falling, high, low], [low, high, rising],
+      [low, falling, high], [rising, low, high], [high, low, falling]][sector];
+  }
+  function frameOverlay(items, selected, beforeCount, afterCount) {
+    const overlay = new Uint8Array(128 * 64);
+    for (let distance = 1; distance <= Math.max(beforeCount, afterCount); distance++) {
+      for (const direction of [-1, 1]) {
+        if (distance > (direction < 0 ? beforeCount : afterCount)) continue;
+        const frameIndex = selected + direction * distance, neighbor = items[frameIndex];
+        if (!neighbor) continue;
+        for (let byte = 0; byte < codec.BYTES; byte++) {
+          const bits = neighbor.pixels[byte];
+          if (!bits) continue;
+          for (let bit = 0; bit < 8; bit++) {
+            const index = byte * 8 + bit;
+            if ((bits & (1 << bit)) && !overlay[index]) overlay[index] = frameIndex + 1;
+          }
         }
       }
     }
-    return opacity;
+    return overlay;
   }
   function paintEditor() {
     const item = current(), context = drawing.getContext("2d");
     const image = context.createImageData(128, 64);
     const pixels = new Uint8Array(128 * 64), extra = new Uint8Array(128 * 64);
-    let previous, next;
+    let overlayFrames, selected, colors;
     if (item) {
       const items = phases.flat();
-      const selected = phases.slice(0, phase).reduce((total, frames) => total + frames.length, 0) + frame;
-      previous = frameOverlay(items, selected, -1, Number($("previousFrames").value));
-      next = frameOverlay(items, selected, 1, Number($("nextFrames").value));
+      selected = phases.slice(0, phase).reduce((total, frames) => total + frames.length, 0) + frame;
+      overlayFrames = frameOverlay(items, selected, overlayCounts.previousFrames, overlayCounts.nextFrames);
+      colors = items.map((_, index) => overlayColor(index));
       layers.forEach((layer) => {
         if (!layer.visible) return;
         const bits = layerBits(item, layer.id);
@@ -167,21 +180,42 @@
         image.data[index] = 190; image.data[index + 1] = 245; image.data[index + 2] = 255;
       } else if (pixels[i]) {
         image.data[index + 1] = 184; image.data[index + 2] = 230;
-      } else if (item && (previous[i] || next[i])) {
-        const before = previous[i] / 255, after = next[i] / 255;
-        image.data[index] = Math.min(255, Math.round(255 * before + 160 * after));
-        image.data[index + 1] = Math.min(255, Math.round(96 * (before + after)));
-        image.data[index + 2] = Math.min(255, Math.round(24 * before + 255 * after));
+      } else if (item && overlayFrames[i]) {
+        const frameIndex = overlayFrames[i] - 1;
+        const distance = Math.abs(selected - frameIndex);
+        const opacity = (128 - (distance - 1) * 102 / 22) / 255;
+        colors[frameIndex].forEach((value, channel) => {
+          image.data[index + channel] = Math.round(value * opacity);
+        });
       }
       image.data[index + 3] = 255;
     }
     context.putImageData(image, 0, 0);
     renderOverlay();
   }
-  ["previousFrames", "nextFrames"].forEach((id) => $(id).addEventListener("input", () => {
-    $(id + "Value").textContent = $(id).value;
-    paintEditor();
-  }));
+  Object.keys(overlayCounts).forEach((id) => {
+    function updateOverlay(value) {
+      overlayCounts[id] = value;
+      $(id).value = String(value);
+      $(id + "Decrease").disabled = value === 0;
+      $(id + "Increase").disabled = value === 23;
+      setStatus(""); paintEditor(); renderTimeline();
+    }
+    $(id + "Decrease").disabled = true;
+    $(id + "Decrease").addEventListener("click", () => updateOverlay(Math.max(0, overlayCounts[id] - 1)));
+    $(id + "Increase").addEventListener("click", () => updateOverlay(Math.min(23, overlayCounts[id] + 1)));
+    $(id).addEventListener("input", () => {
+      const value = Number($(id).value);
+      if ($(id).value !== "" && Number.isInteger(value) && value >= 0 && value <= 23) updateOverlay(value);
+    });
+    $(id).addEventListener("change", () => {
+      const value = Number($(id).value);
+      if ($(id).value === "" || !Number.isInteger(value) || value < 0 || value > 23) {
+        $(id).value = String(overlayCounts[id]);
+        setStatus("Frame overlays must be a whole number from 0 to 23.");
+      } else setStatus("");
+    });
+  });
   function paintCanvas(canvas, pixels) {
     const context = canvas.getContext("2d");
     const image = context.createImageData(128, 64);
@@ -201,29 +235,12 @@
   }
   function render() {
     commitDraft();
-    const item = current();
     paintEditor();
     renderLayers();
-    $("frames").replaceChildren();
-    phases[phase].forEach((_, index) => {
-      const button = document.createElement("button");
-      button.type = "button"; button.textContent = String(index + 1);
-      button.classList.toggle("selected", index === frame);
-      button.setAttribute("aria-label", `Frame ${index + 1}`);
-      button.setAttribute("aria-pressed", index === frame ? "true" : "false");
-      button.addEventListener("click", () => { commitDraft(); frame = index; rememberSelection(); render(); });
-      $("frames").appendChild(button);
-    });
-    $("duration").disabled = !item;
-    $("duration").value = item ? String(item.duration) : "";
-    $("duplicateFrame").disabled = !item || phases[phase].length >= 8;
-    $("deleteFrame").disabled = !item;
-    $("moveEarlier").disabled = !item || frame === 0;
-    $("moveLater").disabled = !item || frame >= phases[phase].length - 1;
-    $("addFrame").disabled = phases[phase].length >= 8;
+    addFrameButtons.forEach((id, index) => { $(id).disabled = phases[index].length >= 8; });
     updateSize();
     updatePixelCursor();
-    if (!previewState) renderTimeline(phases);
+    renderTimeline();
   }
   function layerButton(icon, label, handler) {
     const button = document.createElement("button");
@@ -678,83 +695,299 @@
       markDirty(); recompute(current()); render();
     }
   });
-  $("phase").addEventListener("change", () => {
-    commitDraft(); phase = Number($("phase").value); frame = 0; rememberSelection(); render();
-  });
-  $("addFrame").addEventListener("click", () => {
-    if (phases[phase].length >= 8) return;
-    commitDraft();
-    phases[phase].push(newFrame(200));
-    frame = phases[phase].length - 1; markDirty(); render();
-  });
-  $("duplicateFrame").addEventListener("click", () => {
-    if (!current() || phases[phase].length >= 8) return;
-    commitDraft();
-    const item = current(), copy = newFrame(item.duration);
-    layers.forEach((layer) => copy.layers[layer.id].set(layerBits(item, layer.id)));
-    recompute(copy);
-    phases[phase].splice(frame + 1, 0, copy);
-    frame++; markDirty(); render();
-  });
-  $("deleteFrame").addEventListener("click", () => {
-    if (!current()) return;
-    commitDraft();
-    phases[phase].splice(frame, 1); frame = Math.max(0, Math.min(frame, phases[phase].length - 1));
-    markDirty(); render();
-  });
-  function move(delta) {
-    const target = frame + delta;
-    if (target < 0 || target >= phases[phase].length) return;
-    commitDraft();
-    [phases[phase][frame], phases[phase][target]] = [phases[phase][target], phases[phase][frame]];
-    frame = target; markDirty(); render();
-  }
-  $("moveEarlier").addEventListener("click", () => move(-1));
-  $("moveLater").addEventListener("click", () => move(1));
-  $("duration").addEventListener("change", () => {
-    const duration = Number($("duration").value);
-    if (!current() || !Number.isInteger(duration) || duration < 20 || duration > 60000) {
-      setStatus("Duration must be a whole number from 20 to 60000 milliseconds.");
-      if (current()) $("duration").value = String(current().duration);
+  function moveTimelineFrame(item, destination, position) {
+    const source = phases.findIndex((items) => items.includes(item));
+    if (source < 0 || !Number.isInteger(destination) || destination < 0 || destination >= phases.length) {
+      setStatus("Unable to move the frame. Select a valid routine."); return;
+    }
+    if (source !== destination && phases[destination].length >= 8) {
+      setStatus("That routine already has eight frames.");
       return;
     }
-    current().duration = duration; markDirty(); setStatus("");
-    if (!previewState) renderTimeline(phases);
-  });
+    const sourceIndex = phases[source].indexOf(item);
+    let target = Math.max(0, Math.min(position, phases[destination].length));
+    if (source === destination && target > sourceIndex) target--;
+    commitDraft();
+    if (source !== destination || target !== sourceIndex) {
+      phases[source].splice(sourceIndex, 1);
+      phases[destination].splice(target, 0, item);
+      phase = destination; frame = target;
+      markDirty(); setStatus(""); render();
+    } else {
+      phase = source; frame = sourceIndex;
+      rememberSelection(); render();
+    }
+    timelineFrames[phase][frame].children[0].focus();
+  }
+  function changeFrameRoutine(item, control) {
+    const source = phases.findIndex((items) => items.includes(item));
+    const destination = Number(control.value);
+    if (source < 0) return;
+    if (!Number.isInteger(destination) || destination < 0 || destination >= phases.length) {
+      control.value = String(source);
+      setStatus("Select a valid routine."); return;
+    }
+    if (destination === source) return;
+    if (phases[destination].length >= 8) {
+      control.value = String(source);
+      setStatus("That routine already has eight frames."); return;
+    }
+    const position = destination < source ? phases[destination].length : 0;
+    moveTimelineFrame(item, destination, position);
+  }
+  addFrameButtons.forEach((id, destination) => $(id).addEventListener("click", () => {
+    if (phases[destination].length >= 8) return;
+    commitDraft();
+    phase = destination;
+    phases[phase].push(newFrame(200));
+    frame = phases[phase].length - 1; markDirty(); render();
+  }));
+  function duplicateTimelineFrame(item) {
+    const source = phases.findIndex((items) => items.includes(item));
+    if (source < 0 || phases[source].length >= 8) return;
+    commitDraft();
+    const copy = newFrame(item.duration);
+    layers.forEach((layer) => copy.layers[layer.id].set(layerBits(item, layer.id)));
+    recompute(copy);
+    frame = phases[source].indexOf(item) + 1;
+    phases[source].splice(frame, 0, copy);
+    phase = source;
+    markDirty(); render();
+  }
+  function deleteTimelineFrame(item) {
+    const source = phases.findIndex((items) => items.includes(item));
+    if (source < 0) return;
+    commitDraft();
+    const selected = current(), index = phases[source].indexOf(item);
+    phases[source].splice(index, 1);
+    if (selected === item) frame = Math.max(0, Math.min(index, phases[source].length - 1));
+    else if (source === phase && selected) frame = phases[source].indexOf(selected);
+    markDirty(); render();
+  }
+  function changeFrameDuration(item, control) {
+    const duration = Number(control.value);
+    if (!item || !Number.isInteger(duration) || duration < 20 || duration > 60000) {
+      setStatus("Duration must be a whole number from 20 to 60000 milliseconds.");
+      if (item) control.value = String(item.duration);
+      return;
+    }
+    if (item.duration === duration) { setStatus(""); return; }
+    commitDraft();
+    item.duration = duration; markDirty(); setStatus("");
+    const source = phases.findIndex((items) => items.includes(item));
+    const index = phases[source].indexOf(item), cell = timelineFrames[source][index];
+    const select = cell.children[0];
+    const label = timelineLabel(item, source, index);
+    cell.setAttribute("aria-label", label);
+    select.setAttribute("aria-label", label);
+    select.title = `${["Enter", "Loop", "Exit"][source]} ${index + 1}: ${duration} ms (select or drag)`;
+    cell.children[1].children[1].value = String(duration);
+    cell.style.flex = `${duration} 1 0`;
+    updateTimelineWidth();
+    updatePlayhead();
+  }
   $("faceName").addEventListener("input", markDirty);
 
-  function renderTimeline(source) {
-    const track = $("timelineTrack"), names = ["Enter", "Loop", "Exit"];
-    const total = source.flat().reduce((sum, item) => sum + item.duration, 0);
-    track.replaceChildren();
-    track.style.width = `${Math.min(3000, Math.max(320, total * .08))}px`;
-    timelineFrames = source.map((items, phaseIndex) => items.map((item, index) => {
-      const cell = document.createElement("div");
-      cell.className = "timeline-frame";
-      cell.dataset.phase = String(phaseIndex);
-      cell.style.flex = `${item.duration} 1 0`;
-      cell.setAttribute("role", "listitem");
-      cell.setAttribute("aria-label", `${names[phaseIndex]} frame ${index + 1}, ${item.duration} milliseconds`);
-      cell.title = `${names[phaseIndex]} ${index + 1}: ${item.duration} ms`;
-      const label = document.createElement("span");
-      label.textContent = `${names[phaseIndex]} ${index + 1}`;
-      const duration = document.createElement("span");
-      duration.textContent = `${item.duration} ms`;
-      cell.append(label, duration);
-      track.appendChild(cell);
-      return cell;
-    }));
-    if (!total) {
-      const empty = document.createElement("span");
-      empty.className = "timeline-empty";
-      empty.textContent = "No frames yet.";
-      track.appendChild(empty);
+  function clearTimelineDrop() {
+    timelineDropTargets.forEach(({element}) => {
+      element.classList.remove("drop-before", "drop-after");
+    });
+  }
+  function timelineDropAt(event) {
+    const bounds = $("timelineScroll").getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) return null;
+    let closest = null, closestDistance = Infinity;
+    timelineDropTargets.forEach((target) => {
+      const rect = target.element.getBoundingClientRect();
+      const distance = event.clientX < rect.left ? rect.left - event.clientX :
+        event.clientX > rect.right ? event.clientX - rect.right : 0;
+      if (distance < closestDistance) { closest = {target, rect}; closestDistance = distance; }
+    });
+    if (!closest) return null;
+    const after = !closest.target.empty && event.clientX >= closest.rect.left + closest.rect.width / 2;
+    return {element: closest.target.element, phase: closest.target.phase,
+      index: closest.target.index + (after ? 1 : 0), after};
+  }
+  function startTimelineDrag(event, item, cell) {
+    if (event.button > 0 || timelineDrag) return;
+    cell.children[0].setPointerCapture(event.pointerId);
+    timelineDrag = {pointer: event.pointerId, item, cell, x: event.clientX, y: event.clientY,
+      active: false, target: null, scrollDirection: 0, scrollRequest: null};
+  }
+  function showTimelineDrop(event) {
+    clearTimelineDrop();
+    timelineDrag.target = timelineDropAt(event);
+    if (timelineDrag.target)
+      timelineDrag.target.element.classList.add(timelineDrag.target.after ? "drop-after" : "drop-before");
+  }
+  function scrollTimelineDrag() {
+    if (!timelineDrag || !timelineDrag.scrollDirection) return;
+    const scroll = $("timelineScroll"), previous = scroll.scrollLeft;
+    scroll.scrollLeft += timelineDrag.scrollDirection * 12;
+    showTimelineDrop({clientX: timelineDrag.lastX, clientY: timelineDrag.lastY});
+    timelineDrag.scrollRequest = scroll.scrollLeft === previous ? null : requestAnimationFrame(scrollTimelineDrag);
+  }
+  function updateTimelineDrag(event) {
+    if (!timelineDrag || event.pointerId !== timelineDrag.pointer) return;
+    if (!timelineDrag.active &&
+        Math.hypot(event.clientX - timelineDrag.x, event.clientY - timelineDrag.y) < 5) return;
+    timelineDrag.active = true;
+    timelineDrag.cell.classList.add("dragging");
+    const bounds = $("timelineScroll").getBoundingClientRect();
+    timelineDrag.lastX = event.clientX; timelineDrag.lastY = event.clientY;
+    let direction = 0;
+    if (event.clientY >= bounds.top && event.clientY <= bounds.bottom &&
+        event.clientX >= bounds.left && event.clientX <= bounds.right) {
+      if (event.clientX < bounds.left + 24) direction = -1;
+      else if (event.clientX > bounds.right - 24) direction = 1;
     }
+    timelineDrag.scrollDirection = direction;
+    if (!direction && timelineDrag.scrollRequest !== null) {
+      cancelAnimationFrame(timelineDrag.scrollRequest); timelineDrag.scrollRequest = null;
+    } else if (direction && timelineDrag.scrollRequest === null) {
+      timelineDrag.scrollRequest = requestAnimationFrame(scrollTimelineDrag);
+    }
+    showTimelineDrop(event);
+  }
+  function finishTimelineDrag(event, cancelled) {
+    if (!timelineDrag || event.pointerId !== timelineDrag.pointer) return;
+    const finished = timelineDrag;
+    timelineDrag = null;
+    if (finished.scrollRequest !== null) cancelAnimationFrame(finished.scrollRequest);
+    finished.cell.classList.remove("dragging");
+    clearTimelineDrop();
+    if (!finished.active) return;
+    suppressTimelineClick = true;
+    setTimeout(() => { suppressTimelineClick = false; }, 0);
+    if (!cancelled) {
+      const target = timelineDropAt(event);
+      if (target) moveTimelineFrame(finished.item, target.phase, target.index);
+    }
+  }
+  function updateTimelineWidth() {
+    const items = phases.flat(), total = items.reduce((sum, item) => sum + item.duration, 0);
+    const emptyRoutines = phases.filter((routine) => !routine.length).length;
+    const count = items.length + emptyRoutines;
+    $("timelineTrack").style.width = `${Math.max(320, items.length * 132 + emptyRoutines * 72 + Math.max(0, count - 1) * 6 + 12, Math.min(3000, total * .08))}px`;
+  }
+  function timelineLabel(item, phaseIndex, index) {
+    const items = phases.flat(), selected = current() ? items.indexOf(current()) : -1;
+    const distance = items.indexOf(item) - selected;
+    const overlaid = selected >= 0 && distance !== 0 &&
+      (distance < 0 ? -distance <= overlayCounts.previousFrames : distance <= overlayCounts.nextFrames);
+    return `${["Enter", "Loop", "Exit"][phaseIndex]} frame ${index + 1}, ${item.duration} milliseconds` +
+      (overlaid ? `, ${distance < 0 ? "previous" : "next"} overlay` : "");
+  }
+  function renderTimeline() {
+    if (timelineDrag) {
+      if (timelineDrag.scrollRequest !== null) cancelAnimationFrame(timelineDrag.scrollRequest);
+      timelineDrag = null;
+    }
+    const track = $("timelineTrack"), names = ["Enter", "Loop", "Exit"];
+    const items = phases.flat();
+    const selected = current() ? items.indexOf(current()) : -1;
+    const beforeCount = overlayCounts.previousFrames, afterCount = overlayCounts.nextFrames;
+    let timelineIndex = 0;
+    track.replaceChildren();
+    timelineDropTargets = [];
+    updateTimelineWidth();
+    timelineFrames = phases.map((routine, phaseIndex) => {
+      if (!routine.length) {
+        const empty = document.createElement("span");
+        empty.className = "timeline-empty-routine"; empty.dataset.phase = String(phaseIndex);
+        empty.textContent = `${names[phaseIndex]} (empty)`;
+        track.appendChild(empty);
+        timelineDropTargets.push({element: empty, phase: phaseIndex, index: 0, empty: true});
+      }
+      return routine.map((item, index) => {
+        const cell = document.createElement("div"), select = document.createElement("button"), itemIndex = timelineIndex++;
+        const distance = itemIndex - selected;
+        const overlaid = selected >= 0 && distance !== 0 &&
+          (distance < 0 ? -distance <= beforeCount : distance <= afterCount);
+        cell.className = "timeline-frame";
+        cell.dataset.phase = String(phaseIndex);
+        cell.style.flex = `${item.duration} 1 0`;
+        const labelText = timelineLabel(item, phaseIndex, index);
+        cell.setAttribute("aria-label", labelText);
+        select.type = "button"; select.className = "timeline-select";
+        select.setAttribute("aria-label", labelText);
+        select.setAttribute("aria-pressed", phaseIndex === phase && index === frame ? "true" : "false");
+        cell.dataset.selected = phaseIndex === phase && index === frame ? "true" : "false";
+        select.title = `${names[phaseIndex]} ${index + 1}: ${item.duration} ms (select or drag)`;
+        select.addEventListener("click", (event) => {
+          if (suppressTimelineClick) { event.preventDefault(); return; }
+          commitDraft(); phase = phaseIndex; frame = index;
+          rememberSelection(); render(); timelineFrames[phase][frame].children[0].focus();
+        });
+        select.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
+        select.addEventListener("keydown", (event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const target = index + (event.key === "ArrowLeft" ? -1 : 1);
+          if (target >= 0 && target < phases[phaseIndex].length)
+            moveTimelineFrame(item, phaseIndex, event.key === "ArrowLeft" ? target : target + 1);
+        });
+        select.addEventListener("pointerdown", (event) => startTimelineDrag(event, item, cell));
+        select.addEventListener("dragstart", (event) => event.preventDefault());
+        cell.addEventListener("pointermove", updateTimelineDrag);
+        cell.addEventListener("pointerup", (event) => finishTimelineDrag(event, false));
+        cell.addEventListener("pointercancel", (event) => finishTimelineDrag(event, true));
+        cell.addEventListener("lostpointercapture", (event) => finishTimelineDrag(event, true));
+        const label = document.createElement("span");
+        if (overlaid) {
+          const swatch = document.createElement("span");
+          swatch.className = "overlay-swatch";
+          swatch.style.backgroundColor = `rgb(${overlayColor(itemIndex).join(", ")})`;
+          swatch.setAttribute("aria-hidden", "true");
+          label.appendChild(swatch);
+        }
+        const text = document.createElement("span");
+        text.className = "timeline-label";
+        text.textContent = `${names[phaseIndex]} ${index + 1}`;
+        label.appendChild(text);
+        select.appendChild(label);
+        const controls = document.createElement("div");
+        controls.className = "timeline-controls";
+        const routine = document.createElement("select");
+        routine.setAttribute("aria-label", `Routine for ${names[phaseIndex]} frame ${index + 1}`);
+        names.forEach((name, value) => {
+          const option = document.createElement("option");
+          option.value = String(value); option.textContent = name; routine.appendChild(option);
+        });
+        routine.value = String(phaseIndex);
+        routine.addEventListener("change", () => changeFrameRoutine(item, routine));
+        const duration = document.createElement("input");
+        duration.type = "number"; duration.min = "20"; duration.max = "60000"; duration.step = "1";
+        duration.value = String(item.duration);
+        duration.setAttribute("aria-label", `Duration in milliseconds for ${names[phaseIndex]} frame ${index + 1}`);
+        duration.addEventListener("change", () => changeFrameDuration(item, duration));
+        const duplicate = layerButton("copy", `Duplicate ${names[phaseIndex]} frame ${index + 1}`,
+          () => {
+            duplicateTimelineFrame(item);
+            timelineFrames[phase][frame].children[0].focus();
+          });
+        duplicate.disabled = phases[phaseIndex].length >= 8;
+        const remove = layerButton("delete", `Delete ${names[phaseIndex]} frame ${index + 1}`,
+          () => {
+            deleteTimelineFrame(item);
+            if (current()) timelineFrames[phase][frame].children[0].focus();
+            else $(addFrameButtons[phase]).focus();
+          });
+        controls.append(routine, duration, duplicate, remove);
+        cell.append(select, controls);
+        track.appendChild(cell);
+        timelineDropTargets.push({element: cell, phase: phaseIndex, index, empty: false});
+        return cell;
+      });
+    });
     timelinePlayhead = document.createElement("span");
     timelinePlayhead.className = "timeline-playhead";
     timelinePlayhead.hidden = true;
     timelinePlayhead.setAttribute("aria-hidden", "true");
     track.appendChild(timelinePlayhead);
+    updatePlayhead();
   }
   function stopPreviewTimer() {
     if (previewTimer !== null) clearTimeout(previewTimer);
@@ -762,24 +995,34 @@
     previewTimer = null;
     previewFrameRequest = null;
   }
-  function movePlayhead(phaseIndex, index, duration) {
-    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
-    const cell = timelineFrames[phaseIndex][index], track = $("timelineTrack");
+  function updatePlayhead() {
+    if (!previewState || !previewState.current) return;
+    const currentPreview = previewState.current;
+    const phaseIndex = phases.findIndex((items) => items.includes(currentPreview.source));
+    const index = phaseIndex < 0 ? -1 : phases[phaseIndex].indexOf(currentPreview.source);
+    const cell = index < 0 ? null : timelineFrames[phaseIndex][index], track = $("timelineTrack");
     track.querySelectorAll(".is-playing").forEach(element => element.classList.remove("is-playing"));
+    if (!cell) { timelinePlayhead.hidden = true; return; }
     cell.classList.add("is-playing");
     timelinePlayhead.hidden = false;
-    const start = performance.now();
-    function tick(now) {
-      const bounds = cell.getBoundingClientRect(), trackBounds = track.getBoundingClientRect();
-      const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      const left = bounds.left - trackBounds.left + bounds.width * progress;
-      timelinePlayhead.style.left = `${left}px`;
-      const scroll = $("timelineScroll");
-      if (left < scroll.scrollLeft || left > scroll.scrollLeft + scroll.clientWidth)
-        scroll.scrollLeft = Math.max(0, left - scroll.clientWidth / 2);
-      previewFrameRequest = progress < 1 ? requestAnimationFrame(tick) : null;
+    const bounds = cell.getBoundingClientRect(), trackBounds = track.getBoundingClientRect();
+    const progress = Math.min(1, Math.max(0, (performance.now() - currentPreview.start) / currentPreview.duration));
+    const left = bounds.left - trackBounds.left + bounds.width * progress;
+    timelinePlayhead.style.left = `${left}px`;
+    const scroll = $("timelineScroll");
+    if (left < scroll.scrollLeft || left > scroll.scrollLeft + scroll.clientWidth)
+      scroll.scrollLeft = Math.max(0, left - scroll.clientWidth / 2);
+  }
+  function movePlayhead(item) {
+    if (previewFrameRequest !== null) cancelAnimationFrame(previewFrameRequest);
+    previewState.current = {source: item.source, duration: item.duration, start: performance.now()};
+    function tick() {
+      if (!previewState || !previewState.current) return;
+      updatePlayhead();
+      const elapsed = performance.now() - previewState.current.start;
+      previewFrameRequest = elapsed < previewState.current.duration ? requestAnimationFrame(tick) : null;
     }
-    tick(start);
+    tick();
   }
   function previewStep() {
     if (!previewState) return;
@@ -790,30 +1033,39 @@
       if (state.index < items.length) {
         const index = state.index++, item = items[index];
         paintCanvas(preview, item.pixels);
-        movePlayhead(state.phase, index, item.duration);
+        movePlayhead(item);
         previewTimer = setTimeout(previewStep, item.duration);
         return;
       }
       if (state.phase === 0) { state.phase = 1; state.index = 0; }
       else if (state.phase === 1 && items.length) state.index = 0;
       else if (state.phase === 1) return;
-      else { stopPreviewTimer(); previewState = null; renderTimeline(phases); return; }
+      else { stopPreview(); return; }
     }
   }
+  function updatePreviewButton() {
+    const button = $("previewStart"), playing = Boolean(previewState);
+    const label = playing ? "Stop preview" : "Play preview";
+    if (window.ChikoIcons) window.ChikoIcons.set(button, playing ? "stop" : "play", label);
+    else { button.textContent = label; button.setAttribute("aria-label", label); button.title = label; }
+    button.setAttribute("aria-pressed", playing ? "true" : "false");
+  }
+  function stopPreview() {
+    stopPreviewTimer(); previewState = null; updatePreviewButton(); renderTimeline();
+  }
   $("previewStart").addEventListener("click", () => {
+    if (previewState) { stopPreview(); return; }
     if (!phases[0].length && !phases[1].length) {
       setStatus("Add an Enter or Loop frame to preview."); return;
     }
     stopPreviewTimer();
     commitDraft();
     previewState = { phase: 0, index: 0,
-      phases: phases.map((items) => items.map((item) => ({ duration: item.duration, pixels: item.pixels.slice() }))) };
-    renderTimeline(previewState.phases);
+      phases: phases.map((items) => items.map((item) => ({
+        duration: item.duration, pixels: item.pixels.slice(), source: item,
+      }))) };
+    updatePreviewButton();
     previewStep();
-  });
-  $("previewStop").addEventListener("click", () => {
-    if (!previewState) return;
-    stopPreviewTimer(); previewState.phase = 2; previewState.index = 0; previewStep();
   });
 
   async function api(path, values) {
@@ -873,7 +1125,7 @@
     cancelDraft();
     layers = [{ id: 1, name: "Layer 1", alpha: 1, visible: true }]; activeLayer = 1; nextLayerId = 2;
     phases = [[], [newFrame(200)], []];
-    phase = 1; frame = 0; $("phase").value = "1"; $("faceName").value = "";
+    phase = 1; frame = 0; $("faceName").value = "";
     loadedSlot = -1; loadedRevision = null; editGeneration++; resetHistory(); render(); setStatus("New face ready.");
   });
   $("loadFace").addEventListener("click", async () => {
@@ -922,7 +1174,7 @@
       cancelDraft();
       activeLayer = layers[layers.length - 1].id; nextLayerId = layers.length + 1;
       phases = next; phase = phases[1].length ? 1 : 0; frame = 0;
-      $("phase").value = String(phase); $("faceName").value = meta.name;
+      $("faceName").value = meta.name;
       loadedSlot = slot; loadedRevision = meta.revision; editGeneration++; resetHistory(); render(); setStatus("Face loaded.");
     } catch (error) { setStatus("Unable to load face: " + error.message); }
     finally { storageBusy(false); }

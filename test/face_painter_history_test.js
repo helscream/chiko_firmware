@@ -33,13 +33,14 @@ function editor() {
     }
     getBoundingClientRect() { return { left: 0, top: 0, width: 128, height: 64 }; }
     setPointerCapture() {}
+    focus() {}
   }
   const elements = {};
   const document = new Element();
   document.getElementById = (id) => elements[id] ||= new Element(id);
   document.createElement = () => new Element();
-  elements.phase = new Element("phase"); elements.phase.value = "1";
-  elements.duration = new Element("duration"); elements.duration.value = "200";
+  elements.previousFrames = new Element("previousFrames"); elements.previousFrames.value = "0";
+  elements.nextFrames = new Element("nextFrames"); elements.nextFrames.value = "0";
   elements.brushScale = new Element("brushScale"); elements.brushScale.value = "1";
   const window = new Element();
   window.ChikoFaceCodec = codec;
@@ -78,6 +79,10 @@ function stroke(drawing, points) {
 }
 
 function pixel(drawing, x, y) { return drawing.image.data[(y * 128 + x) * 4 + 1]; }
+function selectedFrame(elements) {
+  return elements.timelineTrack.children.find((child) =>
+    child.className === "timeline-frame" && child.children[0].attributes["aria-pressed"] === "true");
+}
 
 test("undo and redo group strokes and restore frame edits, names, and selection", () => {
   const { elements: e, document } = editor();
@@ -99,22 +104,23 @@ test("undo and redo group strokes and restore frame edits, names, and selection"
   assert.equal(e.redo.disabled, false);
   e.redo.dispatch("click");
   e.drawTool.dispatch("click");
-  e.duplicateFrame.dispatch("click");
-  e.duration.value = "500"; e.duration.dispatch("change");
+  selectedFrame(e).children[1].children[2].dispatch("click");
+  let duration = selectedFrame(e).children[1].children[1];
+  duration.value = "500"; duration.dispatch("change");
   e.faceName.value = "Happy"; e.faceName.dispatch("input");
   e.undo.dispatch("click");
   assert.equal(e.faceName.value, "");
   e.undo.dispatch("click");
-  assert.equal(e.duration.value, "200");
+  assert.equal(selectedFrame(e).children[1].children[1].value, "200");
   e.undo.dispatch("click");
-  assert.equal(e.frames.children.length, 1);
+  assert.equal(e.timelineTrack.children.filter((child) => child.className === "timeline-frame").length, 1);
   e.redo.dispatch("click");
-  assert.equal(e.frames.children.length, 2);
+  assert.equal(e.timelineTrack.children.filter((child) => child.className === "timeline-frame").length, 2);
   document.dispatch("keydown", { ctrlKey: true, key: "z" });
-  assert.equal(e.frames.children.length, 1);
+  assert.equal(e.timelineTrack.children.filter((child) => child.className === "timeline-frame").length, 1);
   document.dispatch("keydown", { ctrlKey: true, shiftKey: true, key: "Z" });
-  assert.equal(e.frames.children.length, 2);
-  e.addFrame.dispatch("click");
+  assert.equal(e.timelineTrack.children.filter((child) => child.className === "timeline-frame").length, 2);
+  e.addLoopFrame.dispatch("click");
   assert.equal(e.redo.disabled, true);
 });
 
@@ -161,7 +167,7 @@ test("frame overlays are editor-only and do not change saved frames or dirty sta
   const { elements: e, window, setSave } = editor();
   e.faceName.value = "Face"; e.faceName.dispatch("input");
   stroke(e.drawing, [[5, 5]]);
-  e.addFrame.dispatch("click");
+  e.addLoopFrame.dispatch("click");
   e.previousFrames.value = "1"; e.previousFrames.dispatch("input");
   assert.ok(e.drawing.image.data[(5 * 128 + 5) * 4] > 0);
   let savedFace;
@@ -175,6 +181,26 @@ test("frame overlays are editor-only and do not change saved frames or dirty sta
   const event = { preventDefault() { this.prevented = true; } };
   window.dispatch("beforeunload", event);
   assert.equal(event.prevented, undefined);
+});
+
+test("reassigned frame is saved in its new routine with its pixels and duration", async () => {
+  const { elements: e, setSave } = editor();
+  e.faceName.value = "Face"; e.faceName.dispatch("input");
+  stroke(e.drawing, [[5, 5]]);
+  const duration = selectedFrame(e).children[1].children[1];
+  duration.value = "350"; duration.dispatch("change");
+  const routine = selectedFrame(e).children[1].children[0];
+  routine.value = "0"; routine.dispatch("change");
+  let savedFace;
+  setSave(async (init) => {
+    savedFace = JSON.parse(init.body.get("face"));
+    return {revision: "r1"};
+  });
+  await e.saveFace.dispatch("click");
+  assert.deepEqual(savedFace.counts, [1, 0, 0]);
+  assert.deepEqual(savedFace.durations, [350]);
+  const pixels = codec.decode(codec.fromBase64(savedFace.frames[0]));
+  assert.ok(pixels[5 * 16] & (1 << 5));
 });
 
 test("slot list displays each saved face's sync status and refreshes it", async () => {

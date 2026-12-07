@@ -239,10 +239,20 @@ downloads but is not stored in the robot's action or Act routines.
 
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
 left/right and top/bottom symmetry, drawing, erasing, frame duplication,
-reordering, timing, and a local animation preview with a moving timeline. Each robot has six face
+reordering, timing, and a local animation preview with a moving playhead. Select
+frames and edit them using the integrated timeline and its controls. Use the
+colored buttons above it to add a frame to Enter, Loop, or Exit. Each timeline
+frame has its own routine, duration, duplicate, and delete controls.
+The preview
+button starts or immediately stops playback. Each robot has six face
 slots. Each slot supports up to eight frames in each Enter, Loop, and Exit
 routine; durations are 20–60000 ms. At least one Enter or Loop frame is
 required. Without Loop frames, the last Enter frame stays visible until Exit.
+Reassigned frames are inserted at the nearest boundary of the
+destination routine. Drag timeline frames within or across routines, including
+empty routines; focus a frame header and use the left/right arrow keys to
+reorder it within its routine. A full eight-frame routine cannot accept another frame. Frame
+reordering and routine changes support undo and redo.
 Editor and account icon buttons have accessible names and hover tooltips;
 sign-in controls retain text labels.
 Brush shapes, fill, line, spline, circle/oval and selection tools are available.
@@ -251,10 +261,12 @@ layers are shared across frames; visibility controls the flattened bitmap sent
 to the robot. Visible layers are fully opaque in the editor. Layer data is saved in the
 cloud so it can be edited after loading. A tracing image can be added as an
 onion layer; it stays on the device and is not saved.
-Frame overlay controls independently show up to 23 previous and next frames in
-Enter, Loop, Exit timeline order, without wrapping. Previous frames are orange
-and next frames purple; more distant frames fade. These editor-only overlays
-respect layer visibility and are not saved or included in playback.
+Frame overlay number controls independently show up to 23 previous and next frames in
+Enter, Loop, Exit timeline order, without wrapping. Each overlaid frame uses a
+distinct color matching its timeline marker; more distant frames fade. Where
+overlays overlap, the nearest frame is shown (previous wins ties), and current
+frame pixels take priority. These editor-only overlays respect layer visibility
+and are not saved or included in playback.
 Undo and redo cover drawing strokes, shapes, layers, frame edits, durations, and the face name;
 use the buttons or Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y also redoes). Loading or
 starting a new face clears the editor history.
