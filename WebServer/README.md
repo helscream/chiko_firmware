@@ -240,8 +240,8 @@ downloads but is not stored in the robot's action or Act routines.
 The dashboard's **Face Painter** draws monochrome 128 × 64 frames, with
 left/right and top/bottom symmetry, drawing, erasing, frame duplication,
 reordering, timing, and a local animation preview with a moving playhead. The
-Library shows all six slots: create a face in an empty slot, or edit, play,
-stop, or delete a saved face using that slot's buttons. The editor saves to the
+Library shows all six slots: create a face in an empty slot, or edit, play/stop,
+or delete a saved face using that slot's buttons. The editor saves to the
 slot opened for editing; its floating save button highlights unsaved changes.
 The preview, tracing-image controls, and layers are beside the drawing area.
 Select frames and edit them using the integrated timeline and its controls. Use the
@@ -275,7 +275,12 @@ Undo and redo cover drawing strokes, shapes, layers, frame edits, durations, and
 use the buttons or Ctrl+Z and Ctrl+Shift+Z (Ctrl+Y also redoes). Loading or
 starting a new face clears the editor history.
 The Playground can play or stop a saved face, and an Action can select a face
-by slot; Acts can use those Actions. Stopping a face or requesting a built-in
+by slot. Each Act step can also select an optional saved face. It starts before
+the step and exits afterwards; eye and face commands in the Action can override
+it. The selected face must synchronize before playback. Act step faces and the
+Library's combined play/stop button require updated, connected firmware. Older
+firmware cannot read the newer offline Act storage; back up Acts before
+downgrading and restore them after connecting compatible firmware. Stopping a face or requesting a built-in
 eye expression runs its Exit before returning to the eyes. Other display pages
 and power-down take priority. Actions use the last synchronized offline version
 of a slot; an Action that repeatedly selects a face can start it again after a

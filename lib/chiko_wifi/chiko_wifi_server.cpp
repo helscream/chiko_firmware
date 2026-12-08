@@ -20,6 +20,8 @@ namespace {
 WebServer wifiServer(80);
 DNSServer captiveDnsServer;
 TaskHandle_t wifiServerTaskHandle = nullptr;
+portMUX_TYPE wifiServerTaskMux = portMUX_INITIALIZER_UNLOCKED;
+bool wifiServerTaskStarting = false;
 bool wifiServerConfigured = false;
 bool captiveDnsStarted = false;
 unsigned long lastCaptiveDnsStartAttempt = 0;
@@ -459,22 +461,34 @@ void serviceCaptivePortalDns() {
 }
 
 void WifiLandingPageServerTask(void*) {
-  bool serverStarted = false;
   while (true) {
-    const bool shouldServeSetup = WiFi.getMode() == WIFI_AP;
-    if (shouldServeSetup && !serverStarted) {
+    portENTER_CRITICAL(&wifiServerTaskMux);
+    const bool starting = wifiServerTaskStarting;
+    portEXIT_CRITICAL(&wifiServerTaskMux);
+    if (!starting) break;
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+  bool serverStarted = false;
+  while (WiFi.getMode() == WIFI_AP) {
+    if (!serverStarted) {
       wifiServer.begin();
       serverStarted = true;
-    } else if (!shouldServeSetup && serverStarted) {
-      wifiServer.stop();
-      serverStarted = false;
     }
-    if (serverStarted) {
-      wifiServer.handleClient();
-    }
+    wifiServer.handleClient();
     serviceCaptivePortalDns();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
+  if (serverStarted) wifiServer.stop();
+  if (captiveDnsStarted) {
+    captiveDnsServer.stop();
+    captiveDnsStarted = false;
+  }
+  lastCaptiveDnsStartAttempt = 0;
+  portENTER_CRITICAL(&wifiServerTaskMux);
+  wifiServerTaskHandle = nullptr;
+  portEXIT_CRITICAL(&wifiServerTaskMux);
+  chikoLog(LOG_TAG, "Stopped WiFi setup server outside access point mode.");
+  vTaskDelete(nullptr);
 }
 
 }  // namespace
@@ -629,9 +643,13 @@ void WifiLandingPageServerTask(void*) {
   }
 
 bool startWifiLandingPageServer() {
-  if (wifiServerTaskHandle != nullptr) {
+  portENTER_CRITICAL(&wifiServerTaskMux);
+  if (wifiServerTaskHandle != nullptr || wifiServerTaskStarting) {
+    portEXIT_CRITICAL(&wifiServerTaskMux);
     return true;
   }
+  wifiServerTaskStarting = true;
+  portEXIT_CRITICAL(&wifiServerTaskMux);
   if (!wifiServerConfigured) {
     wifiServer.on("/", HTTP_GET, handleWifiSetupPage);
     wifiServer.on("/wifi", HTTP_GET, handleWifiSetupPage);
@@ -640,13 +658,16 @@ bool startWifiLandingPageServer() {
     wifiServerConfigured = true;
   }
 
+  TaskHandle_t taskHandle = nullptr;
   const BaseType_t result = xTaskCreatePinnedToCore(
       WifiLandingPageServerTask, "WifiLandingPageServer",
       WIFI_SERVER_TASK_STACK_SIZE, nullptr, 1,
-      &wifiServerTaskHandle, 1);
+      &taskHandle, 1);
+  portENTER_CRITICAL(&wifiServerTaskMux);
+  wifiServerTaskHandle = result == pdPASS ? taskHandle : nullptr;
+  wifiServerTaskStarting = false;
+  portEXIT_CRITICAL(&wifiServerTaskMux);
   if (result != pdPASS) {
-    wifiServerTaskHandle = nullptr;
-    wifiServer.stop();
     return false;
   }
 

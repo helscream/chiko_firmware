@@ -76,7 +76,7 @@ const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100;
 const actStatus=document.getElementById("actStatus");
 const stepRoot=document.getElementById("actSteps");
 window.ChikoSeparators.linkFlow(stepRoot);
-let actions=[],acts=[],editingIndex=-1,runningActIndex=-1,runningActionIndex=-1;
+let actions=[],acts=[],faces=[],editingIndex=-1,runningActIndex=-1,runningActionIndex=-1;
 let saving=false,refreshNeeded=false,statusFresh=false,resetPending=false;
 let actBaseline=null,actDirty=false;
 const playback=new window.ChikoEditorPlayback();
@@ -140,6 +140,15 @@ function makeStep(step,comment){
   actions.forEach(action=>actionSelect.add(new Option(action.name,action.name)));
   if(step)actionSelect.value=step.actionName;
   actionLabel.appendChild(actionSelect);
+  const faceLabel=document.createElement("label");faceLabel.textContent="Step face (optional)";
+  const faceSelect=document.createElement("select");faceSelect.dataset.option="face";
+  faceSelect.add(new Option("No step face",""));
+  faces.forEach((face,slot)=>{if(face)faceSelect.add(new Option(face.name+" (slot "+(slot+1)+")",String(slot)));});
+  if(step&&step.faceSlot!==undefined){
+    if(!faces[step.faceSlot])faceSelect.add(new Option("Unavailable face (slot "+(step.faceSlot+1)+")",String(step.faceSlot)));
+    faceSelect.value=String(step.faceSlot);
+  }
+  faceLabel.appendChild(faceSelect);
   const loopLabel=document.createElement("label");loopLabel.textContent="Loop routine count";
   const loopInput=document.createElement("input");loopInput.type="number";
   loopInput.min="0";loopInput.max=String(MAX_LOOP_COUNT);loopInput.step="1";
@@ -163,7 +172,7 @@ function makeStep(step,comment){
   });down.dataset.move="down";
   const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
   remove.classList.add("danger");controls.append(up,down,remove);
-  content.append(actionLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
+  content.append(actionLabel,faceLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
   if(!step)window.ChikoSeparators.expandLastGroup(stepRoot);
   row.append(summary,content);stepRoot.appendChild(row);
   window.ChikoSeparators.animateDetails(row);
@@ -189,7 +198,9 @@ function readSteps(selected){
       throw new Error("Choose an existing action and use a loop count from 0 to "+MAX_LOOP_COUNT+".");
     const runEnter=row.querySelector('[data-option="enter"]').checked;
     const runExit=row.querySelector('[data-option="exit"]').checked;
-    return actionName+":"+loopCount+":"+(runEnter?1:0)+":"+(runExit?1:0);
+    const face=row.querySelector('[data-option="face"]').value;
+    if(face!==""&&!faces[Number(face)])throw new Error("The selected step face is unavailable.");
+    return actionName+":"+loopCount+":"+(runEnter?1:0)+":"+(runExit?1:0)+(face!==""?":"+face:"");
   }).join(";");
 }
 function clearEditor(){
@@ -216,6 +227,11 @@ async function loadActions(){
   const result=await requestJson("/api/actions");
   if(!Array.isArray(result.actions))throw new Error("invalid actions response");
   actions=result.actions;
+}
+async function loadFaces(){
+  const result=await requestJson("/api/faces");
+  if(!Array.isArray(result.faces))throw new Error("invalid faces response");
+  faces=result.faces;
 }
 function renderActs(){
   const root=document.getElementById("savedActs");root.replaceChildren();
@@ -433,6 +449,7 @@ document.getElementById("actEditor").addEventListener("change",syncActDirty);
 async function initialize(){
   try{
     await loadActions();
+    await loadFaces();
     document.getElementById("addStep").disabled=actions.length===0;
     if(!actions.length)actStatus.textContent="Create a custom action before building an Act.";
     await loadActs();

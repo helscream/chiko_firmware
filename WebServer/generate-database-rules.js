@@ -42,7 +42,7 @@ action.editorNotes = editorNotes;
 const act = {
   ".write": `${itemWrite} && (newData.exists() || (${noPlaygroundReferences}))`,
   ".validate": `${commonName} && newData.hasChildren(['name','steps']) && ((${device} && !${robot}.child('config').exists()) || (newData.child('createdBy').isString() && ${itemAuthor}))`,
-  steps: {"$n": {".validate": `${idx12} && newData.hasChildren(['actionName','loopCount','runEnter','runExit']) && newData.child('actionName').isString() && (${[0, 1, 2, 3, 4, 5].map((n) => `newData.parent().parent().parent().parent().child('actions/${n}/name').val() === newData.child('actionName').val()`).join(" || ")}) && ${number("loopCount", 0, 100)} && newData.child('runEnter').isBoolean() && newData.child('runExit').isBoolean()`}},
+  steps: {"$n": {".validate": `${idx12} && newData.hasChildren(['actionName','loopCount','runEnter','runExit']) && newData.child('actionName').isString() && (${[0, 1, 2, 3, 4, 5].map((n) => `newData.parent().parent().parent().parent().child('actions/${n}/name').val() === newData.child('actionName').val()`).join(" || ")}) && ${number("loopCount", 0, 100)} && newData.child('runEnter').isBoolean() && newData.child('runExit').isBoolean() && (!newData.child('faceSlot').exists() || (${number("faceSlot", 0, 5)} && ${robot}.child('state/actFaceVersion').val() === 1 && ${robot}.child('faceMeta').child('slot' + newData.child('faceSlot').val()).exists() && ${robot}.child('faceMeta').child('slot' + newData.child('faceSlot').val()).child('deleted').val() !== true))`}},
   editorNotes,
 };
 function uniqueItems(gestures) {
@@ -67,7 +67,10 @@ const noFaceReferences = Array.from({length: 6}, (_, i) => ["enter", "loop", "ex
   Array.from({length: 12}, (_, j) => {
     const ref = `newData.parent().parent().child('config/actions/${i}/${phase}/${j}')`;
     return `(${ref}.child('type').val() !== 'face' || 'slot' + ${ref}.child('target').val() !== $slot)`;
-  }).join(" && ")).join(" && ")).join(" && ");
+  }).join(" && ")).join(" && ")).join(" && ") + " && " +
+  Array.from({length: 6}, (_, i) => Array.from({length: 12}, (_, j) =>
+    `(!newData.parent().parent().child('config/acts/${i}/steps/${j}/faceSlot').exists() || 'slot' + newData.parent().parent().child('config/acts/${i}/steps/${j}/faceSlot').val() !== $slot)`
+  ).join(" && ")).join(" && ");
 const faceMetaRule = `${slotName} && newData.hasChildren(['revision','createdBy']) && newData.child('revision').isString() && newData.child('revision').val().matches(/^[A-Za-z0-9_-]{1,63}$/) && newData.child('revision').val() !== data.child('revision').val() && newData.child('previousRevision').val() === data.child('revision').val() && newData.parent().parent().child('faceData').child($slot).child('revision').val() === newData.child('revision').val() && ${faceCreated} && (newData.child('deleted').val() === true ? (${noFaceReferences}) : (newData.hasChildren(['name','counts','durations']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && ${counts} && (newData.child('counts/0').val() + newData.child('counts/1').val() > 0) && ${durations}))`;
 const faceNewMeta = "newData.parent().parent().child('faceMeta').child($slot)";
 const faceTotal = `(${faceNewMeta}.child('counts/0').val() + ${faceNewMeta}.child('counts/1').val() + ${faceNewMeta}.child('counts/2').val())`;

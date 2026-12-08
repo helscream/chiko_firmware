@@ -329,6 +329,58 @@ body main input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   body main input[type="checkbox"], body main input[type="checkbox"]::before { transition: none; }
 }
 body main.actions, body main.acts, body main.settings { padding-bottom: 100px; }
+html:has(main:is(.actions, .acts)),
+main:is(.actions, .acts) * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) var(--bg);
+}
+html:has(main:is(.actions, .acts))::-webkit-scrollbar,
+main:is(.actions, .acts) ::-webkit-scrollbar { width: 10px; height: 10px; }
+html:has(main:is(.actions, .acts))::-webkit-scrollbar-track,
+main:is(.actions, .acts) ::-webkit-scrollbar-track { background: var(--bg); }
+html:has(main:is(.actions, .acts))::-webkit-scrollbar-thumb,
+main:is(.actions, .acts) ::-webkit-scrollbar-thumb {
+  background: var(--border); border: 2px solid var(--bg); border-radius: 999px;
+}
+html:has(main:is(.actions, .acts))::-webkit-scrollbar-thumb:hover,
+main:is(.actions, .acts) ::-webkit-scrollbar-thumb:hover { background: var(--link); }
+body main:is(.actions, .acts) :is(input:not([type="checkbox"]), select) {
+  color-scheme: var(--scheme);
+  transition: border-color .2s, box-shadow .2s, background-color .2s;
+}
+body main:is(.actions, .acts) :is(input:not([type="checkbox"]), select):not(:disabled):hover {
+  border-color: var(--link);
+}
+body main:is(.actions, .acts) :is(input:not([type="checkbox"]), select):focus-visible {
+  border-color: var(--link);
+  box-shadow: 0 0 0 3px var(--control-active);
+}
+body main:is(.actions, .acts) select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 36px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--link) 50%),
+    linear-gradient(135deg, var(--link) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+body main:is(.actions, .acts) select option {
+  background: var(--surface); color: var(--text);
+}
+body main:is(.actions, .acts) select:disabled {
+  opacity: .6; cursor: not-allowed;
+}
+body main:is(.actions, .acts) button:not(:disabled):hover {
+  box-shadow: 0 0 0 2px var(--control-active);
+}
+body main.acts .panel {
+  border: 1px solid var(--border-subtle); border-radius: 20px;
+  background: var(--surface); box-shadow: var(--shadow);
+}
+@media (prefers-reduced-motion: reduce) {
+  body main:is(.actions, .acts) :is(input:not([type="checkbox"]), select) { transition: none; }
+}
 body main button:is([data-icon="save"], [data-intent="proceed"]),
 body main #playgroundControlsSettings > button[data-icon="save"],
 #chiko-auth-gate button[data-intent="proceed"],

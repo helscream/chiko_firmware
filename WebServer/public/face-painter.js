@@ -23,6 +23,8 @@
   let timelineDropTargets = [], timelineDrag = null, suppressTimelineClick = false;
   let history = [], redoHistory = [], historyCurrent, savedContent, strokeInProgress = false;
   let syncAvailable = false, refreshSequence = 0, storagePending = false;
+  let runningFaceIndex = -1, pendingFaceIndex = -1, faceStatusFresh = false, faceStatusChecked = false;
+  const facePlayback = new window.ChikoEditorPlayback();
   const overlayCounts = {previousFrames: 0, nextFrames: 0};
   const addFrameButtons = ["addEnterFrame", "addLoopFrame", "addExitFrame"];
 
@@ -1114,8 +1116,10 @@
         actions.appendChild(button);
       }
       if (saved) {
-        addAction("play", "play", "Play on robot", () => runFace(index), false);
-        addAction("stop", "stop", "Stop robot face playback", stopFace, false);
+        const running = facePlayback.active(index, runningFaceIndex) || index === pendingFaceIndex;
+        addAction("playback", running ? "stop" : "run", running ? "Stop face" : "Run face",
+          () => runFace(index), !running && (!faceStatusFresh || facePlayback.uncertain() ||
+            runningFaceIndex >= 0 || pendingFaceIndex >= 0 || !saved.synced));
         addAction("edit", "edit", "Edit face", () => loadFace(index), false);
         addAction("delete", "delete", "Delete face", () => deleteFace(index), !saved.canModify);
       } else {
@@ -1132,10 +1136,25 @@
     try {
       const result = await api("/api/faces");
       if (sequence !== refreshSequence) return;
-      faces = result.faces; syncAvailable = true; renderFaces();
+      faces = result.faces; syncAvailable = true;
+      const wasFresh = faceStatusFresh;
+      const hasFaceStatus = Number.isInteger(result.runningFaceIndex) && Number.isInteger(result.pendingFaceIndex);
+      faceStatusFresh = Number(result.lastSeen) > 0 && Date.now() - Number(result.lastSeen) < 45000 &&
+        hasFaceStatus;
+      if (hasFaceStatus) {
+        runningFaceIndex = result.runningFaceIndex; pendingFaceIndex = result.pendingFaceIndex;
+      }
+      if (faceStatusFresh) {
+        facePlayback.observe(Number(result.lastSeen), runningFaceIndex, pendingFaceIndex);
+      }
+      renderFaces();
+      if (facePlayback.message) setStatus(facePlayback.message);
+      else if (!faceStatusFresh && (wasFresh || !faceStatusChecked))
+        setStatus("Robot face status is unavailable or stale. Connect a robot with updated firmware to play faces.");
+      faceStatusChecked = true;
     } catch (error) {
       if (sequence !== refreshSequence) return;
-      syncAvailable = false; renderFaces();
+      syncAvailable = false; faceStatusFresh = false; renderFaces();
       throw error;
     }
   }
@@ -1258,17 +1277,29 @@
     finally { storageBusy(false); }
   }
   async function runFace(slot) {
-    try { await api("/api/faces/run", { slot }); setStatus("Face started on robot."); }
-    catch (error) { setStatus("Unable to play face: " + error.message); }
+    if (facePlayback.active(slot, runningFaceIndex) || slot === pendingFaceIndex) {
+      await stopFace(); return;
+    }
+    if (!faceStatusFresh || facePlayback.uncertain() || runningFaceIndex >= 0 || pendingFaceIndex >= 0 || !faces[slot].synced) {
+      setStatus("Check robot status and face synchronization before starting."); return;
+    }
+    const generation = facePlayback.start(slot);
+    renderFaces(); setStatus(facePlayback.message);
+    try { facePlayback.started(generation, await api("/api/faces/run", { slot })); }
+    catch (error) { facePlayback.startFailed(generation, error.message); }
+    renderFaces(); setStatus(facePlayback.message);
   }
   async function stopFace() {
-    try { await api("/api/faces/stop", {}); setStatus("Robot is playing the Exit routine."); }
-    catch (error) { setStatus("Unable to stop face: " + error.message); }
+    const generation = facePlayback.stop();
+    renderFaces(); setStatus(facePlayback.message);
+    try { facePlayback.stopped(generation, await api("/api/faces/stop", {})); }
+    catch (error) { facePlayback.stopFailed(generation, error.message); }
+    renderFaces(); setStatus(facePlayback.message);
   }
   window.addEventListener("beforeunload", (event) => {
     if (dirty || draft) { event.preventDefault(); event.returnValue = ""; }
   });
   resetHistory(); render(); paintCanvas(preview, null); renderFaces();
   refreshFaces().catch((error) => setStatus("Unable to load faces: " + error.message));
-  setInterval(() => refreshFaces().catch((error) => setStatus("Unable to refresh faces: " + error.message)), 15000);
+  setInterval(() => refreshFaces().catch((error) => setStatus("Unable to refresh faces: " + error.message)), 5000);
 })();

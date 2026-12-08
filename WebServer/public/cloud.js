@@ -551,11 +551,13 @@
       const loopCount = Number(fields[1]);
       const runEnter = Number(fields[2]);
       const runExit = Number(fields[3]);
-      if (fields.length !== 4 || !fields[0] ||
+      const faceSlot = fields.length === 5 && fields[4] !== "" ? Number(fields[4]) : null;
+      if ((fields.length !== 4 && fields.length !== 5) || !fields[0] ||
           ![loopCount, runEnter, runExit].every(Number.isInteger) ||
           loopCount < 0 || loopCount > 100 ||
           (runEnter !== 0 && runEnter !== 1) ||
-          (runExit !== 0 && runExit !== 1)) {
+          (runExit !== 0 && runExit !== 1) ||
+          (faceSlot !== null && (!Number.isInteger(faceSlot) || faceSlot < 0 || faceSlot >= 6))) {
         throw new Error("Invalid Act step.");
       }
       return {
@@ -563,6 +565,7 @@
         loopCount,
         runEnter: runEnter === 1,
         runExit: runExit === 1,
+        ...(faceSlot === null ? {} : {faceSlot}),
       };
     });
   }
@@ -626,7 +629,23 @@
     const config = await getConfig();
     const act = (config.acts || [])[index];
     if (!act) throw new Error("Act not found.");
+    await validateActFaces(act.steps);
     return sendCommand({ type: "runAct", name: act.name }, undefined, ticket);
+  }
+
+  async function validateActFaces(steps, requireSynced = true) {
+    if (!steps.some((step) => step.faceSlot !== undefined)) return;
+    const state = await getState();
+    if (state.actFaceVersion !== 1 || !state.lastSeen || Date.now() - state.lastSeen >= 45000)
+      throw new Error("Connect a robot with firmware that supports Act faces.");
+    const meta = (await root.child("faceMeta").once("value")).val() || {};
+    for (const step of steps) {
+      if (step.faceSlot === undefined) continue;
+      const face = meta[`slot${step.faceSlot}`];
+      if (!face || face.deleted) throw new Error("An Act step face is unavailable.");
+      if (requireSynced && state.faceRevisions?.[`slot${step.faceSlot}`] !== face.revision)
+        throw new Error("Wait for the Act step face to synchronize with the robot.");
+    }
   }
 
   async function previewRoutine(form, ticket) {
@@ -655,6 +674,7 @@
       if (!(config.actions || []).some(action => action.name === step.actionName))
         throw new Error("An action in the selection is no longer available.");
     }
+    await validateActFaces(steps);
     return sendCommand({type: "previewAct", steps}, undefined, ticket);
   }
 
@@ -777,6 +797,7 @@
           !(config.actions || []).some((action) => action.name === step.actionName))) {
       throw new Error("Act steps must refer to saved actions (max 12 steps).");
     }
+    await validateActFaces(act.steps, false);
     if (acts.some((saved, savedIndex) =>
       savedIndex !== index && saved.name === act.name)) {
       throw new Error("Act names must be unique.");
@@ -844,7 +865,9 @@
             synced: state.faceRevisions?.[`slot${slot}`] === face.revision,
           } : null;
         });
-        return jsonResponse({ faces });
+        return jsonResponse({ faces, lastSeen: Number(state.lastSeen || 0),
+          runningFaceIndex: Number.isInteger(state.runningFaceIndex) ? state.runningFaceIndex : null,
+          pendingFaceIndex: Number.isInteger(state.pendingFaceIndex) ? state.pendingFaceIndex : null });
       }
       if (path === "/api/faces/load" && method === "POST") {
         const slot = Number(form.slot);
@@ -898,6 +921,8 @@
               command.type === "face" && command.target === slot)))) {
           throw new Error("Remove this face from its actions before deleting it.");
         }
+        if ((config.acts || []).some((act) => (act.steps || []).some((step) => step.faceSlot === slot)))
+          throw new Error("Remove this face from its Acts before deleting it.");
         return jsonResponse(await updateRobotData("deleteFace", {slot, expectedRevision: form.expectedRevision || null}));
       }
       if (path === "/api/faces/run" && method === "POST") {
@@ -906,12 +931,10 @@
           throw new Error("Invalid face slot.");
         const face = (await root.child(`faceMeta/slot${slot}`).once("value")).val();
         if (!face || face.deleted) throw new Error("Face not found.");
-        await sendCommand({ type: "runFace", slot, revision: face.revision });
-        return jsonResponse({ ok: true });
+        return jsonResponse({ ok: true, ...(await sendCommand({ type: "runFace", slot, revision: face.revision }, undefined, ticket)) });
       }
       if (path === "/api/faces/stop" && method === "POST") {
-        await sendCommand({ type: "stopFace" });
-        return jsonResponse({ ok: true });
+        return jsonResponse({ ok: true, ...(await sendCommand({ type: "stopFace" }, undefined, ticket)) });
       }
       if (path === "/api/status" && method === "GET") {
         return jsonResponse({
@@ -1205,7 +1228,7 @@
     const method = (init && init.method || "GET").toUpperCase();
     if (method === "POST" && ["/api/actions/run", "/api/acts/run",
       "/api/actions/preview", "/api/acts/preview",
-      "/api/actions/stop", "/api/actions/reset"].includes(url.pathname)) {
+      "/api/actions/stop", "/api/actions/reset", "/api/faces/run", "/api/faces/stop"].includes(url.pathname)) {
       const before = commandEnqueueBarrier;
       let release;
       const done = new Promise((resolve) => { release = resolve; });

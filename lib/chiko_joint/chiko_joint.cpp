@@ -1,10 +1,13 @@
 #include "chiko_joint.h"
 
 #include "chiko_settings.h"
+#include "chiko_logs.h"
 
 Joint *LFJ, *LLJ, *RFJ, *RLJ;
 Preferences jointOffsets;
 static portMUX_TYPE jointOffsetMux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t servoOutputMutex = nullptr;
+static bool servoOutputsEnabled = false;
 
 
 void loadJointsOffsets(void) {
@@ -107,6 +110,12 @@ bool setJointOffset(SelectedJoint JN,float offset){
 
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint) {
 
+  servoOutputMutex = xSemaphoreCreateMutex();
+  if (servoOutputMutex == nullptr) {
+    chikoLog("JOINT", "Could not create servo output mutex.");
+    abort();
+  }
+  servoOutputsEnabled = true;
   Serial.begin(115200);
   Serial.println("Initializing Joints");
   pinMode(SERVO_ENABLE_PIN, OUTPUT);
@@ -128,23 +137,27 @@ void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFo
 
   Serial.println("Resetting Joints to Zero");
   Serial.printf("Left foot init_joint: begin (GPIO %d)\n", LEFTFOOT_PIN);
-  LFJ->init_joint(LEFTFOOT_PIN, 100, LFJ->JointOffset);
+  LFJ->init_joint(LEFTFOOT_PIN, 100, LFJ->JointOffset, false);
   Serial.println("Left foot init_joint: returned");
   delay(100);
   Serial.println("Left foot delay: returned");
   Serial.printf("Left leg init_joint: begin (GPIO %d)\n", LEFTLEG_PIN);
-  LLJ->init_joint(LEFTLEG_PIN, 100, LLJ->JointOffset);
+  LLJ->init_joint(LEFTLEG_PIN, 100, LLJ->JointOffset, false);
   Serial.println("Left leg init_joint: returned");
   delay(100);
   Serial.println("Left leg delay: returned");
   Serial.printf("Right foot init_joint: begin (GPIO %d)\n", RIGHTFOOT_PIN);
-  RFJ->init_joint(RIGHTFOOT_PIN, 100, RFJ->JointOffset);
+  RFJ->init_joint(RIGHTFOOT_PIN, 100, RFJ->JointOffset, false);
   Serial.println("Right foot init_joint: returned");
   delay(100);
   Serial.println("Right foot delay: returned");
   Serial.printf("Right leg init_joint: begin (GPIO %d)\n", RIGHTLEG_PIN);
-  RLJ->init_joint(RIGHTLEG_PIN, 100, RLJ->JointOffset);
+  RLJ->init_joint(RIGHTLEG_PIN, 100, RLJ->JointOffset, false);
   Serial.println("Right leg init_joint: returned");
+  LFJ->startMovementTask(LEFTFOOT_PIN);
+  LLJ->startMovementTask(LEFTLEG_PIN);
+  RFJ->startMovementTask(RIGHTFOOT_PIN);
+  RLJ->startMovementTask(RIGHTLEG_PIN);
   Serial.println("Done ... Resetting Joints to Zero");
 
   ChikoSettings settings;
@@ -201,6 +214,7 @@ bool rightJointsStatus(void) {
 }
 
 void enable_joints(void) {
+  xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
   LFJ->enable_joint();
   delay(100);
   LLJ->enable_joint();
@@ -208,13 +222,18 @@ void enable_joints(void) {
   RFJ->enable_joint();
   delay(100);
   RLJ->enable_joint();
+  servoOutputsEnabled = true;
+  xSemaphoreGive(servoOutputMutex);
 }
 
 void disable_joints(void) {
+  xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
+  servoOutputsEnabled = false;
   LFJ->disable_joint();
   LLJ->disable_joint();
   RFJ->disable_joint();
   RLJ->disable_joint();
+  xSemaphoreGive(servoOutputMutex);
   // digitalWrite(SERVO_ENABLE_PIN, LOW);
 }
 
@@ -294,7 +313,11 @@ void Joint::ServoWrite(float angle) {
   const float offset = JointOffset;
   portEXIT_CRITICAL(&jointOffsetMux);
   // processJointMovement is the normal runtime owner of this servo's PWM channel.
-  JointServo.write(JointAngle + 90 + offset);  // Servo Mid point
+  xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
+  if (servoOutputsEnabled) {
+    JointServo.write(JointAngle + 90 + offset);  // Servo Mid point
+  }
+  xSemaphoreGive(servoOutputMutex);
 }
 /*
     Set the Joint to zero position
@@ -321,7 +344,7 @@ void Joint::enable_joint(void){
 /*
     Initilize the Joint
     */
-void Joint::init_joint(int JointPort, float speed, float offset) {
+void Joint::init_joint(int JointPort, float speed, float offset, bool startTask) {
   setSpeed(speed);
   JointOffset = offset;
   JointAngle = 0;
@@ -329,12 +352,18 @@ void Joint::init_joint(int JointPort, float speed, float offset) {
   isJointBusy = false;
 
   Serial.printf("init_joint GPIO %d: setting PWM frequency\n", JointPort);
+  Serial.printf("init_joint GPIO %d: attaching servo\n", JointPort);
+  xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
   JointServo.setFrequency(50);            // standard 50 hz servo
   JointServo.setResolution(10);           // 10 bit resolution
-  Serial.printf("init_joint GPIO %d: attaching servo\n", JointPort);
   JointServo.attach(JointPort, 0); // attaches the servo on pin to the servo object
+  xSemaphoreGive(servoOutputMutex);
   Serial.printf("init_joint GPIO %d: servo attach returned\n", JointPort);
   ServoWrite(JointAngle);
+  if (startTask) startMovementTask(JointPort);
+}
+
+void Joint::startMovementTask(int JointPort) {
   // For unique task names
   char taskName[24];
   sprintf(taskName,"Joint Movement Task:%d",JointPort);

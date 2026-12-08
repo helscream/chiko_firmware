@@ -1,4 +1,5 @@
 #include "chiko_firebase.h"
+#include "firebase_command_queue.h"
 #include "firebase_face_sync.h"
 
 #include <Arduino.h>
@@ -34,6 +35,7 @@ namespace {
 const char LOG_TAG[] = "FIREBASE";
 const char FIREBASE_PREFERENCES_NAMESPACE[] = "chikoFirebase";
 const char PENDING_COMMAND_KEY[] = "pendingCommand";
+const char PENDING_STOP_KEY[] = "pendingStop";
 const uint32_t COMMAND_POLL_INTERVAL_MS = 2500;
 const uint32_t STREAM_RETRY_INTERVAL_MS = 5000;
 const uint32_t CONFIG_POLL_INTERVAL_MS = 30000;
@@ -132,9 +134,14 @@ unsigned long lastCommandPoll = 0;
 unsigned long lastConfigPoll = 0;
 unsigned long lastStatePublish = 0;
 String syncedConfig;
-String pendingCommandId;
-String pendingCommandResult;
-bool pendingResultPersisted = false;
+struct PendingCommand {
+  const char* key;
+  String id;
+  String result;
+  bool resultPersisted = false;
+};
+PendingCommand pendingCommand{PENDING_COMMAND_KEY};
+PendingCommand pendingStop{PENDING_STOP_KEY};
 unsigned long lastFacePoll = 0;
 unsigned long lastFaceStep = 0;
 bool faceSyncActive = false;
@@ -200,13 +207,13 @@ bool loadStoredIdentity() {
   return true;
 }
 
-bool persistPendingCommand() {
+bool persistPendingCommand(PendingCommand& pending) {
   JsonDocument record;
-  record["id"] = pendingCommandId;
-  if (pendingCommandResult.isEmpty()) {
+  record["id"] = pending.id;
+  if (pending.result.isEmpty()) {
     record["result"] = nullptr;
   } else {
-    record["result"] = pendingCommandResult;
+    record["result"] = pending.result;
   }
   String serialized;
   const size_t recordSize = measureJson(record);
@@ -219,20 +226,20 @@ bool persistPendingCommand() {
     chikoLog(LOG_TAG, "Could not open pending command storage.");
     return false;
   }
-  const bool saved = preferences.putString(PENDING_COMMAND_KEY, serialized) > 0;
+  const bool saved = preferences.putString(pending.key, serialized) > 0;
   preferences.end();
   if (!saved) chikoLog(LOG_TAG, "Could not persist pending command.");
   return saved;
 }
 
-bool loadPendingCommand() {
+bool loadPendingCommand(PendingCommand& pending) {
   Preferences preferences;
   if (!preferences.begin(FIREBASE_PREFERENCES_NAMESPACE, true)) {
     chikoLog(LOG_TAG, "Could not open pending command storage.");
     return false;
   }
-  const bool exists = preferences.isKey(PENDING_COMMAND_KEY);
-  const String serialized = preferences.getString(PENDING_COMMAND_KEY, "");
+  const bool exists = preferences.isKey(pending.key);
+  const String serialized = exists ? preferences.getString(pending.key, "") : "";
   preferences.end();
   if (!exists) return true;
   JsonDocument record;
@@ -243,37 +250,37 @@ bool loadPendingCommand() {
     chikoLog(LOG_TAG, "Pending command storage is invalid; cloud commands disabled.");
     return false;
   }
-  pendingCommandId = record["id"].as<String>();
+  pending.id = record["id"].as<String>();
   if (record["result"].isNull()) {
-    pendingCommandResult =
+    pending.result =
         "{\"ok\":false,\"error\":\"Command outcome unknown after robot restart.\"}";
-    pendingResultPersisted = false;
+    pending.resultPersisted = false;
   } else {
-    pendingCommandResult = record["result"].as<String>();
-    if (pendingCommandResult.isEmpty()) {
+    pending.result = record["result"].as<String>();
+    if (pending.result.isEmpty()) {
       chikoLog(LOG_TAG, "Pending command result is invalid; cloud commands disabled.");
       return false;
     }
-    pendingResultPersisted = true;
+    pending.resultPersisted = true;
   }
   return true;
 }
 
-bool clearPendingCommand() {
+bool clearPendingCommand(PendingCommand& pending) {
   Preferences preferences;
   if (!preferences.begin(FIREBASE_PREFERENCES_NAMESPACE, false)) {
     chikoLog(LOG_TAG, "Could not open pending command storage.");
     return false;
   }
-  const bool removed = preferences.remove(PENDING_COMMAND_KEY);
+  const bool removed = preferences.remove(pending.key);
   preferences.end();
   if (!removed) {
     chikoLog(LOG_TAG, "Could not clear pending command storage.");
     return false;
   }
-  pendingCommandId = "";
-  pendingCommandResult = "";
-  pendingResultPersisted = false;
+  pending.id = "";
+  pending.result = "";
+  pending.resultPersisted = false;
   return true;
 }
 
@@ -691,38 +698,63 @@ void advanceFaceSync() {
   lastFaceStep = millis();
 }
 
-void finishPendingCommand() {
-  if (pendingCommandResult.isEmpty()) {
+bool cancelStartsBeforeStop() {
+  String responseBody;
+  if (!databaseRequest("GET", robotPath("/commands"), "", &responseBody)) {
+    chikoLog(LOG_TAG, "Could not check earlier queued starts after Stop.");
+    return false;
+  }
+  if (responseBody == "null") return true;
+  JsonDocument commands;
+  if (deserializeJson(commands, responseBody) || !commands.is<JsonObject>()) {
+    chikoLog(LOG_TAG, "Cloud command queue was invalid after Stop.");
+    return false;
+  }
+  for (JsonPairConst entry : commands.as<JsonObjectConst>()) {
+    const char* id = entry.key().c_str();
+    if (isStartBeforeStop(id, entry.value(), pendingStop.id.c_str(),
+                          pendingCommand.id.c_str()) &&
+        !databaseRequest("DELETE", robotPath(String("/commands/") + id), "", nullptr)) {
+      chikoLog(LOG_TAG, "Could not cancel an earlier queued start after Stop.");
+      return false;
+    }
+  }
+  return true;
+}
+
+void finishPendingCommand(PendingCommand& pending) {
+  if (pending.result.isEmpty()) {
     chikoLog(LOG_TAG, "Pending command has no result; cloud commands paused.");
     return;
   }
-  if (!pendingResultPersisted) {
-    if (!persistPendingCommand()) return;
-    pendingResultPersisted = true;
+  if (!pending.resultPersisted) {
+    if (!persistPendingCommand(pending)) return;
+    pending.resultPersisted = true;
   }
-  if (!databaseRequest("PUT", robotPath(String("/results/") + pendingCommandId),
-                       pendingCommandResult, nullptr)) {
+  if (&pending == &pendingStop && !cancelStartsBeforeStop()) return;
+  if (!databaseRequest("PUT", robotPath(String("/results/") + pending.id),
+                       pending.result, nullptr)) {
     chikoLog(LOG_TAG, "Could not publish command result; retrying without re-execution.");
     return;
   }
-  if (!databaseRequest("DELETE", robotPath(String("/commands/") + pendingCommandId),
+  if (!databaseRequest("DELETE", robotPath(String("/commands/") + pending.id),
                        "", nullptr)) {
     chikoLog(LOG_TAG, "Command completed but could not be removed from queue.");
     return;
   }
-  clearPendingCommand();
+  clearPendingCommand(pending);
 }
 
-void preparePendingCommand(const String& commandId,
+void preparePendingCommand(PendingCommand& pending, const String& commandId,
                            JsonVariantConst queuedCommand) {
   String commandJson;
   if (serializeJson(queuedCommand, commandJson) != measureJson(queuedCommand)) {
     chikoLog(LOG_TAG, "Could not serialize cloud command.");
     return;
   }
-  pendingCommandId = commandId;
-  if (pendingCommandId != commandId || !persistPendingCommand()) {
-    pendingCommandId = "";
+  pending.id = commandId;
+  if (pending.id != commandId || !persistPendingCommand(pending)) {
+    pending.id = "";
     return;
   }
   char resultJson[512] = "{\"ok\":false,\"error\":\"unsupported command\"}";
@@ -741,6 +773,7 @@ void preparePendingCommand(const String& commandId,
     succeeded = commandHandler != nullptr &&
                 commandHandler(commandJson.c_str(), resultJson,
                                sizeof(resultJson));
+    lastStatePublish = millis() - STATE_PUBLISH_INTERVAL_MS;
   }
   JsonDocument result;
   if (deserializeJson(result, resultJson)) {
@@ -750,38 +783,43 @@ void preparePendingCommand(const String& commandId,
   result["ok"] = succeeded;
   result["completedAt"] = nowMilliseconds;
   if (result.overflowed() ||
-      serializeJson(result, pendingCommandResult) != measureJson(result)) {
-    pendingCommandResult =
+      serializeJson(result, pending.result) != measureJson(result)) {
+    pending.result =
         "{\"ok\":false,\"error\":\"Command may have run; result could not be saved.\"}";
     chikoLog(LOG_TAG, "Could not serialize cloud command result.");
   }
 }
 
-void processOneCommand() {
-  if (pendingCommandId.isEmpty()) {
+void pollPendingCommands() {
+  if (pendingStop.id.isEmpty()) {
     String responseBody;
     if (!databaseRequest("GET", robotPath("/commands"), "", &responseBody)) {
       chikoLog(LOG_TAG, "Failed to poll cloud commands.");
       return;
     }
-    if (responseBody == "null") {
-      return;
+    if (responseBody != "null") {
+      JsonDocument commands;
+      if (deserializeJson(commands, responseBody) || !commands.is<JsonObject>()) {
+        chikoLog(LOG_TAG, "Cloud command queue was invalid.");
+        return;
+      }
+      JsonObjectConst queue = commands.as<JsonObjectConst>();
+      if (!pendingCommand.id.isEmpty()) {
+        const char* stopId = findQueuedStop(queue, pendingCommand.id.c_str());
+        if (stopId != nullptr)
+          preparePendingCommand(pendingStop, stopId, queue[stopId]);
+      } else if (queue.size() != 0) {
+        auto iterator = queue.begin();
+        preparePendingCommand(pendingCommand, iterator->key().c_str(), iterator->value());
+      }
     }
-    JsonDocument commands;
-    if (deserializeJson(commands, responseBody) || !commands.is<JsonObject>()) {
-      chikoLog(LOG_TAG, "Cloud command queue was invalid.");
-      return;
-    }
-    JsonObjectConst command = commands.as<JsonObjectConst>();
-    if (command.size() == 0) {
-      return;
-    }
-    auto iterator = command.begin();
-    preparePendingCommand(iterator->key().c_str(), iterator->value());
   }
-  if (!pendingCommandId.isEmpty()) {
-    finishPendingCommand();
-  }
+}
+
+void processOneCommand() {
+  pollPendingCommands();
+  if (!pendingStop.id.isEmpty()) finishPendingCommand(pendingStop);
+  if (!pendingCommand.id.isEmpty()) finishPendingCommand(pendingCommand);
 }
 
 enum class CommandStreamResult { Command, Maintenance, Retry, AuthExpired };
@@ -973,7 +1011,7 @@ bool processStreamCommand(const String& eventName, const String& eventData) {
     chikoLog(LOG_TAG, "Firebase stream command ID is invalid.");
     return false;
   }
-  preparePendingCommand(commandId, command);
+  preparePendingCommand(pendingCommand, commandId, command);
   return true;
 }
 
@@ -1027,7 +1065,7 @@ void FirebaseTask(void*) {
       deviceRegistered = true;
     }
     unsigned long now = millis();
-    if (!pendingCommandId.isEmpty() || streamRetryPending) {
+    if (!pendingCommand.id.isEmpty() || !pendingStop.id.isEmpty() || streamRetryPending) {
       if (now - lastCommandPoll >= COMMAND_POLL_INTERVAL_MS) {
         lastCommandPoll = now;
         processOneCommand();
@@ -1068,7 +1106,7 @@ void FirebaseTask(void*) {
         }
       }
       if (pollCommands) processOneCommand();
-      else if (!pendingCommandId.isEmpty()) finishPendingCommand();
+      else if (!pendingCommand.id.isEmpty()) finishPendingCommand(pendingCommand);
     }
     now = millis();
     if (now - lastConfigPoll >= CONFIG_POLL_INTERVAL_MS) {
@@ -1081,7 +1119,7 @@ void FirebaseTask(void*) {
       publishState();
     }
     now = millis();
-    if (pendingCommandId.isEmpty()) {
+    if (pendingCommand.id.isEmpty() && pendingStop.id.isEmpty()) {
       if (!faceSyncActive && now - lastFacePoll >= FACE_POLL_INTERVAL_MS) {
         lastFacePoll = now;
         startFaceSync();
@@ -1107,7 +1145,7 @@ void initializeChikoFirebase(ChikoFirebaseCommandHandler commandCallback,
   if (!loadStoredIdentity()) {
     return;
   }
-  if (!loadPendingCommand()) {
+  if (!loadPendingCommand(pendingCommand) || !loadPendingCommand(pendingStop)) {
     return;
   }
   if (!firebaseConfigured()) {

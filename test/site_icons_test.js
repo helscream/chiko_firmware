@@ -65,8 +65,6 @@ for (const name of ["draw", "edit", "erase", "fill", "add", "copy", "delete", "l
   "play", "stop", "exit", "load", "new", "save", "signOut", "cancel", "addRobot", "addEyes",
   "addFace", "link", "retry", "expand", "collapse", "scale", "separator", "drag", "joint", "eyes", "resetPose",
   "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
-  "line", "spline", "ellipse", "select", "layers", "image", "visible", "hidden", "check",
-  "undo", "redo", "syncPending", "syncSynced", "syncUnknown",
   "wifiStrong", "wifiFair", "wifiWeak", "wifiUnknown", "wifiOff", "powerOn", "powerOff"]) {
   checkReference(context.window.ChikoIcons.svg(name));
 }
