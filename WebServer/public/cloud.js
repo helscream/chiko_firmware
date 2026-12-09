@@ -286,6 +286,7 @@
         accountBar.querySelector("#chiko-status-message").textContent = "Joint power updated.";
       }
       renderRobotStatus();
+      window.dispatchEvent(new window.CustomEvent("chiko:robot-state", {detail: robotState}));
     };
     stateListeners.push({ ref, callback });
     ref.on("value", callback, (error) => {
@@ -495,7 +496,15 @@
         frames.layerMeta = payload.face.layerMeta;
         payload.face.layerFrames.forEach((text, index) => { frames[`layers${index}`] = text; });
       }
-      await root.update({[`faceMeta/${key}`]: meta, [`faceData/${key}`]: frames});
+      const syncCommand = root.child("commands").push();
+      const createdAt = Date.now();
+      await root.update({
+        [`faceMeta/${key}`]: meta,
+        [`faceData/${key}`]: frames,
+        [`commands/${syncCommand.key}`]: {
+          type: "syncFaces", createdBy: user.uid, createdAt, expiresAt: createdAt + 30000,
+        },
+      });
       return {ok: true, revision};
     } else if (operation === "setMember" || operation === "removeMember") {
       if (access.role !== "admin") throw new Error("Administrator access is required.");

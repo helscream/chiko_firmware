@@ -4,6 +4,11 @@
 #include <ArduinoJson.h>
 #include <string.h>
 
+inline bool isFaceSyncCommand(JsonVariantConst command) {
+  return command.is<JsonObjectConst>() &&
+         strcmp(command["type"] | "", "syncFaces") == 0;
+}
+
 inline bool faceDeletionMatches(JsonVariantConst current, const char* revision) {
   if (current.isNull()) return revision[0] == '\0';
   if (!current.is<JsonObjectConst>() || current["deleted"] != true ||

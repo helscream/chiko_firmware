@@ -56,6 +56,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     ["previewRoutine", {commands: [{type: "eyes", target: 1}]}],
     ["previewAct", {steps: [{actionName: "Old", loopCount: 1, runEnter: true, runExit: false}]}],
     ["resetPose", {}],
+    ["syncFaces", {}],
   ]) {
     const command = {type, ...payload, createdBy: "member", createdAt: Date.now(), expiresAt: Date.now() + 30000};
     assert.equal((await request(`${p}/commands/${type}`, member, "PUT", command)).status, 200);

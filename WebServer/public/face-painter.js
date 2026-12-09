@@ -24,6 +24,7 @@
   let history = [], redoHistory = [], historyCurrent, savedContent, strokeInProgress = false;
   let syncAvailable = false, refreshSequence = 0, storagePending = false;
   let runningFaceIndex = -1, pendingFaceIndex = -1, faceStatusFresh = false, faceStatusChecked = false;
+  let playbackStatusMessage = "";
   const facePlayback = new window.ChikoEditorPlayback();
   const overlayCounts = {previousFrames: 0, nextFrames: 0};
   const addFrameButtons = ["addEnterFrame", "addLoopFrame", "addExitFrame"];
@@ -135,6 +136,15 @@
     renderFaces();
   }
   function setStatus(message) { $("status").textContent = message; $("editorStatus").textContent = message; }
+  function updatePlaybackStatus() {
+    if (facePlayback.message) {
+      playbackStatusMessage = facePlayback.message;
+      setStatus(playbackStatusMessage);
+    } else if (playbackStatusMessage) {
+      if ($("status").textContent === playbackStatusMessage) setStatus("");
+      playbackStatusMessage = "";
+    }
+  }
   function overlayColor(index) {
     const hue = index * 6 / 24, sector = Math.floor(hue), fraction = hue - sector;
     const high = 255, low = 64;
@@ -1132,33 +1142,52 @@
     $("saveFace").disabled = storagePending || editingSlot < 0 || Boolean(edited && !edited.canModify);
     if (restoreFocus && !storagePending) restoreFocus.focus();
   }
+  function updateRobotFaceState(state) {
+    const wasFresh = faceStatusFresh;
+    const hasFaceStatus = Boolean(state &&
+      Number.isInteger(state.runningFaceIndex) && Number.isInteger(state.pendingFaceIndex));
+    faceStatusFresh = Boolean(state && Number(state.lastSeen) > 0 &&
+      Date.now() - Number(state.lastSeen) < 45000 && hasFaceStatus);
+    if (hasFaceStatus) {
+      runningFaceIndex = state.runningFaceIndex;
+      pendingFaceIndex = state.pendingFaceIndex;
+    }
+    if (faceStatusFresh) {
+      facePlayback.observe(Number(state.lastSeen), runningFaceIndex, pendingFaceIndex);
+    }
+    const revisions = state && state.faceRevisions;
+    if (revisions && typeof revisions === "object") {
+      faces = faces.map((saved, slot) => {
+        if (!saved) return saved;
+        const synced = revisions[`slot${slot}`] === saved.revision;
+        return saved.synced === synced ? saved : {...saved, synced};
+      });
+    }
+    renderFaces();
+    if (!facePlayback.message && !faceStatusFresh && (wasFresh || !faceStatusChecked)) {
+      playbackStatusMessage = "";
+      setStatus("Robot face status is unavailable or stale. Connect a robot with updated firmware to play faces.");
+    } else {
+      updatePlaybackStatus();
+    }
+    faceStatusChecked = true;
+  }
   async function refreshFaces() {
     const sequence = ++refreshSequence;
     try {
       const result = await api("/api/faces");
       if (sequence !== refreshSequence) return;
       faces = result.faces; syncAvailable = true;
-      const wasFresh = faceStatusFresh;
-      const hasFaceStatus = Number.isInteger(result.runningFaceIndex) && Number.isInteger(result.pendingFaceIndex);
-      faceStatusFresh = Number(result.lastSeen) > 0 && Date.now() - Number(result.lastSeen) < 45000 &&
-        hasFaceStatus;
-      if (hasFaceStatus) {
-        runningFaceIndex = result.runningFaceIndex; pendingFaceIndex = result.pendingFaceIndex;
-      }
-      if (faceStatusFresh) {
-        facePlayback.observe(Number(result.lastSeen), runningFaceIndex, pendingFaceIndex);
-      }
-      renderFaces();
-      if (facePlayback.message) setStatus(facePlayback.message);
-      else if (!faceStatusFresh && (wasFresh || !faceStatusChecked))
-        setStatus("Robot face status is unavailable or stale. Connect a robot with updated firmware to play faces.");
-      faceStatusChecked = true;
+      updateRobotFaceState(result);
     } catch (error) {
       if (sequence !== refreshSequence) return;
       syncAvailable = false; faceStatusFresh = false; renderFaces();
       throw error;
     }
   }
+  window.addEventListener("chiko:robot-state", (event) => {
+    updateRobotFaceState(event.detail);
+  });
   function discardEdits() { return (!dirty && !draft) || confirm("Discard unsaved face changes?"); }
   function newFace(slot) {
     if (!discardEdits()) return;
@@ -1285,17 +1314,17 @@
       setStatus("Check robot status and face synchronization before starting."); return;
     }
     const generation = facePlayback.start(slot);
-    renderFaces(); setStatus(facePlayback.message);
+    renderFaces(); updatePlaybackStatus();
     try { facePlayback.started(generation, await api("/api/faces/run", { slot })); }
     catch (error) { facePlayback.startFailed(generation, error.message); }
-    renderFaces(); setStatus(facePlayback.message);
+    renderFaces(); updatePlaybackStatus();
   }
   async function stopFace() {
     const generation = facePlayback.stop();
-    renderFaces(); setStatus(facePlayback.message);
+    renderFaces(); updatePlaybackStatus();
     try { facePlayback.stopped(generation, await api("/api/faces/stop", {})); }
     catch (error) { facePlayback.stopFailed(generation, error.message); }
-    renderFaces(); setStatus(facePlayback.message);
+    renderFaces(); updatePlaybackStatus();
   }
   window.addEventListener("beforeunload", (event) => {
     if (dirty || draft) { event.preventDefault(); event.returnValue = ""; }

@@ -21,5 +21,6 @@ void initializeChikoFirebase(ChikoFirebaseCommandHandler commandHandler,
 
 bool getChikoFirebaseRobotId(char* output, size_t outputCapacity);
 bool isChikoFirebaseConfigured();
+void notifyChikoFirebaseStateChanged();
 
 #endif

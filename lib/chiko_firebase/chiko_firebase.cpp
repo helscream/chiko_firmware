@@ -16,6 +16,7 @@
 #include <stdlib.h>
 
 #include "chiko_logs.h"
+#include "chikobot.h"
 #include "chiko_painted_faces.h"
 #include "firebase_stream_parser.h"
 
@@ -134,12 +135,15 @@ unsigned long tokenExpiresAt = 0;
 unsigned long lastCommandPoll = 0;
 unsigned long lastConfigPoll = 0;
 unsigned long lastStatePublish = 0;
+portMUX_TYPE statePublishMux = portMUX_INITIALIZER_UNLOCKED;
+bool statePublishRequested = false;
 String syncedConfig;
 struct PendingCommand {
   const char* key;
   String id;
   String result;
   bool resultPersisted = false;
+  bool discardResult = false;
   const char* postCommand = nullptr;
 };
 PendingCommand pendingCommand{PENDING_COMMAND_KEY};
@@ -153,6 +157,98 @@ bool faceValid[PAINTED_FACE_SLOTS] = {};
 PaintedFaceManifest faceManifests[PAINTED_FACE_SLOTS] = {};
 uint8_t faceSyncSlot = 0;
 uint8_t faceSyncFrame = 0;
+uint16_t faceSyncSlotWork[PAINTED_FACE_SLOTS] = {};
+uint16_t faceSyncTotalWork = 0;
+uint16_t faceSyncCompletedWork = 0;
+uint16_t faceSyncSlotCompletedWork = 0;
+unsigned long faceSyncProgressHideAt = 0;
+bool faceSyncProgressHidePending = false;
+
+void requestStatePublish() {
+  portENTER_CRITICAL(&statePublishMux);
+  statePublishRequested = true;
+  portEXIT_CRITICAL(&statePublishMux);
+}
+
+bool hasRequestedStatePublish() {
+  portENTER_CRITICAL(&statePublishMux);
+  const bool requested = statePublishRequested;
+  portEXIT_CRITICAL(&statePublishMux);
+  return requested;
+}
+
+bool takeRequestedStatePublish() {
+  portENTER_CRITICAL(&statePublishMux);
+  const bool requested = statePublishRequested;
+  statePublishRequested = false;
+  portEXIT_CRITICAL(&statePublishMux);
+  return requested;
+}
+
+void clearFaceSyncProgress() {
+  faceSyncProgressHideAt = 0;
+  faceSyncProgressHidePending = false;
+  faceSyncTotalWork = 0;
+  faceSyncCompletedWork = 0;
+  faceSyncSlotCompletedWork = 0;
+  setChikoFaceSyncProgress(false, 0);
+}
+
+void updateFaceSyncProgressDisplay() {
+  if (!faceSyncTotalWork) return;
+  const uint8_t percent = static_cast<uint8_t>(
+      static_cast<uint32_t>(faceSyncCompletedWork) * 100 /
+      faceSyncTotalWork);
+  setChikoFaceSyncProgress(true, percent);
+}
+
+void completeFaceSyncProgressStep() {
+  if (faceSyncSlot >= PAINTED_FACE_SLOTS ||
+      faceSyncSlotCompletedWork >= faceSyncSlotWork[faceSyncSlot]) return;
+  ++faceSyncSlotCompletedWork;
+  ++faceSyncCompletedWork;
+  updateFaceSyncProgressDisplay();
+}
+
+void completeFaceSyncSlot() {
+  if (faceSyncSlot >= PAINTED_FACE_SLOTS) return;
+  const uint16_t remaining =
+      faceSyncSlotWork[faceSyncSlot] - faceSyncSlotCompletedWork;
+  faceSyncCompletedWork += remaining;
+  faceSyncSlotCompletedWork = faceSyncSlotWork[faceSyncSlot];
+  if (remaining) updateFaceSyncProgressDisplay();
+  ++faceSyncSlot;
+  faceSyncSlotCompletedWork = 0;
+}
+
+void planFaceSyncProgress() {
+  faceSyncTotalWork = 0;
+  faceSyncCompletedWork = 0;
+  faceSyncSlotCompletedWork = 0;
+  for (uint8_t slot = 0; slot < PAINTED_FACE_SLOTS; ++slot) {
+    uint16_t work = 0;
+    if (faceValid[slot] && faceWanted[slot]) {
+      PaintedFaceManifest existing = {};
+      const bool exists = getPaintedFaceManifest(slot, &existing);
+      if (!exists ||
+          strcmp(existing.revision, faceManifests[slot].revision) != 0) {
+        work = static_cast<uint16_t>(
+                   faceManifests[slot].counts[0] +
+                   faceManifests[slot].counts[1] +
+                   faceManifests[slot].counts[2]) +
+               1;
+      }
+    } else if (faceValid[slot] && !faceWanted[slot]) {
+      PaintedFaceManifest existing = {};
+      if (getPaintedFaceManifest(slot, &existing)) work = 1;
+    }
+    faceSyncSlotWork[slot] = work;
+    faceSyncTotalWork += work;
+  }
+  faceSyncProgressHideAt = 0;
+  faceSyncProgressHidePending = false;
+  setChikoFaceSyncProgress(faceSyncTotalWork > 0, 0);
+}
 
 class FirebaseSecureClient : public WiFiClientSecure {
  public:
@@ -212,6 +308,7 @@ bool loadStoredIdentity() {
 bool persistPendingCommand(PendingCommand& pending) {
   JsonDocument record;
   record["id"] = pending.id;
+  record["discardResult"] = pending.discardResult;
   if (pending.result.isEmpty()) {
     record["result"] = nullptr;
   } else {
@@ -253,6 +350,7 @@ bool loadPendingCommand(PendingCommand& pending) {
     return false;
   }
   pending.id = record["id"].as<String>();
+  pending.discardResult = record["discardResult"] | false;
   pending.postCommand = nullptr;
   if (record["result"].isNull()) {
     pending.result =
@@ -284,6 +382,7 @@ bool clearPendingCommand(PendingCommand& pending) {
   pending.id = "";
   pending.result = "";
   pending.resultPersisted = false;
+  pending.discardResult = false;
   pending.postCommand = nullptr;
   return true;
 }
@@ -574,6 +673,7 @@ bool parseFaceManifest(JsonVariantConst value, PaintedFaceManifest* manifest) {
 }
 
 void startFaceSync() {
+  clearFaceSyncProgress();
   String response;
   if (!databaseRequest("GET", robotPath("/faceMeta"), "", &response)) {
     chikoLog(LOG_TAG, "Failed to read face metadata.");
@@ -609,6 +709,7 @@ void startFaceSync() {
   faceSyncSlot = 0;
   faceSyncFrame = 0;
   faceUpdateStarted = false;
+  planFaceSyncProgress();
   faceSyncActive = true;
   lastFaceStep = millis() - FACE_STEP_INTERVAL_MS;
 }
@@ -618,15 +719,17 @@ void advanceFaceSync() {
   while (faceSyncSlot < PAINTED_FACE_SLOTS) {
     const uint8_t slot = faceSyncSlot;
     if (!faceValid[slot]) {
-      ++faceSyncSlot;
+      completeFaceSyncSlot();
       continue;
     }
     if (!faceUpdateStarted) {
       PaintedFaceManifest existing = {};
       const bool exists = getPaintedFaceManifest(slot, &existing);
       if (!faceWanted[slot]) {
-        ++faceSyncSlot;
-        if (!exists) continue;
+        if (!exists) {
+          completeFaceSyncSlot();
+          continue;
+        }
         String latest;
         const String path = String("/faceMeta/slot") + slot;
         if (!databaseRequest("GET", robotPath(path), "", &latest)) {
@@ -639,18 +742,22 @@ void advanceFaceSync() {
             chikoLog(LOG_TAG, "Face %u changed before deletion; retained.", slot);
           } else if (!removePaintedFace(slot)) {
             chikoLog(LOG_TAG, "Could not remove offline face %u.", slot);
+          } else {
+            lastStatePublish = millis() - STATE_PUBLISH_INTERVAL_MS;
           }
         }
+        completeFaceSyncProgressStep();
+        completeFaceSyncSlot();
         break;
       }
       if (exists &&
           strcmp(existing.revision, faceManifests[slot].revision) == 0) {
-        ++faceSyncSlot;
+        completeFaceSyncSlot();
         continue;
       }
       if (!beginPaintedFaceUpdate(slot, faceManifests[slot])) {
         chikoLog(LOG_TAG, "Could not start offline face %u update.", slot);
-        ++faceSyncSlot;
+        completeFaceSyncSlot();
         continue;
       }
       faceSyncFrame = 0;
@@ -671,9 +778,10 @@ void advanceFaceSync() {
                  faceSyncFrame);
         cancelPaintedFaceUpdate();
         faceUpdateStarted = false;
-        ++faceSyncSlot;
+        completeFaceSyncSlot();
       } else {
         ++faceSyncFrame;
+        completeFaceSyncProgressStep();
       }
     } else {
       String response;
@@ -692,13 +800,24 @@ void advanceFaceSync() {
         cancelPaintedFaceUpdate();
       } else {
         chikoLog(LOG_TAG, "Synchronized face %u for offline playback.", slot);
+        lastStatePublish = millis() - STATE_PUBLISH_INTERVAL_MS;
       }
       faceUpdateStarted = false;
-      ++faceSyncSlot;
+      completeFaceSyncProgressStep();
+      completeFaceSyncSlot();
     }
     break;
   }
-  if (faceSyncSlot >= PAINTED_FACE_SLOTS) faceSyncActive = false;
+  if (faceSyncSlot >= PAINTED_FACE_SLOTS) {
+    faceSyncActive = false;
+    if (faceSyncTotalWork) {
+      faceSyncProgressHideAt = millis() + 1500;
+      faceSyncProgressHidePending = true;
+      setChikoFaceSyncProgress(true, 100);
+    } else {
+      clearFaceSyncProgress();
+    }
+  }
   lastFaceStep = millis();
 }
 
@@ -746,6 +865,12 @@ void finishPendingCommand(PendingCommand& pending) {
     chikoLog(LOG_TAG, "Command completed but could not be removed from queue.");
     return;
   }
+  if (pending.discardResult &&
+      !databaseRequest("DELETE", robotPath(String("/results/") + pending.id),
+                       "", nullptr)) {
+    chikoLog(LOG_TAG, "Could not remove internal command result; retrying cleanup.");
+    return;
+  }
   const char* postCommand = pending.postCommand;
   pending.postCommand = nullptr;
   clearPendingCommand(pending);
@@ -763,6 +888,7 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
   }
   pending.id = commandId;
   pending.postCommand = nullptr;
+  pending.discardResult = isFaceSyncCommand(queuedCommand);
   if (pending.id != commandId || !persistPendingCommand(pending)) {
     pending.id = "";
     return;
@@ -779,6 +905,10 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
       expiresAt < nowMilliseconds) {
     snprintf(resultJson, sizeof(resultJson),
              "{\"ok\":false,\"error\":\"command expired before reaching the robot\"}");
+  } else if (isFaceSyncCommand(queuedCommand)) {
+    lastFacePoll = millis() - FACE_POLL_INTERVAL_MS;
+    snprintf(resultJson, sizeof(resultJson), "{\"ok\":true}");
+    succeeded = true;
   } else {
     succeeded = commandHandler != nullptr &&
                 commandHandler(commandJson.c_str(), resultJson,
@@ -863,6 +993,7 @@ bool commandStreamNeedsMaintenance() {
          static_cast<int32_t>(now - tokenExpiresAt) >= 0 ||
          now - lastConfigPoll >= CONFIG_POLL_INTERVAL_MS ||
          now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS ||
+         hasRequestedStatePublish() ||
          (!faceSyncActive && now - lastFacePoll >= FACE_POLL_INTERVAL_MS) ||
          (faceSyncActive && now - lastFaceStep >= FACE_STEP_INTERVAL_MS);
 }
@@ -1054,6 +1185,7 @@ void FirebaseTask(void*) {
       if (faceUpdateStarted) cancelPaintedFaceUpdate();
       faceUpdateStarted = false;
       faceSyncActive = false;
+      clearFaceSyncProgress();
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
@@ -1062,6 +1194,7 @@ void FirebaseTask(void*) {
       const bool authenticated =
           refreshToken.isEmpty() ? signUpAnonymous() : refreshAuthentication();
       if (!authenticated) {
+        clearFaceSyncProgress();
         vTaskDelay(pdMS_TO_TICKS(10000));
         continue;
       }
@@ -1073,6 +1206,7 @@ void FirebaseTask(void*) {
       if (faceUpdateStarted) cancelPaintedFaceUpdate();
       faceUpdateStarted = false;
       faceSyncActive = false;
+      clearFaceSyncProgress();
       lastFacePoll = millis() - FACE_POLL_INTERVAL_MS;
     }
     if (!deviceRegistered) {
@@ -1132,7 +1266,8 @@ void FirebaseTask(void*) {
       syncConfig();
     }
     now = millis();
-    if (now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS) {
+    if (takeRequestedStatePublish() ||
+        now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS) {
       lastStatePublish = now;
       publishState();
     }
@@ -1146,11 +1281,20 @@ void FirebaseTask(void*) {
         advanceFaceSync();
       }
     }
+    now = millis();
+    if (faceSyncProgressHidePending &&
+        static_cast<int32_t>(now - faceSyncProgressHideAt) >= 0) {
+      clearFaceSyncProgress();
+    }
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
 
 }  // namespace
+
+void notifyChikoFirebaseStateChanged() {
+  requestStatePublish();
+}
 
 void initializeChikoFirebase(ChikoFirebaseCommandHandler commandCallback,
                              ChikoFirebaseConfigHandler configCallback,

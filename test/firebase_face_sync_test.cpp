@@ -4,6 +4,14 @@
 #include "../lib/chiko_firebase/firebase_face_sync.h"
 
 int main() {
+  JsonDocument command;
+  assert(!deserializeJson(command, "{\"type\":\"syncFaces\"}"));
+  assert(isFaceSyncCommand(command.as<JsonVariantConst>()));
+  assert(!deserializeJson(command, "{\"type\":\"runFace\"}"));
+  assert(!isFaceSyncCommand(command.as<JsonVariantConst>()));
+  assert(!deserializeJson(command, "{\"type\":42}"));
+  assert(!isFaceSyncCommand(command.as<JsonVariantConst>()));
+
   JsonDocument current;
   assert(faceDeletionMatches(current.as<JsonVariantConst>(), ""));
   assert(!faceDeletionMatches(current.as<JsonVariantConst>(), "old"));

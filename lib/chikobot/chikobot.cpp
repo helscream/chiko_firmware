@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <time.h>
+#include <sys/time.h>
 
 #include "chiko_BMA250.h"
 #include "chiko_LED.h"
@@ -68,6 +69,9 @@ volatile bool customEyeStateActive = false;
 volatile bool displayPowerDownRequested = false;
 volatile uint8_t displayPowerOffCountdownSeconds = 0;
 volatile bool displayPowerOffCountdownCancellable = false;
+portMUX_TYPE faceSyncDisplayMux = portMUX_INITIALIZER_UNLOCKED;
+bool faceSyncDisplayActive = false;
+uint8_t faceSyncDisplayPercent = 0;
 TaskHandle_t displayTaskHandle = nullptr;
 volatile RemoteCommand pendingRemoteCommand = RemoteCommand::Stop;
 TaskHandle_t remoteControlTaskHandle = nullptr;
@@ -681,9 +685,12 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   state["collectionsVersion"] = 1;
   state["faceStorageVersion"] = 1;
   state["actFaceVersion"] = 1;
-  const time_t currentTime = time(nullptr);
-  state["lastSeen"] = currentTime >= 1577836800
-                          ? static_cast<uint64_t>(currentTime) * 1000ULL
+  timeval currentTime = {};
+  const bool timeAvailable =
+      gettimeofday(&currentTime, nullptr) == 0 && currentTime.tv_sec >= 1577836800;
+  state["lastSeen"] = timeAvailable
+                          ? static_cast<uint64_t>(currentTime.tv_sec) * 1000ULL +
+                                static_cast<uint64_t>(currentTime.tv_usec) / 1000ULL
                           : 0;
   state["wifiConnected"] = WiFi.status() == WL_CONNECTED;
   state["ip"] = WiFi.localIP().toString();
@@ -753,6 +760,13 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
 }
 
 }  // namespace
+
+void setChikoFaceSyncProgress(bool active, uint8_t percent) {
+  portENTER_CRITICAL(&faceSyncDisplayMux);
+  faceSyncDisplayPercent = percent > 100 ? 100 : percent;
+  faceSyncDisplayActive = active;
+  portEXIT_CRITICAL(&faceSyncDisplayMux);
+}
 
 void drawPageIndicator(ScreenPage selectedPage) {
   const uint8_t pagePositions[] = {55, 64, 73};
@@ -905,6 +919,23 @@ void drawPowerOffCountdown(uint8_t secondsRemaining, bool cancellable) {
   u8g2.sendBuffer();
 }
 
+void drawFaceSyncProgress(uint8_t percent) {
+  char percentage[5];
+  snprintf(percentage, sizeof(percentage), "%u%%",
+           static_cast<unsigned>(percent));
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr((128 - u8g2.getStrWidth("SYNCING FACES")) / 2, 13,
+               "SYNCING FACES");
+  u8g2.drawStr((128 - u8g2.getStrWidth(percentage)) / 2, 30, percentage);
+  u8g2.drawFrame(12, 37, 104, 12);
+  const uint8_t fillWidth = static_cast<uint8_t>(percent);
+  if (fillWidth > 0) u8g2.drawBox(14, 39, fillWidth, 8);
+  u8g2.setFont(u8g2_font_5x8_tf);
+  u8g2.drawStr(39, 61, "PLEASE WAIT");
+  u8g2.sendBuffer();
+}
+
 bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
   if (!paintedFaceMutex || slot >= PAINTED_FACE_SLOTS) return false;
   xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
@@ -984,11 +1015,13 @@ void stopPaintedFace() {
 
 bool updatePaintedFace() {
   if (!paintedFaceMutex) return false;
+  bool stateChanged = false;
   xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
   if (paintedFaceActive < 0 && paintedFacePending >= 0) {
     paintedFaceActive = paintedFacePending;
     paintedFaceManifest = paintedFacePendingManifest;
     paintedFacePending = -1;
+    stateChanged = true;
     paintedFaceAnimation.start();
     if (paintedFacePendingStop) {
       paintedFaceAnimation.exitAfterEntry();
@@ -999,11 +1032,13 @@ bool updatePaintedFace() {
     const int frame = paintedFaceAnimation.advance(paintedFaceManifest, millis());
     if (frame == PaintedFaceAnimation::WAIT) {
       xSemaphoreGive(paintedFaceMutex);
+      if (stateChanged) notifyChikoFirebaseStateChanged();
       return true;
     }
     if (frame == PaintedFaceAnimation::FINISHED) {
       unpinPaintedFace(static_cast<uint8_t>(paintedFaceActive));
       paintedFaceActive = -1;
+      stateChanged = true;
       if (paintedFacePendingEye) {
         applyPaintedFaceEye(paintedFaceEye, paintedFaceEyeActive,
                             paintedFaceEyeTransient);
@@ -1016,6 +1051,7 @@ bool updatePaintedFace() {
                                 static_cast<uint8_t>(frame), bitmap)) {
         unpinPaintedFace(static_cast<uint8_t>(paintedFaceActive));
         paintedFaceActive = -1;
+        stateChanged = true;
         chikoLog(LOG_TAG, "Face playback stopped after a frame read error.");
         if (paintedFacePendingEye) {
           applyPaintedFaceEye(paintedFaceEye, paintedFaceEyeActive,
@@ -1032,6 +1068,7 @@ bool updatePaintedFace() {
   }
   const bool active = paintedFaceActive >= 0;
   xSemaphoreGive(paintedFaceMutex);
+  if (stateChanged) notifyChikoFirebaseStateChanged();
   return active;
 }
 
@@ -1046,6 +1083,7 @@ void DisplayTask(void*) {
   bool customPoseVisible = false;
   uint8_t lastCustomPose = LOOK_STRAIGHT;
   bool paintedFaceWasVisible = false;
+  bool faceSyncProgressWasVisible = false;
 
   while (true) {
     if (displayPowerDownRequested) {
@@ -1059,6 +1097,40 @@ void DisplayTask(void*) {
                             displayPowerOffCountdownCancellable);
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
+    }
+
+    bool faceSyncActive;
+    uint8_t faceSyncPercent;
+    portENTER_CRITICAL(&faceSyncDisplayMux);
+    faceSyncActive = faceSyncDisplayActive;
+    faceSyncPercent = faceSyncDisplayPercent;
+    portEXIT_CRITICAL(&faceSyncDisplayMux);
+    if (faceSyncActive) {
+      faceSyncProgressWasVisible = true;
+      if (currentScreen == ScreenPage::Eyes && updatePaintedFace()) {
+        paintedFaceWasVisible = true;
+      }
+      drawFaceSyncProgress(faceSyncPercent);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (faceSyncProgressWasVisible) {
+      faceSyncProgressWasVisible = false;
+      if (currentScreen == ScreenPage::Eyes) {
+        bool activePaintedFace;
+        if (paintedFaceMutex) {
+          xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+          activePaintedFace = paintedFaceActive >= 0;
+          if (activePaintedFace) paintedFaceAnimation.redraw();
+          xSemaphoreGive(paintedFaceMutex);
+        } else {
+          activePaintedFace = false;
+        }
+        if (!activePaintedFace) eyes_reset(true);
+        eyePoseVisible = false;
+        customPoseVisible = false;
+        lastBlink = millis();
+      }
     }
 
     const ScreenPage screen = currentScreen;

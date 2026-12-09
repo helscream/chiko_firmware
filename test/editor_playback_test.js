@@ -52,6 +52,21 @@ test("stop remains pending until newer robot status confirms idle", () => {
   assert.equal(playback.uncertain(), false);
 });
 
+test("face playback settles from a later status in the same second", () => {
+  const playback = new Playback();
+  let generation = playback.start(2);
+  playback.started(generation, {completedAt: 1000});
+  playback.observe(1001, 2, -1);
+  assert.equal(playback.message, "");
+
+  generation = playback.stop();
+  playback.stopped(generation, {completedAt: 2000});
+  playback.observe(2001, 2, -1);
+  assert.match(playback.message, /waiting for the Exit routine/);
+  playback.observe(2002, -1, -1);
+  assert.equal(playback.message, "");
+});
+
 test("failed stop stays available even when idle was last reported", () => {
   const playback = new Playback();
   const stop = playback.stop();

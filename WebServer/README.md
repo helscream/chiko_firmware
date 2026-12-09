@@ -273,6 +273,15 @@ layers are shared across frames; visibility controls the flattened bitmap sent
 to the robot. Visible layers are fully opaque in the editor. Layer data is saved in the
 cloud so it can be edited after loading. A tracing image can be added as an
 onion layer; it stays on the device and is not saved.
+Saving or deleting a face also queues a short-lived sync wake-up through the
+robot's existing Firebase command stream. Periodic face-metadata checks remain
+as a fallback if the robot is offline when the wake-up is sent. The robot
+publishes face revisions immediately after storing or removing an offline copy,
+and the live state listener updates the library's sync indicator without waiting
+for its periodic face refresh.
+When changed faces are being downloaded, the robot temporarily shows a
+progress bar on its display; routine checks with no face changes leave the
+display alone.
 Frame overlay number controls independently show up to 23 previous and next frames in
 Enter, Loop, Exit timeline order, without wrapping. Each overlaid frame uses a
 distinct color matching its timeline marker; more distant frames fade. Where

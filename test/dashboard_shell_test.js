@@ -63,7 +63,7 @@ async function main() {
   };
   let command;
   let delayNextConfig = false, releaseConfig, uniqueCommands = false, sequence = 0;
-  const queuedCommands = [], queuedPayloads = [];
+  const queuedCommands = [], queuedPayloads = [], updateBatches = [];
   class Ref {
     constructor(name) { this.name = name; }
     child(name) { return new Ref(`${this.name}/${name}`); }
@@ -97,6 +97,11 @@ async function main() {
         queuedCommands.push(value.type);
         queuedPayloads.push(value);
       }
+    }
+    async update(patch) {
+      updateBatches.push({path: this.name, patch: structuredClone(patch)});
+      for (const [path, value] of Object.entries(patch))
+        values[`${this.name}/${path}`] = structuredClone(value);
     }
     async transaction(update) {
       const current = values[this.name] ?? null;
@@ -148,12 +153,25 @@ async function main() {
   };
   const storage = {};
   const windowHandlers = {};
+  let latestRobotStateEvent = null;
   let animationFrame;
   const window = {
     fetch: async () => {},
     location: { pathname: "/remote", href: "http://localhost/remote" },
     localStorage: { getItem: (key) => storage[key], setItem: (key, value) => { storage[key] = value; } },
-    addEventListener: (type, handler) => { windowHandlers[type] = handler; },
+    addEventListener: (type, handler) => {
+      windowHandlers[type] = handler;
+    },
+    dispatchEvent: (event) => {
+      if (event.type === "chiko:robot-state") latestRobotStateEvent = event.detail;
+      if (windowHandlers[event.type]) {
+        windowHandlers[event.type](event);
+      }
+      return true;
+    },
+    CustomEvent: class {
+      constructor(type, options) { this.type = type; this.detail = options.detail; }
+    },
     requestAnimationFrame: (callback) => { animationFrame = callback; },
     ChikoIcons: {
       apply() {},
@@ -164,6 +182,11 @@ async function main() {
         element.setAttribute("aria-label", label);
         element.title = label;
       },
+    },
+    ChikoFaceCodec: {
+      fromBase64: (value) => value,
+      toBase64: (value) => value,
+      decode() {},
     },
     firebase,
   };
@@ -178,6 +201,7 @@ async function main() {
   assert.match(gate.html, /<div id="chiko-loading">/);
   assert.doesNotMatch(bar.html, /chiko-account-email/);
   await auth.change({ uid: "user", email: "test@example.com" });
+  assert.equal(latestRobotStateEvent, state);
 
   const select = bar.querySelector("#chiko-robot-select");
   const strip = bar.querySelector(".chiko-dashboard-strip");
@@ -440,6 +464,21 @@ async function main() {
     body: new URLSearchParams({commands: "j:0:91:50:0"})});
   assert.equal(invalidPreview.status, 409);
   assert.equal(queuedCommands.length, 10);
+  state.faceStorageVersion = 1;
+  const face = {slot: 0, name: "Quick face", counts: [1, 0, 0],
+    durations: [100], frames: ["gAA="]};
+  const faceResponse = await window.fetch("/api/faces/save", {method: "POST",
+    body: new URLSearchParams({face: JSON.stringify(face), expectedRevision: ""})});
+  assert.equal(faceResponse.status, 200);
+  const faceUpdate = updateBatches[updateBatches.length - 1];
+  assert.equal(faceUpdate.path, "robots/first");
+  assert.deepEqual(Object.keys(faceUpdate.patch).sort().map((key) => key.split("/")[0]),
+    ["commands", "faceData", "faceMeta"]);
+  const syncCommand = Object.entries(faceUpdate.patch)
+    .find(([key]) => key.startsWith("commands/"))[1];
+  assert.equal(syncCommand.type, "syncFaces");
+  assert.equal(syncCommand.createdBy, "user");
+  assert.ok(syncCommand.expiresAt > syncCommand.createdAt);
   await auth.change(null);
   assert.equal(refs.size, 0);
 }
