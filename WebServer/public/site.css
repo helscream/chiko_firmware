@@ -176,7 +176,7 @@ svg.inline-icon {
 #chiko-account-bar #chiko-joints:disabled { cursor: not-allowed; opacity: .65; }
 #chiko-status-message {
   display: block; max-height: 5em; overflow-y: auto; margin-top: 10px;
-  font-size: .85rem; overflow-wrap: anywhere;
+  font-size: .85rem; overflow-wrap: anywhere; text-align: center;
 }
 #chiko-status-message:empty { display: none; }
 

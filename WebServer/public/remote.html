@@ -53,6 +53,8 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 gap:10px;width:min(100%,380px);margin:14px auto}
 .action-tile{min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .action-tile strong{display:block;overflow-wrap:anywhere}
+.action-tile-heading{display:flex;align-items:center;gap:8px}
+.action-tile-heading strong{flex:1}
 .action-controls{display:flex;gap:8px;margin-top:10px}
 .icon-button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;padding:9px;
 border:1px solid var(--border);border-radius:12px;background:var(--control);color:var(--text)}
@@ -60,7 +62,10 @@ border:1px solid var(--border);border-radius:12px;background:var(--control);colo
 stroke-linecap:round;stroke-linejoin:round}
 .icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
 .icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
-.icon-button.delete{background:var(--danger)}
+.face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
+.face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.face-sync-icon.synced{color:var(--primary)}
 .manage{display:block;text-align:center;margin:10px 0}
 .power-button{display:block;width:min(100%,380px);min-height:54px;margin:10px auto;
 border-radius:14px;background:var(--danger);font-size:1rem}
@@ -102,25 +107,25 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <p id="status" class="status" role="status"></p>
 </div><div class="playground-library">
 <section class="custom"><h2>Actions</h2>
-<p>Play an action; tap Stop to run its Exit routine.</p>
+<p>Play an action; select its button again to stop it.</p>
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
 <a class="manage" href="/actions">Manage actions</a>
 </section>
 <section class="custom"><h2>Acts</h2>
-<p>Play a saved sequence of actions.</p>
+<p>Play an Act; select its button again to stop it.</p>
 <div id="playgroundActs" class="action-grid">Loading Acts...</div>
 <p id="actStatus" class="status" role="status"></p>
 <a class="manage" href="/acts">Manage Acts</a>
 </section>
 <section class="custom"><h2>Faces</h2>
-<p>Play a saved face on the robot. Stop plays its Exit routine.</p>
+<p>Play a saved face; select its button again to stop it.</p>
 <div id="playgroundFaces" class="action-grid">Loading faces...</div>
-<div class="action-controls"><button id="stopPlaygroundFace" class="small" data-icon="stop" type="button" style="min-height:44px;padding:8px 12px;border-radius:12px">Stop face</button></div>
 <p id="faceStatus" class="status" role="status"></p>
 <a class="manage" href="/face-painter">Open Face Painter</a>
 </section></div></div></main>
 <script src="/icons.js"></script>
+<script src="/editor-playback.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
@@ -141,10 +146,18 @@ const cancelControls=document.getElementById("cancelControls");
 const shortcutStatus=document.getElementById("shortcutStatus");
 let runningActionIndex=-1;
 let runningActIndex=-1;
+let runningFaceIndex=-1;
+let pendingFaceIndex=-1;
+let faceStatusFresh=false;
+let faceStatusChecked=false;
+let faceSyncAvailable=false;
+let faceRefreshSequence=0;
 let actionStopRequested=false;
 let stopRequestedType="";
 let playgroundActions=[];
 let playgroundActs=[];
+let playgroundFaces=[];
+const facePlayback=new window.ChikoEditorPlayback();
 let controlSettingsReady=false;
 let editingControls=false;
 let directionPadBindings={
@@ -161,7 +174,6 @@ const eyeTargets=[
 function makeActionIconButton(action,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
-  if(action==="delete")button.classList.add("delete");
   button.dataset.action=action;
   button.setAttribute("aria-label",label);button.title=label;
   button.innerHTML=window.ChikoIcons.svg(action);
@@ -485,14 +497,7 @@ async function loadPlaygroundActions(){
           (index===runningActionIndex?"Stop ":"Run ")+action.name,
           ()=>runPlaygroundAction(index));
         run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
-        const edit=makeActionIconButton("edit","Edit "+action.name,()=>{
-          location.href="/actions?edit="+index;
-        });
-        const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
-          deletePlaygroundAction(index,action.name);
-        });
-        edit.disabled=remove.disabled=!action.canModify;
-        controls.append(run,edit,remove);tile.append(name,controls);
+        controls.appendChild(run);tile.append(name,controls);
         actionButtons.appendChild(tile);
       });
       updatePlaygroundActionButtons();
@@ -573,18 +578,6 @@ async function stopActivePlaygroundAction(){
     }
   }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
 }
-async function deletePlaygroundAction(index,name){
-  if(!confirm("Delete action \""+name+"\"?"))return;
-  try{
-    const response=await fetch("/api/actions/delete",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({index:String(index)})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    actionStatus.textContent="Action deleted.";
-    await loadPlaygroundActions();
-  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
-}
 function updatePlaygroundActionButtons(){
   actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
     const index=Number(button.dataset.runIndex);
@@ -609,6 +602,23 @@ function updatePlaygroundActButtons(){
     button.innerHTML=window.ChikoIcons.svg(type);
   });
 }
+function updatePlaygroundFaceButtons(){
+  const list=document.getElementById("playgroundFaces");
+  list.querySelectorAll("[data-face-slot]").forEach(button=>{
+    const slot=Number(button.dataset.faceSlot);
+    const face=playgroundFaces.find(item=>item.slot===slot);
+    const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
+    const type=running?"stop":"run";
+    const label=(running?"Stop ":"Play ")+(face?face.name:"face");
+    button.dataset.action=type;
+    button.setAttribute("aria-label",label);
+    button.title=label;
+    button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=!running&&(!faceStatusFresh||facePlayback.uncertain()||
+      runningFaceIndex>=0||pendingFaceIndex>=0||runningActionIndex>=0||
+      runningActIndex>=0||!face||!face.synced);
+  });
+}
 async function refreshPlaygroundActionStatus(){
   try{
     const response=await fetch("/api/actions/status",{cache:"no-store"});
@@ -618,6 +628,7 @@ async function refreshPlaygroundActionStatus(){
     runningActIndex=result.runningActIndex;
     updatePlaygroundActionButtons();
     updatePlaygroundActButtons();
+    updatePlaygroundFaceButtons();
     if(runningActionIndex>=0){
       actionStatus.textContent=actionStopRequested&&stopRequestedType==="action"?"Stopping active action.":
         "Action running. Select its button again to stop.";
@@ -644,38 +655,109 @@ async function refreshPlaygroundActionStatus(){
 }
 async function loadPlaygroundFaces(){
   const list=document.getElementById("playgroundFaces");
+  const sequence=++faceRefreshSequence;
   try{
     const response=await fetch("/api/faces",{cache:"no-store"});
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    if(sequence!==faceRefreshSequence)return;
+    const wasFresh=faceStatusFresh;
+    playgroundFaces=result.faces.filter(Boolean);
+    faceSyncAvailable=true;
+    const hasFaceStatus=Number.isInteger(result.runningFaceIndex)&&
+      Number.isInteger(result.pendingFaceIndex);
+    faceStatusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000&&
+      hasFaceStatus;
+    if(hasFaceStatus){
+      runningFaceIndex=result.runningFaceIndex;
+      pendingFaceIndex=result.pendingFaceIndex;
+    }
+    if(faceStatusFresh)
+      facePlayback.observe(Number(result.lastSeen),runningFaceIndex,pendingFaceIndex);
+    const focusedSlot=document.activeElement&&document.activeElement.dataset?
+      document.activeElement.dataset.faceSlot:null;
     list.replaceChildren();
-    const faces=result.faces.filter(Boolean);
-    if(!faces.length){list.textContent="No saved faces yet.";return;}
-    faces.forEach(face=>{
+    if(!playgroundFaces.length){list.textContent="No saved faces yet.";return;}
+    playgroundFaces.forEach(face=>{
       const tile=document.createElement("div");tile.className="action-tile";
       const name=document.createElement("strong");name.textContent=face.name;
-      const details=document.createElement("p");details.textContent=face.synced?"Ready offline":"Sync pending";
+      const heading=document.createElement("div");heading.className="action-tile-heading";
+      heading.appendChild(name);
+      const syncStatus=!faceSyncAvailable?"Sync status unavailable":
+        face.synced?"Synced":"Pending sync";
+      const syncIcon=document.createElement("span");
+      syncIcon.className="face-sync-icon"+(faceSyncAvailable&&face.synced?" synced":"");
+      syncIcon.setAttribute("role","img");
+      syncIcon.setAttribute("aria-label",syncStatus);
+      syncIcon.title=syncStatus;
+      syncIcon.innerHTML=window.ChikoIcons.svg(!faceSyncAvailable?"syncUnknown":
+        face.synced?"syncSynced":"syncPending");
+      heading.appendChild(syncIcon);
       const controls=document.createElement("div");controls.className="action-controls";
-      const run=makeActionIconButton("run","Play "+face.name,async()=>{
-        await sendPlaygroundFace("/api/faces/run",{slot:String(face.slot)});
-      });
-      controls.appendChild(run);tile.append(name,details,controls);list.appendChild(tile);
+      const run=makeActionIconButton("run","Play "+face.name,()=>runPlaygroundFace(face.slot));
+      run.dataset.faceSlot=String(face.slot);
+      controls.appendChild(run);tile.append(heading,controls);list.appendChild(tile);
     });
-  }catch(error){list.textContent="Unable to load faces: "+error.message;}
+    updatePlaygroundFaceButtons();
+    if(!faceStatusFresh&&(wasFresh||!faceStatusChecked))
+      document.getElementById("faceStatus").textContent=
+        "Robot face status is unavailable or stale. Connect a robot with updated firmware to play faces.";
+    else if(facePlayback.message)
+      document.getElementById("faceStatus").textContent=facePlayback.message;
+    else if(faceStatusFresh&&document.getElementById("faceStatus").textContent.startsWith(
+        "Robot face status is unavailable or stale."))
+      document.getElementById("faceStatus").textContent="";
+    faceStatusChecked=true;
+    const focusedButton=focusedSlot===undefined?null:
+      list.querySelector('[data-face-slot="'+focusedSlot+'"]');
+    if(focusedButton&&!focusedButton.disabled)focusedButton.focus();
+  }catch(error){
+    if(sequence!==faceRefreshSequence)return;
+    faceSyncAvailable=false;
+    faceStatusFresh=false;
+    if(!playgroundFaces.length)list.textContent="Unable to load faces: "+error.message;
+    list.querySelectorAll(".face-sync-icon").forEach(icon=>{
+      icon.classList.remove("synced");
+      icon.setAttribute("aria-label","Sync status unavailable");
+      icon.title="Sync status unavailable";
+      icon.innerHTML=window.ChikoIcons.svg("syncUnknown");
+    });
+    updatePlaygroundFaceButtons();
+    document.getElementById("faceStatus").textContent="Unable to load faces: "+error.message;
+  }
 }
 async function sendPlaygroundFace(path,values){
-  const status=document.getElementById("faceStatus");
-  try{
-    const response=await fetch(path,{method:"POST",body:new URLSearchParams(values)});
-    const result=await response.json();
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    status.textContent=path.endsWith("/stop")?"Playing face exit.":"Face started.";
-  }catch(error){status.textContent="Face command failed: "+error.message;}
+  const response=await fetch(path,{method:"POST",body:new URLSearchParams(values)});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  return result;
 }
-document.getElementById("stopPlaygroundFace").addEventListener("click",()=>
-  sendPlaygroundFace("/api/faces/stop",{}));
+async function runPlaygroundFace(slot){
+  const status=document.getElementById("faceStatus");
+  const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
+  if(!running&&(!faceStatusFresh||facePlayback.uncertain()||runningFaceIndex>=0||
+      pendingFaceIndex>=0||runningActionIndex>=0||runningActIndex>=0||
+      !playgroundFaces.find(face=>face.slot===slot)?.synced)){
+    status.textContent="Check robot status and face synchronization before starting.";
+    return;
+  }
+  const generation=running?facePlayback.stop():facePlayback.start(slot);
+  status.textContent=facePlayback.message;
+  updatePlaygroundFaceButtons();
+  try{
+    const result=await sendPlaygroundFace(running?"/api/faces/stop":"/api/faces/run",
+      running?{}:{slot:String(slot)});
+    if(running)facePlayback.stopped(generation,result);
+    else facePlayback.started(generation,result);
+  }catch(error){
+    if(running)facePlayback.stopFailed(generation,error.message);
+    else facePlayback.startFailed(generation,error.message);
+  }
+  status.textContent=facePlayback.message||"";
+  await loadPlaygroundFaces();
+}
 loadPlaygroundFaces();
-setInterval(loadPlaygroundFaces,15000);
+setInterval(loadPlaygroundFaces,5000);
 loadPlaygroundActions();
 refreshPlaygroundActionStatus();
 setInterval(refreshPlaygroundActionStatus,2000);

@@ -83,6 +83,7 @@ async function main() {
     on(event, callback, fail) {
       refs.set(this.name, { callback, fail });
       if (!this.name.includes("/results/")) callback({ val: () => values[this.name] });
+      return callback;
     }
     off() { refs.delete(this.name); }
     push() {
