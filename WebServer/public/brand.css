@@ -1,0 +1,28 @@
+.chiko-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  font-size: 1.55rem;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.chiko-brand:hover { text-decoration: none; }
+.chiko-brand-icon {
+  display: block;
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+.chiko-brand-title {
+  display: block;
+  width: 4.4em;
+  height: 1.35em;
+}
+
+@media (max-width: 360px) {
+  .chiko-brand { font-size: 1.3rem; }
+  .chiko-brand-icon { width: 34px; height: 34px; }
+}

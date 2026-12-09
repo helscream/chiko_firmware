@@ -1,0 +1,23 @@
+#ifndef CHIKO_FIREBASE_H
+#define CHIKO_FIREBASE_H
+
+#include <stddef.h>
+
+class String;
+
+using ChikoFirebaseCommandHandler =
+    bool (*)(const char* commandJson, char* resultJson, size_t resultCapacity);
+using ChikoFirebaseConfigHandler = bool (*)(const char* configJson);
+using ChikoFirebaseConfigExportHandler = bool (*)(String& configJson);
+using ChikoFirebaseStateHandler =
+    bool (*)(char* stateJson, size_t stateCapacity);
+
+void initializeChikoFirebase(ChikoFirebaseCommandHandler commandHandler,
+                             ChikoFirebaseConfigHandler configHandler,
+                             ChikoFirebaseStateHandler stateHandler,
+                             ChikoFirebaseConfigExportHandler exportConfigHandler);
+
+bool getChikoFirebaseRobotId(char* output, size_t outputCapacity);
+bool isChikoFirebaseConfigured();
+
+#endif

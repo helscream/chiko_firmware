@@ -1,0 +1,10 @@
+{
+  "name": "chiko_wifi",
+  "version": "1.0.0",
+  "dependencies": [
+    {
+      "name": "ArduinoJson",
+      "version": "^7.4.2"
+    }
+  ]
+}

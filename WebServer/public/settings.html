@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <title>Settings | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/site.css">
+  <style>
+    .settings { width: min(100%, 900px); margin: auto; }
+    .settings-intro { max-width: 700px; margin-bottom: 24px; color: var(--muted); }
+    .settings form { display: grid; gap: 16px; }
+    .setting-card { margin-bottom: 16px; padding: 22px; border: 1px solid var(--border-subtle); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+    .settings form .setting-card { margin: 0; }
+    .setting-card h2 { margin: 0; font-size: 1.12rem; }
+    .setting-card > p { margin: 6px 0 18px; color: var(--muted); }
+    .setting-card > p:last-child { margin-bottom: 0; }
+    .setting-kicker { margin: 0 0 6px; color: var(--link); font-size: .73rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .robot-details { display: flex; flex-wrap: wrap; gap: 14px 36px; margin: 18px 0 0; }
+    .robot-details div { min-width: 0; }
+    .robot-details dt { color: var(--muted); font-size: .82rem; }
+    .robot-details dd { margin: 4px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+    .member-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+    .member-row span { flex: 1; overflow-wrap: anywhere; }
+    .member-row select, #access-form select { min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    #access-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 16px; }
+    #access-form label { flex: 1; min-width: 180px; }
+    #access-form button, .member-row button { min-width: 48px; padding: 10px; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 210px),1fr)); gap: 14px; }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: .92rem; }
+    input { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+    .check input { width: 18px; }
+    button { min-height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-text); font: inherit; font-weight: 750; cursor: pointer; }
+    #settings-status { min-height: 24px; color: var(--muted); }
+    @media (max-width: 420px) { .setting-card { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <main class="settings">
+    <h1>Robot settings</h1>
+    <p class="settings-intro">Manage your robot, motion, and preferences in one place. Changes synchronize to the robot. Wi-Fi credentials stay on the robot.</p>
+    <section class="setting-card">
+      <div class="setting-kicker">Device</div>
+      <h2>Robot information</h2>
+      <dl class="robot-details">
+        <div><dt>Robot</dt><dd id="settings-robot-name">Loading…</dd></div>
+        <div><dt>Firmware version</dt><dd id="settings-firmware">Loading…</dd></div>
+      </dl>
+    </section>
+    <section class="setting-card">
+      <div class="setting-kicker">Motion</div>
+      <h2>Joint calibration</h2>
+      <p>Adjust and save individual joint offsets.</p>
+      <a id="calibration-link" href="/calibration" hidden>Open joint calibration <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></a>
+    </section>
+    <section class="setting-card">
+      <div class="setting-kicker">Sharing</div>
+      <h2>Robot access</h2>
+      <p>Admins manage settings and all creations. Members can edit and delete only their own creations.</p>
+      <div id="member-list"></div>
+      <form id="access-form" hidden>
+        <label>Account email<input name="email" type="email" required></label>
+        <label>Role<select name="role"><option value="member">Member</option><option value="admin">Admin</option></select></label>
+        <button data-icon="add" data-intent="positive" type="submit">Add user</button>
+      </form>
+      <p>Enter the exact email address used by the account. The recipient must verify their email and enter the robot ID under Add robot. No email is sent automatically.</p>
+      <p id="access-status" role="status">Loading access…</p>
+      <button id="verify-email" type="button" hidden>Send verification email</button>
+    </section>
+    <form id="settings-form">
+      <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2>Robot name</h2>
+        <p>Changing the name reconnects Wi-Fi and changes the hotspot name and network hostname.</p>
+        <label>Robot name
+          <input name="robotName" maxlength="32" pattern="[A-Za-z0-9 _\x2D]*[A-Za-z0-9_\x2D][A-Za-z0-9 _\x2D]*" required>
+        </label>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Motion</div>
+        <h2>Motion limits</h2>
+        <p>Set the maximum speed and travel for each joint.</p>
+        <div class="fields">
+          <label>Servo idle timeout (seconds)
+            <input name="servoIdleSeconds" type="number" min="1" max="3600" step="1" required>
+          </label>
+          <label>Maximum joint speed (degrees/second)
+            <input name="maxJointSpeedDegreesPerSecond" type="number" min="100" max="720" step="1" required>
+          </label>
+          <label>Left foot maximum angle
+            <input name="leftFootMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Right foot maximum angle
+            <input name="rightFootMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Left leg maximum angle
+            <input name="leftLegMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+          <label>Right leg maximum angle
+            <input name="rightLegMaxAngle" type="number" min="0" max="90" step="1" required>
+          </label>
+        </div>
+        <p>After this idle time, servos turn off and the robot may lose posture or fall. Motion automatically turns them back on and may move the robot. Manual power-off remains off.</p>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Battery</div>
+        <h2>Low-battery warning</h2>
+        <p>Choose the voltage that triggers the robot's low-battery warning.</p>
+        <div class="fields">
+          <label>Low-battery threshold (volts)
+            <input name="batteryMinVoltage" type="number" min="2.5" max="4.2" step="0.1" required>
+          </label>
+        </div>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Time</div>
+        <h2>Clock</h2>
+        <p>Adjust the robot's local time.</p>
+        <div class="fields">
+          <label>UTC offset (minutes)
+            <input name="timezoneOffsetMinutes" type="number" min="-720" max="840" step="15" required>
+          </label>
+          <label>Daylight offset (minutes)
+            <input name="daylightOffsetMinutes" type="number" min="-120" max="120" step="15" required>
+          </label>
+        </div>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Controls</div>
+        <h2>Power button</h2>
+        <p>Choose what happens when the robot's power button is pressed.</p>
+        <label class="check"><input name="powerButtonStopEnabled" type="checkbox"> Stop active routines when pressed</label>
+        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable long-press sleep</label>
+        <label>Hold duration (seconds)
+          <input name="powerButtonHoldSeconds" type="number" min="1" max="30" step="1" required>
+        </label>
+      </section>
+      <div class="floating-controls">
+        <button id="save-settings" data-icon="save" type="submit" disabled>Save settings</button>
+      </div>
+    </form>
+    <p id="settings-status" role="status">Loading settings…</p>
+  </main>
+  <script src="/icons.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/cloud.js"></script>
+  <script>
+    const form=document.getElementById("settings-form");
+    const statusText=document.getElementById("settings-status");
+    const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonHoldSeconds"];
+    const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
+    async function loadSettings(){
+      const response=await fetch("/api/settings",{cache:"no-store"});
+      const settings=await response.json();
+      if(!response.ok)throw new Error(settings.error||"Unable to load settings.");
+      document.getElementById("settings-robot-name").textContent=settings.robotName;
+      document.getElementById("settings-firmware").textContent=settings.firmwareVersion;
+      document.getElementById("calibration-link").hidden=!settings.isAdmin;
+      Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
+      fieldNames.forEach(name=>form.elements[name].value=settings[name]);
+      if(!settings.servoIdleSupported){
+        form.elements.robotName.disabled=true;
+        form.elements.servoIdleSeconds.disabled=true;
+      }
+      angleFields.forEach((name,index)=>form.elements[name].value=settings.jointMaxAngles[index]);
+      form.elements.powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
+      form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+      statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
+        settings.servoIdleSupported?"Settings loaded.":"Update the robot firmware to edit its name or servo idle timeout.";
+    }
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const button=document.getElementById("save-settings");
+      button.disabled=true;statusText.textContent="Saving settings…";
+      const body=new URLSearchParams();
+      [...fieldNames,...angleFields].forEach(name=>body.set(name,form.elements[name].value));
+      body.set("powerButtonStopEnabled",form.elements.powerButtonStopEnabled.checked?"1":"0");
+      body.set("powerButtonSleepEnabled",form.elements.powerButtonSleepEnabled.checked?"1":"0");
+      try{
+        const response=await fetch("/api/settings",{method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Settings were rejected.");
+        statusText.textContent="Settings saved. The robot will synchronize them shortly.";
+      }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
+      finally{button.disabled=false;}
+    });
+    loadSettings().catch(error=>{
+      document.getElementById("settings-robot-name").textContent="Unavailable";
+      document.getElementById("settings-firmware").textContent="Unavailable";
+      statusText.textContent="Unable to load settings: "+error.message;
+    });
+    const accessForm=document.getElementById("access-form");
+    const accessStatus=document.getElementById("access-status");
+    async function updateAccess(email,role,action,uid=""){
+      const response=await fetch("/api/access",{method:"POST",
+        headers:{"Content-Type":"application/x-www-form-urlencoded"},
+        body:new URLSearchParams({email,role,action,uid})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Unable to update access.");
+    }
+    async function loadAccess(){
+      const response=await fetch("/api/access",{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Unable to load access.");
+      const list=document.getElementById("member-list");
+      list.replaceChildren();
+      const owner=document.createElement("p");
+      owner.textContent="Owner (admin)";
+      list.appendChild(owner);
+      accessForm.hidden=data.role!=="admin";
+      if(data.role==="admin")Object.entries(data.members).forEach(([uid,member])=>{
+        const row=document.createElement("div");row.className="member-row";
+        const email=document.createElement("span");email.textContent=member.email;
+        const role=document.createElement("select");
+        role.setAttribute("aria-label","Role for "+member.email);
+        [["member","Member"],["admin","Admin"]].forEach(([value,label])=>{
+          const option=document.createElement("option");option.value=value;option.textContent=label;role.appendChild(option);
+        });
+        role.value=member.role;
+        const remove=document.createElement("button");remove.type="button";
+        ChikoIcons.set(remove,"delete","Remove "+member.email);
+        remove.dataset.intent="negative";
+        role.disabled=remove.disabled=uid===data.uid || (uid.startsWith("invitation:") && member.email===data.email);
+        async function change(action){
+          role.disabled=remove.disabled=true;accessStatus.textContent="Updating access…";
+          try{await updateAccess(member.email,role.value,action,uid);await loadAccess();accessStatus.textContent="Access updated.";}
+          catch(error){accessStatus.textContent="Unable to complete access update: "+error.message;role.value=member.role;role.disabled=remove.disabled=false;}
+        }
+        role.addEventListener("change",()=>change("set"));
+        remove.addEventListener("click",()=>change("remove"));
+        row.append(email,role,remove);list.appendChild(row);
+      });
+      accessStatus.textContent="Your role: "+data.role+".";
+      document.getElementById("verify-email").hidden=data.emailVerified;
+    }
+    accessForm.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const button=accessForm.querySelector("button");button.disabled=true;accessStatus.textContent="Adding account…";
+      try{await updateAccess(accessForm.elements.email.value,accessForm.elements.role.value,"set");accessForm.reset();await loadAccess();accessStatus.textContent="Access updated. Let the user know separately.";}
+      catch(error){accessStatus.textContent="Unable to complete access update: "+error.message;}
+      finally{button.disabled=false;}
+    });
+    document.getElementById("verify-email").addEventListener("click",async()=>{
+      try{await firebase.auth().currentUser.sendEmailVerification();accessStatus.textContent="Verification email sent. Open it, then sign in again.";}
+      catch(error){accessStatus.textContent="Unable to send verification email: "+error.message;}
+    });
+    loadAccess().catch(error=>{accessStatus.textContent="Unable to load access: "+error.message;});
+  </script>
+</body>
+</html>

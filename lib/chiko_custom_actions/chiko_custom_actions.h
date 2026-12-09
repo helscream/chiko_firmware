@@ -17,7 +17,8 @@ constexpr size_t CUSTOM_ACT_NAME_CAPACITY = 25;
 
 enum CustomActionCommandType : uint8_t {
   CUSTOM_ACTION_JOINT_COMMAND,
-  CUSTOM_ACTION_EYES_COMMAND
+  CUSTOM_ACTION_EYES_COMMAND,
+  CUSTOM_ACTION_PAINTED_FACE_COMMAND
 };
 
 enum CustomActionEyeTarget : uint8_t {

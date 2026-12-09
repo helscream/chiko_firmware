@@ -1,0 +1,6 @@
+Features:
+* Add Face painter which lets the users create their own design like eyes or heart or any other design. This designed face is desplayed on the robot's screen so the firmware needs to be adapted as well. It must have posibility of animation with entry, loop and exit routine. The screen resolution is 128x64 (width x height). The editor must have tools like symetry.   
+* Add Action and Act global library where useres can share their created actions and Acts publickly and get thumbs up
+* Replace the text to icons in Face painter
+* The top dashboard strip should stay visible when scrolling up and should show the status <span id="chiko-status-message" role="status"> when ever a message is to be displayed, like update on the status of last command, saving configurations and so on. Also make the settings save button floating similar to actions and acts. move the selection of robot to <section id="chiko-robot-status" aria-label="Robot status">
+      

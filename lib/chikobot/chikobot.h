@@ -4,6 +4,7 @@
 
 
 void initilize_chikobot(void);
+void pollChikoPowerButton(void);
 
 
 #endif // _CHIKOBOT_H_

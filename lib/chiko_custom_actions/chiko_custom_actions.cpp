@@ -7,6 +7,7 @@
 
 #include "chiko_BMA250.h"
 #include "chiko_logs.h"
+#include "chiko_painted_faces.h"
 
 namespace {
 
@@ -73,6 +74,10 @@ bool isValidRoutine(const CustomActionRoutine& routine) {
       }
     } else if (command.type == CUSTOM_ACTION_EYES_COMMAND) {
       if (command.target > CUSTOM_ACTION_EYE_BLINK || command.blocking != 0) {
+        return false;
+      }
+    } else if (command.type == CUSTOM_ACTION_PAINTED_FACE_COMMAND) {
+      if (command.target >= PAINTED_FACE_SLOTS || command.blocking != 0) {
         return false;
       }
     } else {

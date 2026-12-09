@@ -1,0 +1,735 @@
+
+<!doctype html><html lang="en"><head><link rel="icon" type="image/svg+xml" href="/assets/brand.svg"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Actions | Chikobot</title>
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/site.css">
+<style>
+:root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
+main{width:min(100%,620px);margin:auto;padding:24px 18px 40px}
+a{color:var(--link);text-decoration:none}.back{display:inline-block;margin-bottom:24px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+p{color:var(--muted);line-height:1.5}
+.creator{margin-top:18px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
+.creator h2{margin:0 0 8px}.section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.section-heading p{margin:4px 0 0;font-size:.88rem}.editor-help{margin:16px 0;color:var(--muted);font-size:.9rem}
+.editor-help summary{cursor:pointer;color:var(--link);font-weight:650}
+.routine{--routine-accent:var(--routine-enter);margin:18px 0;padding:14px;
+border:1px solid var(--routine-enter-border);border-radius:14px;
+background:linear-gradient(135deg,rgba(56,189,248,.1),var(--surface) 70%)}
+.routine[data-routine="loop"]{--routine-accent:var(--routine-loop);border-color:var(--routine-loop-border);
+background:linear-gradient(135deg,rgba(167,139,250,.12),var(--surface) 70%)}
+.routine[data-routine="exit"]{--routine-accent:var(--routine-exit);border-color:var(--routine-exit-border);
+background:linear-gradient(135deg,rgba(251,113,133,.11),var(--surface) 70%)}
+.routine-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.routine-heading-controls{display:flex;gap:4px;flex:none}
+.routine-heading-controls .icon-button{width:36px;height:40px;min-height:40px;padding:8px}
+.routine h3{display:flex;align-items:center;gap:9px;margin:0;color:var(--routine-accent)}
+.routine h3::before{content:"";width:9px;height:9px;flex:none;border-radius:50%;
+background:var(--routine-accent);box-shadow:0 0 12px var(--routine-accent)}
+.command{margin:9px 0;border:1px solid var(--border);
+border-radius:12px;background:var(--bg)}
+.command summary{display:flex;align-items:center;gap:8px;padding:12px;cursor:pointer;
+font-weight:700;list-style:none}
+.command summary::-webkit-details-marker{display:none}
+.command summary::before{content:"";display:inline-block;width:1em;height:1em;flex:none;margin-right:.2em;background:currentColor;-webkit-mask:url("/assets/icons/expand.svg") center/contain no-repeat;mask:url("/assets/icons/expand.svg") center/contain no-repeat;color:var(--link)}
+.command[open] summary::before{-webkit-mask-image:url("/assets/icons/collapse.svg");mask-image:url("/assets/icons/collapse.svg")}
+.command-type-icon{display:inline-flex;flex:none;width:18px;height:18px;color:var(--routine-accent)}
+.command-type-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.command-number{flex:1;min-width:0}
+.blocking-state{flex:none;padding:4px 8px;border:1px solid var(--routine-loop-border);border-radius:999px;
+background:rgba(167,139,250,.13);color:var(--badge-loop);font-size:.72rem;line-height:1.2}
+.blocking-state.is-blocking{border-color:var(--badge-blocking-border);background:rgba(52,211,153,.13);color:var(--badge-blocking)}
+.command-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:8px;padding:0 12px 12px}
+input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--border);
+border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+label{display:block;margin:10px 0 5px}.check{display:flex;align-items:center;gap:10px;
+font-weight:500}.check input{width:20px;min-height:20px}
+.command label{font-size:.8rem;color:var(--muted)}.command label input,.command label select{display:block;margin-top:3px}
+.command .wide{grid-column:1/-1}.small,.saved button{min-height:42px;padding:8px 12px;border:1px solid var(--border);
+border-radius:10px;background:var(--control);color:var(--text);font:inherit;font-weight:650}
+.saved{display:flex;align-items:center;justify-content:space-between;gap:12px;
+padding:12px 0;border-bottom:1px solid var(--border-subtle)}.saved strong{overflow-wrap:anywhere}
+.action-controls{display:flex;gap:7px;flex:none}.icon-button{display:inline-grid;place-items:center;
+width:42px;height:42px;min-height:42px;padding:9px;border:1px solid var(--border);
+border-radius:12px;background:var(--control);color:var(--text)}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.icon-button[data-action="run"] svg,.icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.icon-button.delete{background:var(--danger)}
+.command-controls{display:flex;gap:8px;grid-column:1/-1}
+.command-controls button{min-height:42px;padding:9px}
+.command-icon-button{width:42px;height:42px}
+.command-remove{background:var(--danger)}
+.routine-add-controls{display:flex;gap:8px;flex-wrap:wrap}
+.editor-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--bg)}
+.editor-tools label,.editor-tools input,.editor-tools .hint{grid-column:1/-1}
+.editor-tools label{margin:0 0 -4px}.editor-tools .hint{margin:0;font-size:.85rem;color:var(--muted)}
+.editor-tools button{margin:0}
+button:disabled{opacity:.45;cursor:not-allowed}
+.warning{font-size:.88rem;color:var(--warning)}
+.status{text-align:center;min-height:24px}
+.power-button{width:100%;min-height:50px;margin:12px 0;border:1px solid var(--border);
+border-radius:14px;background:var(--danger);color:var(--text);font:inherit;font-weight:700}
+.power-button.enabled{background:var(--control)}
+</style></head><body><main class="actions">
+<h1>Actions</h1>
+<p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
+<section class="creator" id="actionLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an action.</p></div></div>
+<div id="savedActions">Loading...</div>
+</section>
+<section class="creator" id="create-actions"><div class="section-heading"><h2>Action editor</h2>
+<button id="newAction" class="small" data-icon="new" type="button">New action</button></div>
+<div id="actionEditorFields" class="editor-fields" hidden>
+<details class="editor-help"><summary>About routines and triggers</summary>
+<p>Build Enter, Loop, and Exit routines from joint movements, eye directions, and saved faces. Loop repeats until you stop the action. Blocking joint commands wait for all joints to finish.</p>
+<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Back is reserved for displaying the robot ID.</p></details>
+<label for="actionName">Action name</label><input id="actionName" maxlength="24"
+pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
+<label class="check"><input id="doubleTapEnabled" type="checkbox">
+Enable double-tap trigger</label>
+<label for="actionFace">Double-tap face</label>
+<select id="actionFace" disabled><option value="0">Top</option>
+<option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
+<option value="4" disabled>Back (robot ID)</option><option value="5">Front</option></select>
+<div class="editor-tools">
+<label for="globalSpeedScale">Scale all joint-command speeds (%)</label>
+<input id="globalSpeedScale" type="number" min="10" max="200" step="10" value="100">
+<p class="hint">Scales existing speeds proportionally in all routines, capped at 100%.</p>
+<button id="applyGlobalSpeedScale" class="small" data-icon="scale" type="button">Apply speed scale</button>
+</div>
+<div id="routines"></div>
+<button id="cancelEdit" class="small" data-icon="cancel" type="button" hidden>Cancel edit</button>
+</div>
+<p id="actionStatus" class="status" role="status"></p>
+</section><div class="floating-controls">
+<button id="runEditedAction" class="small" data-icon="play" type="button">Play saved action</button>
+<button id="resetActionPose" class="small" data-icon="resetPose" type="button">Reset joints to zero</button>
+<button id="saveAction" class="small" data-icon="save" type="button" hidden>Save action</button>
+</div></main>
+<script src="/icons.js"></script>
+<script src="/editor-separators.js"></script>
+<script src="/editor-playback.js"></script>
+<script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+<script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+<script src="/firebase-config.js"></script>
+<script src="/cloud.js"></script>
+<script>
+const actionStatus=document.getElementById("actionStatus");
+const routineNames=["enter","loop","exit"];
+const jointNames=["Left foot","Right foot","Left leg","Right leg"];
+const MAX_ACTIONS=6;
+let editingIndex=-1;
+let actionSaving=false,actionRefreshNeeded=false,actionResetPending=false;
+let actionBaseline=null,actionDirty=false;
+let flowCleanups=[];
+const playback=new window.ChikoEditorPlayback();
+let runningActionIndex=-1;
+let runningActIndex=-1;
+let statusFresh=false;
+let jointMaxAngles=[90,90,90,90];
+let savedActions=[];
+let savedFaces=Array(6).fill(null);
+function makeActionIconButton(action,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button";
+  if(action==="delete")button.classList.add("delete");
+  button.dataset.action=action;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML=window.ChikoIcons.svg(action);
+  button.addEventListener("click",handler);
+  return button;
+}
+function makeCommandIconButton(icon,label,handler){
+  const button=document.createElement("button");
+  button.type="button";button.className="icon-button command-icon-button";
+  button.dataset.action=icon;
+  button.setAttribute("aria-label",label);button.title=label;
+  button.innerHTML=window.ChikoIcons.svg(icon);
+  button.addEventListener("click",handler);
+  if(icon==="remove")button.classList.add("command-remove");
+  return button;
+}
+
+function makeCommandRow(routine,type,command,comment){
+  const row=document.createElement("details");
+  row.className="command";
+  row.dataset.type=type;
+  row.open=!command;
+  const summary=document.createElement("summary");
+  const number=document.createElement("span");
+  number.className="command-number";
+  const title=document.createElement("span");title.className="editor-item-title";
+  const preview=document.createElement("span");preview.className="editor-comment-preview";
+  number.append(title,preview);
+  const typeIcon=document.createElement("span");typeIcon.className="command-type-icon";
+  typeIcon.setAttribute("role","img");
+  typeIcon.setAttribute("aria-label",({joint:"Joint",eyes:"Eyes",face:"Face"})[type]+" command");
+  typeIcon.innerHTML=window.ChikoIcons.svg(({joint:"joint",eyes:"eyes",face:"addFace"})[type]);
+  const blockingState=document.createElement("span");
+  blockingState.className="blocking-state";
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  const play=makeCommandIconButton("run","Play command once",event=>{
+    event.preventDefault();event.stopPropagation();previewCommands([row]);
+  });
+  play.classList.add("editor-preview");
+  summary.append(typeIcon,number,blockingState,play,window.ChikoSeparators.dragHandle(root,row,()=>{
+    updateRoutineNumbers(routine);actionStatus.textContent="Command moved.";
+  },"command"));
+  const content=document.createElement("div");
+  content.className="command-content";
+  if(type==="joint"){
+    const joint=document.createElement("label");
+    joint.textContent="Joint";
+    const jointSelect=document.createElement("select");
+    jointNames.forEach((name,index)=>jointSelect.add(new Option(name,String(index))));
+    joint.appendChild(jointSelect);
+    const angle=document.createElement("label");
+    angle.textContent="Angle (-90 to 90)";
+    const angleInput=document.createElement("input");
+    angleInput.type="number";angleInput.step="1";
+    angleInput.value="0";angle.appendChild(angleInput);
+    const speed=document.createElement("label");
+    speed.textContent="Speed (1 to 100%)";
+    const speedInput=document.createElement("input");
+    speedInput.type="number";speedInput.min="1";speedInput.max="100";speedInput.value="50";
+    speed.appendChild(speedInput);
+    const blocking=document.createElement("label");
+    blocking.className="check wide";
+    const blockingInput=document.createElement("input");
+    blockingInput.type="checkbox";
+    blocking.append(blockingInput,document.createTextNode(" Wait until movement completes"));
+    content.append(joint,angle,speed,blocking);
+    if(command){
+      jointSelect.value=String(command.target);angleInput.value=String(command.angle);
+      speedInput.value=String(command.speed);blockingInput.checked=command.blocking;
+    }
+    const updateAngleBounds=()=>{
+      const limit=jointMaxAngles[Number(jointSelect.value)]??90;
+      angleInput.min=String(-limit);angleInput.max=String(limit);
+      angle.textContent="Angle (-"+limit+" to "+limit+")";
+      angle.appendChild(angleInput);
+    };
+    jointSelect.addEventListener("change",updateAngleBounds);
+    updateAngleBounds();
+  }else if(type==="face"){
+    const label=document.createElement("label");
+    label.textContent="Saved face";label.className="wide";
+    const select=document.createElement("select");
+    savedFaces.forEach((face,index)=>{
+      const option=new Option(face?face.name:("Empty slot "+(index+1)),String(index));
+      option.disabled=!face&&(!command||command.target!==index);select.add(option);
+    });
+    label.appendChild(select);content.appendChild(label);
+    if(command)select.value=String(command.target);
+  }else{
+    const eyes=document.createElement("label");
+    eyes.textContent="Eyes";
+    const eyeSelect=document.createElement("select");
+    [["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
+     ["Happy",5],["Sleepy",6],["Blink",7]].forEach(([name,value])=>
+      eyeSelect.add(new Option(name,String(value))));
+    eyes.appendChild(eyeSelect);eyes.className="wide";
+    content.appendChild(eyes);
+    if(command)eyeSelect.value=String(command.target);
+  }
+  content.appendChild(window.ChikoSeparators.commentField(comment));
+  const controls=document.createElement("div");
+  controls.className="command-controls";
+  const moveUp=makeCommandIconButton("up","Move command up",()=>moveCommand(routine,row,-1));
+  moveUp.dataset.move="up";
+  const moveDown=makeCommandIconButton("down","Move command down",()=>moveCommand(routine,row,1));
+  moveDown.dataset.move="down";
+  const remove=makeCommandIconButton("remove","Remove command",()=>{
+    row.remove();updateRoutineNumbers(routine);
+  });
+  controls.append(moveUp,moveDown,remove);
+  content.appendChild(controls);
+  row.append(summary,content);
+  window.ChikoSeparators.animateDetails(row);
+  content.addEventListener("input",()=>updateRoutineNumbers(routine));
+  content.addEventListener("change",()=>updateRoutineNumbers(routine));
+  root.appendChild(row);
+  updateRoutineNumbers(routine);
+}
+function commandDescription(row){
+  if(row.dataset.type==="face"){
+    const selected=row.querySelector(".command-content select").selectedOptions[0];
+    return selected ? selected.textContent+" face" : "Choose a saved face";
+  }
+  if(row.dataset.type==="eyes"){
+    const state=row.querySelector(".command-content select").selectedOptions[0].textContent;
+    return state+" eyes";
+  }
+  const fields=row.querySelectorAll(".command-content select,.command-content input[type=number]");
+  const joint=fields[0].selectedOptions[0].textContent;
+  const angle=fields[1].value,speed=fields[2].value;
+  return joint+" · "+(angle===""?"unset":angle+"°")+" · Speed "+(speed===""?"unset":speed+"%");
+}
+function updateRoutineNumbers(routine){
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  window.ChikoSeparators.updateGroups(root);
+  const rows=[...root.children];
+  rows.forEach((row,index)=>{
+    if(!row.dataset.separator){
+      row.querySelector(".editor-item-title").textContent=commandDescription(row);
+      row.querySelector(".editor-comment-preview").textContent=row.querySelector(".editor-command-comment").value.trim();
+      const blocking=row.dataset.type==="joint"&&
+        row.querySelector('.command-content input[type="checkbox"]').checked;
+      const blockingState=row.querySelector(".blocking-state");
+      blockingState.textContent=blocking?"Blocking":"Non-blocking";
+      blockingState.classList.toggle("is-blocking",blocking);
+    }
+    row.querySelector('[data-move="up"]').disabled=row.dataset.separator?
+      !window.ChikoSeparators.canMove(root,row,-1):index===0;
+    row.querySelector('[data-move="down"]').disabled=row.dataset.separator?
+      !window.ChikoSeparators.canMove(root,row,1):index===rows.length-1;
+  });
+  syncActionDirty();
+}
+function actionSnapshot(){
+  return window.ChikoEditorSnapshot(
+    ["actionName","doubleTapEnabled","actionFace"].map(id=>document.getElementById(id)),
+    routineNames.map(name=>document.querySelector('[data-routine="'+name+'"] .commands')));
+}
+function syncActionDirty(){
+  if(!routineNames.every(name=>document.querySelector('[data-routine="'+name+'"] .commands')))return;
+  actionDirty=actionBaseline===null||actionSnapshot()!==actionBaseline;
+  const button=document.getElementById("saveAction");
+  button.classList.toggle("needs-save",actionDirty);
+  window.ChikoIcons.set(button,"save",actionDirty?"Save action (unsaved changes)":"Save action");
+  updateRunButtons();
+}
+function moveCommand(routine,row,direction){
+  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
+  const rows=[...commands.children];
+  const currentIndex=rows.indexOf(row);
+  const targetIndex=currentIndex+direction;
+  if(targetIndex<0||targetIndex>=rows.length)return;
+  if(direction<0)commands.insertBefore(row,rows[targetIndex]);
+  else commands.insertBefore(rows[targetIndex],row);
+  updateRoutineNumbers(routine);
+}
+
+function setRoutineExpanded(routine,expanded){
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  [...root.children].forEach(row=>{
+    if(row.dataset.separator)row.dataset.collapsed=String(!expanded);
+    else window.ChikoSeparators.setDetailsExpanded(row,expanded);
+  });
+  updateRoutineNumbers(routine);
+}
+function initializeRoutines(){
+  const root=document.getElementById("routines");
+  flowCleanups.forEach(cleanup=>cleanup());flowCleanups=[];
+  root.replaceChildren();
+  routineNames.forEach(name=>{
+    const section=document.createElement("section");
+    section.className="routine";section.dataset.routine=name;
+    const header=document.createElement("div");header.className="routine-heading";
+    const heading=document.createElement("h3");
+    const routineLabel=name[0].toUpperCase()+name.slice(1)+" routine";
+    heading.textContent=routineLabel;
+    const headerControls=document.createElement("div");headerControls.className="routine-heading-controls";
+    const expandAll=makeCommandIconButton("expand","Expand all in "+routineLabel,
+      ()=>setRoutineExpanded(name,true));
+    const collapseAll=makeCommandIconButton("collapse","Collapse all in "+routineLabel,
+      ()=>setRoutineExpanded(name,false));
+    headerControls.append(expandAll,collapseAll);header.append(heading,headerControls);
+    const commands=document.createElement("div");commands.className="commands";
+    const flow=document.createElement("div");flow.className="editor-flow";
+    flow.appendChild(commands);
+    const addControls=document.createElement("div");
+    addControls.className="routine-add-controls";
+    const addJoint=makeCommandIconButton("addJoint","Add joint command",
+      ()=>addCommand(name,"joint"));
+    const addEyes=makeCommandIconButton("addEyes","Add eye command",
+      ()=>addCommand(name,"eyes"));
+    const addFace=makeCommandIconButton("addFace","Add saved face",
+      ()=>addCommand(name,"face"));
+    const addSeparator=makeCommandIconButton("separator","Add group separator",
+      ()=>addRoutineSeparator(name));
+    addFace.disabled=!savedFaces.some(Boolean);
+    addControls.append(addJoint,addEyes,addFace,addSeparator);
+    section.append(header,flow,addControls);root.appendChild(section);
+    flowCleanups.push(window.ChikoSeparators.linkFlow(commands,heading));
+  });
+}
+function addCommand(routine,type,command,comment){
+  const commands=document.querySelector('[data-routine="'+routine+'"] .commands');
+  if(commands.querySelectorAll(".command").length>=12){actionStatus.textContent="Each routine is limited to 12 commands.";return;}
+  if(!command)window.ChikoSeparators.expandLastGroup(commands);
+  makeCommandRow(routine,type,command,comment);
+}
+function addRoutineSeparator(routine,text){
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  if(root.querySelectorAll(".editor-separator").length>=window.ChikoSeparators.maxNotes){
+    actionStatus.textContent="Each routine is limited to 12 separators.";return;
+  }
+  window.ChikoSeparators.create(root,text,()=>updateRoutineNumbers(routine),previewCommands);
+}
+function routinePayload(name,selected){
+  const commands=selected||[...document.querySelectorAll('[data-routine="'+name+'"] .commands > .command')];
+  return commands.map(row=>{
+    if(row.dataset.type==="eyes"){
+      const target=row.querySelector(".command-content select").value;
+      return "e:"+target;
+    }
+    if(row.dataset.type==="face"){
+      const target=row.querySelector(".command-content select").value;
+      if(target==="")throw new Error("Select a saved face.");
+      return "f:"+target;
+    }
+    const fields=row.querySelectorAll(".command-content select,.command-content input[type=number],.command-content input[type=checkbox]");
+    const target=fields[0].value,angle=Number(fields[1].value),speed=Number(fields[2].value);
+    const angleLimit=jointMaxAngles[Number(target)]??90;
+    if(fields[1].value===""||fields[2].value===""||
+       !Number.isInteger(angle)||angle < -angleLimit||angle > angleLimit||
+       !Number.isInteger(speed)||speed < 1||speed > 100)
+      throw new Error("Joint angles must be within their configured limits and speeds 1 to 100.");
+    return "j:"+target+":"+angle+":"+speed+":"+(fields[3].checked?1:0);
+  }).join(";");
+}
+async function loadActions(){
+  const response=await fetch("/api/actions",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  savedActions=result.actions;
+  const list=document.getElementById("savedActions");list.replaceChildren();
+  if(!result.actions.length){list.textContent="No custom actions yet.";return result.actions;}
+  result.actions.forEach((action,index)=>{
+    const item=document.createElement("div");item.className="saved";
+    const title=document.createElement("strong");
+    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back (robot ID reserved)","front"][action.gestureFace]);
+    title.textContent=action.name+face;item.appendChild(title);
+    const controls=document.createElement("div");controls.className="action-controls";
+    const running=playback.active(index,runningActionIndex);
+    const run=makeActionIconButton(running?"stop":"run",
+      (running?"Stop ":"Run ")+action.name,()=>runAction(index));
+    run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
+    const edit=makeActionIconButton("edit","Edit "+action.name,()=>editAction(index,action));
+    const remove=makeActionIconButton("delete","Delete "+action.name,()=>deleteAction(index));
+    edit.disabled=remove.disabled=!action.canModify;
+    const copy=makeActionIconButton("copy","Copy "+action.name,()=>copyAction(action));
+    copy.disabled=savedActions.length>=MAX_ACTIONS;
+    controls.append(run,edit,copy,remove);
+    item.appendChild(controls);
+    list.appendChild(item);
+  });
+  updateRunButtons();
+  return result.actions;
+}
+function editAction(index,action){
+  let notes;
+  try{
+    notes=window.ChikoSeparators.parse(action.editorNotes, Object.fromEntries(
+      routineNames.map(name=>[name,(action[name]||[]).length])));
+  }catch(error){actionStatus.textContent="Unable to load action: "+error.message;return;}
+  showActionEditor(true);
+  editingIndex=index;document.getElementById("actionName").value=action.name;
+  const hasAvailableGesture=action.gestureFace>=0&&action.gestureFace!==4;
+  document.getElementById("actionFace").value=
+    hasAvailableGesture?String(action.gestureFace):"0";
+  setDoubleTapEnabled(hasAvailableGesture);
+  initializeRoutines();
+  routineNames.forEach(name=>window.ChikoSeparators.restore(action[name]||[],notes[name]||[],
+    (command,index)=>addCommand(name,command.type,command,window.ChikoSeparators.commentAt(notes,name,index)),
+    text=>addRoutineSeparator(name,text)));
+  document.getElementById("cancelEdit").hidden=false;
+  actionStatus.textContent=action.gestureFace===4
+    ?"Back is reserved for displaying the robot ID. Save to remove this old trigger."
+    :"Editing "+action.name;
+  actionBaseline=index<0?null:actionSnapshot();
+  syncActionDirty();
+  document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
+}
+function makeCopyName(name,names){
+  for(let copyIndex=1;copyIndex<=MAX_ACTIONS;copyIndex++){
+    const suffix=copyIndex===1?" copy":" copy "+copyIndex;
+    const candidate=name.slice(0,24-suffix.length).trimEnd()+suffix;
+    if(!names.includes(candidate))return candidate;
+  }
+  throw new Error("Unable to create a unique copy name.");
+}
+function copyAction(action){
+  if(savedActions.length>=MAX_ACTIONS){
+    actionStatus.textContent="The action list is full.";
+    return;
+  }
+  const copy={...action,name:makeCopyName(
+    action.name,savedActions.map(saved=>saved.name)),gestureFace:-1};
+  editAction(-1,copy);
+  actionStatus.textContent="Copy ready to save as "+copy.name+". Double-tap is disabled for the copy.";
+}
+function clearEditor(){
+  showActionEditor(false);
+  editingIndex=-1;document.getElementById("actionName").value="";
+  document.getElementById("actionFace").value="0";setDoubleTapEnabled(false);
+  initializeRoutines();
+  document.getElementById("cancelEdit").hidden=true;
+  actionBaseline=actionSnapshot();syncActionDirty();
+}
+function showActionEditor(show){
+  document.getElementById("actionEditorFields").hidden=!show;
+  document.getElementById("saveAction").hidden=!show;
+}
+function setDoubleTapEnabled(enabled){
+  document.getElementById("doubleTapEnabled").checked=enabled;
+  document.getElementById("actionFace").disabled=!enabled;
+}
+async function postAction(path,values){
+  const body=new URLSearchParams(values);
+  const response=await fetch(path,{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  return result;
+}
+document.getElementById("saveAction").addEventListener("click",async()=>{
+  const name=document.getElementById("actionName").value.trim();
+  if(!name){actionStatus.textContent="Enter an action name.";return;}
+  const button=document.getElementById("saveAction");
+  try{
+    const notes=window.ChikoSeparators.collect(Object.fromEntries(routineNames.map(name=>
+      [name,document.querySelector('[data-routine="'+name+'"] .commands')])));
+    const routines=Object.fromEntries(routineNames.map(name=>[name,routinePayload(name)]));
+    actionSaving=true;
+    document.getElementById("actionLibrary").inert=true;
+    document.getElementById("create-actions").inert=true;
+    updateRunButtons();
+    button.disabled=true;
+    actionStatus.textContent="Saving action...";
+    await postAction("/api/actions",{index:String(editingIndex),name,
+      gesture:document.getElementById("doubleTapEnabled").checked?
+        document.getElementById("actionFace").value:"-1",
+      ...routines,notes});
+    try{
+      await loadActions();
+      editingIndex=savedActions.findIndex(action=>action.name===name);
+      if(editingIndex<0)throw new Error("Saved action is no longer in the library.");
+      actionBaseline=actionSnapshot();syncActionDirty();
+      document.getElementById("cancelEdit").hidden=false;
+      updateRunButtons();
+      button.disabled=false;actionStatus.textContent="Action saved.";
+    }catch(error){
+      actionRefreshNeeded=true;
+      actionStatus.textContent="Action saved, but the library could not be refreshed. Reload before saving again: "+error.message;
+    }
+  }catch(error){button.disabled=false;actionStatus.textContent="Action not saved: "+error.message;}
+  finally{
+    actionSaving=false;
+    document.getElementById("actionLibrary").inert=false;
+    document.getElementById("create-actions").inert=false;
+    updateRunButtons();
+  }
+});
+document.getElementById("newAction").addEventListener("click",()=>{
+  clearEditor();showActionEditor(true);document.getElementById("cancelEdit").hidden=false;
+  actionStatus.textContent="New action.";
+  document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
+});
+document.getElementById("cancelEdit").addEventListener("click",()=>{
+  clearEditor();actionStatus.textContent="Edit cancelled.";
+});
+async function runAction(index){
+  if(playback.active(index,runningActionIndex)||playback.stopping){
+    await stopActiveAction();return;
+  }
+  if(index===editingIndex&&actionDirty){
+    actionStatus.textContent="Save the changes before playing this action.";return;
+  }
+  if(!statusFresh){
+    actionStatus.textContent="Robot status is stale or unavailable. Check the robot before starting.";return;
+  }
+  if(playback.uncertain()||runningActionIndex>=0||runningActIndex>=0){
+    actionStatus.textContent="Stop the active routine before starting another.";return;
+  }
+  const generation=playback.start(index);
+  updateRunButtons();actionStatus.textContent=playback.message;
+  try{
+    const result=await postAction("/api/actions/run",{index:String(index)});
+    playback.started(generation,result);
+  }catch(error){playback.startFailed(generation,error.message);}
+  updateRunButtons();actionStatus.textContent=playback.message;
+}
+async function previewCommands(rows){
+  if(!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0){
+    actionStatus.textContent="Check robot status and stop the active routine before playing a selection.";return;
+  }
+  let commands;
+  try{
+    if(!rows.length)throw new Error("This group has no commands.");
+    commands=routinePayload("",rows);
+  }catch(error){actionStatus.textContent="Cannot play selection: "+error.message;return;}
+  const generation=playback.start(MAX_ACTIONS);
+  updateRunButtons();actionStatus.textContent=playback.message;
+  try{
+    const result=await postAction("/api/actions/preview",{commands});
+    playback.started(generation,result);
+  }catch(error){playback.startFailed(generation,error.message);}
+  updateRunButtons();actionStatus.textContent=playback.message;
+}
+async function stopActiveAction(){
+  const generation=playback.stop();
+  updateRunButtons();actionStatus.textContent=playback.message;
+  try{
+    const result=await postAction("/api/actions/stop",{});
+    playback.stopped(generation,result);
+  }catch(error){playback.stopFailed(generation,error.message);}
+  updateRunButtons();actionStatus.textContent=playback.message;
+}
+async function resetActionPose(){
+  if(actionResetPending)return;
+  actionResetPending=true;
+  const generation=playback.reset();
+  updateRunButtons();actionStatus.textContent=playback.message;
+  try{
+    const result=await postAction("/api/actions/reset",{});
+    playback.resetAccepted(generation,result);
+  }catch(error){playback.resetFailed(generation,error.message);}
+  finally{actionResetPending=false;}
+  updateRunButtons();actionStatus.textContent=playback.message;
+}
+function updateRunButtons(){
+  document.querySelectorAll("[data-run-index]").forEach(button=>{
+    const index=Number(button.dataset.runIndex);
+    const name=button.dataset.actionName;
+    const running=playback.active(index,runningActionIndex);
+    const icon=running?"stop":"run";
+    button.dataset.action=icon;
+    button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
+    button.title=(running?"Stop ":"Run ")+name;
+    button.innerHTML=window.ChikoIcons.svg(icon);
+    button.disabled=!running&&((index===editingIndex&&actionDirty)||!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0);
+  });
+  const button=document.getElementById("runEditedAction");
+  const running=!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  const icon=running?"stop":"play";
+  button.dataset.icon=icon;
+  window.ChikoIcons.set(button,icon,running?"Stop active routine":actionDirty?"Save changes before playing":"Play saved action");
+  button.disabled=!running&&(editingIndex<0||actionDirty||actionSaving||actionRefreshNeeded||!statusFresh);
+  document.getElementById("resetActionPose").disabled=actionResetPending;
+  document.querySelectorAll(".editor-preview").forEach(control=>{
+    const group=control.closest(".editor-separator");
+    control.disabled=actionSaving||!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0||
+      Boolean(group&&!window.ChikoSeparators.groupRows(group.parentElement,group).length);
+  });
+}
+document.getElementById("runEditedAction").addEventListener("click",()=>{
+  if(!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0)stopActiveAction();
+  else runAction(editingIndex);
+});
+document.getElementById("resetActionPose").addEventListener("click",resetActionPose);
+async function updateActionStatus(){
+  try{
+    const response=await fetch("/api/actions/status",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    const previousActionIndex=runningActionIndex;
+    const previousActIndex=runningActIndex;
+    const wasUncertain=playback.uncertain();
+    runningActionIndex=result.runningIndex;
+    runningActIndex=result.runningActIndex;
+    statusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000;
+    playback.observe(Number(result.lastSeen),runningActionIndex,runningActIndex);
+    updateRunButtons();
+    if(actionSaving||actionRefreshNeeded)return;
+    if(playback.message){actionStatus.textContent=playback.message;return;}
+    if(!statusFresh){actionStatus.textContent="Robot status is stale or unavailable. Check the robot; Stop is still available.";return;}
+    if(runningActionIndex>=0)actionStatus.textContent="An action is running. Select Stop to run its Exit routine.";
+    else if(runningActIndex>=0)actionStatus.textContent="An Act is running. Stop it from Acts or the Playground.";
+    else if(previousActionIndex>=0||wasUncertain)actionStatus.textContent="Action stopped.";
+    else if(previousActIndex>=0)actionStatus.textContent="Act finished.";
+  }catch(error){
+    statusFresh=false;updateRunButtons();
+    if(!actionSaving&&!actionRefreshNeeded)
+      actionStatus.textContent=(playback.message?playback.message+" ":"")+"Unable to check action status: "+error.message;
+  }
+}
+async function deleteAction(index){
+  if(!confirm("Delete this action?"))return;
+  try{
+    await postAction("/api/actions/delete",{index:String(index)});
+    if(editingIndex===index)clearEditor();
+    else if(editingIndex>index)editingIndex--;
+    await loadActions();actionStatus.textContent="Action deleted.";
+  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
+}
+initializeRoutines();
+actionBaseline=actionSnapshot();syncActionDirty();
+document.getElementById("create-actions").addEventListener("input",syncActionDirty);
+document.getElementById("create-actions").addEventListener("change",syncActionDirty);
+document.getElementById("doubleTapEnabled").addEventListener("change",event=>{
+  document.getElementById("actionFace").disabled=!event.target.checked;
+});
+document.getElementById("applyGlobalSpeedScale").addEventListener("click",()=>{
+  const scale=Number(document.getElementById("globalSpeedScale").value);
+  if(!Number.isInteger(scale)||scale<10||scale>200){
+    actionStatus.textContent="Speed scale must be between 10% and 200%.";
+    return;
+  }
+  const jointCommands=document.querySelectorAll('.command[data-type="joint"]');
+  if(!jointCommands.length){
+    actionStatus.textContent="Add joint commands before applying a speed scale.";
+    return;
+  }
+  jointCommands.forEach(command=>{
+    const speedInput=command.querySelectorAll('.command-content input[type="number"]')[1];
+    speedInput.value=String(Math.max(1,Math.min(100,
+      Math.round(Number(speedInput.value)*scale/100))));
+  });
+  routineNames.forEach(updateRoutineNumbers);
+  actionStatus.textContent="Scaled "+jointCommands.length+" joint command(s) by "+scale+"%.";
+});
+async function loadJointAngleLimits(){
+  const response=await fetch("/api/settings",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(!Array.isArray(result.jointMaxAngles)||result.jointMaxAngles.length!==4||
+     result.jointMaxAngles.some(limit=>!Number.isInteger(limit)||limit<0||limit>90))
+    throw new Error("invalid joint angle limits from robot");
+  jointMaxAngles=result.jointMaxAngles;
+  document.querySelectorAll('.command[data-type="joint"]').forEach(command=>{
+    const fields=command.querySelectorAll(".command-content select,.command-content input[type=number]");
+    const limit=jointMaxAngles[Number(fields[0].value)]??90;
+    fields[1].min=String(-limit);fields[1].max=String(limit);
+    fields[1].parentElement.firstChild.textContent="Angle (-"+limit+" to "+limit+")";
+  });
+}
+async function initializeActionsPage(){
+  try{
+    await loadJointAngleLimits();
+  }catch(error){
+    actionStatus.textContent="Unable to load joint angle limits: "+error.message;
+  }
+  try{
+    const faceResponse=await fetch("/api/faces",{cache:"no-store"});
+    const faceResult=await faceResponse.json();
+    if(!faceResponse.ok)throw new Error(faceResult.error||("HTTP "+faceResponse.status));
+    savedFaces=faceResult.faces;
+    initializeRoutines();
+  }catch(error){
+    actionStatus.textContent="Unable to load faces: "+error.message;
+  }
+  try{
+    const actions=await loadActions();
+    const editParameter=new URLSearchParams(location.search).get("edit");
+    if(editParameter!==null){
+      const editIndex=Number(editParameter);
+      if(Number.isInteger(editIndex)&&editIndex>=0&&editIndex<actions.length)
+        editAction(editIndex,actions[editIndex]);
+    }
+  }catch(error){
+    document.getElementById("savedActions").textContent="Unable to load actions: "+error.message;
+  }
+}
+initializeActionsPage();
+updateActionStatus();setInterval(updateActionStatus,2000);
+</script></body></html>

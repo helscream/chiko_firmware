@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 40">
+  <style>
+    text { fill: #1b2a38; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    @media (prefers-color-scheme: dark) { text { fill: #edf7f8; } }
+  </style>
+  <text id="title" x="0" y="30" font-size="30" font-weight="850" letter-spacing="-1.8">Chiko<tspan font-weight="400">Bot</tspan></text>
+</svg>

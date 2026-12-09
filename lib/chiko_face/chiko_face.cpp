@@ -17,8 +17,6 @@
 
 U8G2 _display;
      
-static std::deque<std::string> message_log;
-
 volatile FaceEmoji CURRENT_FACE_EMOJI = NORMAL;
 
 
@@ -69,6 +67,7 @@ static bool u8g2_initialized = false;
 // - clear: If true, clears the display before printing.
 void facePrint(const std::string &message, uint8_t font_size, bool clear) {
   if (!u8g2_initialized) return;
+  static std::deque<std::string> message_log;
   static std::string line_buffer = ""; // Buffer for the current line being built
   size_t start = 0;
   // Process the message, splitting on '\n' and scrolling as needed

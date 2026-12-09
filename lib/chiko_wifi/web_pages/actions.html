@@ -74,7 +74,7 @@ border-radius:14px;background:#8c3342;color:#fff;font:inherit;font-weight:700}
 <div id="savedActions">Loading...</div>
 </section>
 <p>Build Enter, Loop, and Exit routines from joint movements and eye directions. Loop repeats until you stop the action. Blocking joint commands wait for all joints to finish.</p>
-<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Only one action can use each face.</p>
+<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Back is reserved for displaying the robot ID.</p>
 <section class="creator" id="create-actions"><h2>Create or edit action</h2>
 <label for="actionName">Action name</label><input id="actionName" maxlength="24"
 pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
@@ -83,7 +83,7 @@ Enable double-tap trigger</label>
 <label for="actionFace">Double-tap face</label>
 <select id="actionFace" disabled><option value="0">Top</option>
 <option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
-<option value="4">Back</option><option value="5">Front</option></select>
+<option value="4" disabled>Back (robot ID)</option><option value="5">Front</option></select>
 <div class="editor-tools">
 <button id="expandAllCommands" class="small" type="button">Expand all</button>
 <button id="collapseAllCommands" class="small" type="button">Collapse all</button>
@@ -334,7 +334,7 @@ async function loadActions(){
   result.actions.forEach((action,index)=>{
     const item=document.createElement("div");item.className="saved";
     const title=document.createElement("strong");
-    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back","front"][action.gestureFace]);
+    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back (robot ID reserved)","front"][action.gestureFace]);
     title.textContent=action.name+face;item.appendChild(title);
     const controls=document.createElement("div");controls.className="action-controls";
     const running=runningActionIndex===index;
@@ -353,14 +353,17 @@ async function loadActions(){
 }
 function editAction(index,action){
   editingIndex=index;document.getElementById("actionName").value=action.name;
+  const hasAvailableGesture=action.gestureFace>=0&&action.gestureFace!==4;
   document.getElementById("actionFace").value=
-    action.gestureFace>=0?String(action.gestureFace):"0";
-  setDoubleTapEnabled(action.gestureFace>=0);
+    hasAvailableGesture?String(action.gestureFace):"0";
+  setDoubleTapEnabled(hasAvailableGesture);
   initializeRoutines();
   routineNames.forEach(name=>(action[name]||[]).forEach(command=>
     addCommand(name,command.type,command)));
   document.getElementById("cancelEdit").hidden=false;
-  actionStatus.textContent="Editing "+action.name;
+  actionStatus.textContent=action.gestureFace===4
+    ?"Back is reserved for displaying the robot ID. Save to remove this old trigger."
+    :"Editing "+action.name;
   document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
 }
 function makeCopyName(name,names){
