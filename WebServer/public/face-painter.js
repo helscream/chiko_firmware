@@ -1111,6 +1111,7 @@
         const button = layerButton(icon, `${label} (slot ${index + 1})`, handler);
         if (!window.ChikoIcons) button.textContent = label;
         button.dataset.slot = String(index); button.dataset.action = action;
+        button.dataset.hoverIcon = icon;
         button.disabled = storagePending || disabled;
         if (!button.disabled && button.dataset.slot === focusSlot && action === focusAction) restoreFocus = button;
         actions.appendChild(button);

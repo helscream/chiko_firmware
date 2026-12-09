@@ -62,6 +62,10 @@ border:1px solid var(--border);border-radius:12px;background:var(--control);colo
 stroke-linecap:round;stroke-linejoin:round}
 .icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
 .icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
+.playground-spinner{display:block;width:20px;height:20px;border:2px solid currentColor;
+border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
+@keyframes playground-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}}
 .face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
 .face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
 stroke-linecap:round;stroke-linejoin:round}
@@ -150,10 +154,14 @@ let runningFaceIndex=-1;
 let pendingFaceIndex=-1;
 let faceStatusFresh=false;
 let faceStatusChecked=false;
+let faceStatusLastSeen=0;
 let faceSyncAvailable=false;
 let faceRefreshSequence=0;
 let actionStopRequested=false;
 let stopRequestedType="";
+let pendingRoutine=null;
+let pendingFaceCommand=null;
+let actionStatusLastSeen=0;
 let playgroundActions=[];
 let playgroundActs=[];
 let playgroundFaces=[];
@@ -179,6 +187,17 @@ function makeActionIconButton(action,label,handler){
   button.innerHTML=window.ChikoIcons.svg(action);
   button.addEventListener("click",handler);
   return button;
+}
+function showPlaygroundButtonWaiting(button,label){
+  button.dataset.action="waiting";
+  button.setAttribute("aria-label",label);
+  button.title=label;
+  button.innerHTML='<span class="playground-spinner" aria-hidden="true"></span>';
+  button.disabled=true;
+}
+function canStartPlaygroundFace(face){
+  return faceStatusFresh&&!facePlayback.uncertain()&&runningFaceIndex<0&&
+    pendingFaceIndex<0&&!pendingFaceCommand&&Boolean(face&&face.synced);
 }
 async function move(direction){
   statusText.textContent="Sending command...";
@@ -532,7 +551,16 @@ async function loadPlaygroundActions(){
   }
 }
 async function runPlaygroundAction(index){
+  if(pendingRoutine)return;
   if(index===runningActionIndex)return stopActivePlaygroundAction();
+  if(runningActionIndex>=0||runningActIndex>=0){
+    actionStatus.textContent="Stop the active routine before starting another.";
+    return;
+  }
+  pendingRoutine={type:"action",index,phase:"start",startedAt:Date.now(),
+    lastSeen:actionStatusLastSeen};
+  updatePlaygroundActionButtons();
+  updatePlaygroundActButtons();
   try{
     const response=await fetch("/api/actions/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -543,10 +571,24 @@ async function runPlaygroundAction(index){
     actionStopRequested=Boolean(result.stopping);
     stopRequestedType=result.stopping?"action":"";
     await refreshPlaygroundActionStatus();
-  }catch(error){actionStatus.textContent="Action failed: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actionStatus.textContent="Action failed: "+error.message;
+  }
 }
 async function runPlaygroundAct(index){
+  if(pendingRoutine)return;
   if(index===runningActIndex)return stopActivePlaygroundAction();
+  if(runningActionIndex>=0||runningActIndex>=0){
+    actStatus.textContent="Stop the active routine before starting another.";
+    return;
+  }
+  pendingRoutine={type:"act",index,phase:"start",startedAt:Date.now(),
+    lastSeen:actionStatusLastSeen};
+  updatePlaygroundActionButtons();
+  updatePlaygroundActButtons();
   try{
     const response=await fetch("/api/acts/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -557,9 +599,22 @@ async function runPlaygroundAct(index){
     actionStopRequested=Boolean(result.stopping);
     stopRequestedType=result.stopping?"act":"";
     await refreshPlaygroundActionStatus();
-  }catch(error){actStatus.textContent="Act failed: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actStatus.textContent="Act failed: "+error.message;
+  }
 }
 async function stopActivePlaygroundAction(){
+  const activeType=runningActIndex>=0?"act":"action";
+  const activeIndex=activeType==="act"?runningActIndex:runningActionIndex;
+  if(activeIndex>=0){
+    pendingRoutine={type:activeType,index:activeIndex,phase:"stop",startedAt:Date.now(),
+      lastSeen:actionStatusLastSeen};
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+  }
   try{
     const response=await fetch("/api/actions/stop",{method:"POST"});
     const result=await response.json().catch(()=>({}));
@@ -571,23 +626,40 @@ async function stopActivePlaygroundAction(){
       else actionStatus.textContent="Stopping active action...";
       await refreshPlaygroundActionStatus();
     }else{
+      pendingRoutine=null;
+      updatePlaygroundActionButtons();
+      updatePlaygroundActButtons();
       actionStopRequested=false;
       stopRequestedType="";
       actionStatus.textContent="No active action; stopping movement.";
       await move("stop");
     }
-  }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actionStatus.textContent="Unable to stop action: "+error.message;
+  }
 }
 function updatePlaygroundActionButtons(){
   actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
     const index=Number(button.dataset.runIndex);
     const name=button.dataset.actionName;
     const running=index===runningActionIndex;
+    const waiting=pendingRoutine&&pendingRoutine.type==="action"&&
+      pendingRoutine.index===index;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingRoutine.phase==="stop"?"Stopping ":"Starting ")+name+"...");
+      return;
+    }
     const type=running?"stop":"run";
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
     button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=pendingRoutine!==null||(!running&&
+      (runningActionIndex>=0||runningActIndex>=0));
   });
 }
 function updatePlaygroundActButtons(){
@@ -595,11 +667,20 @@ function updatePlaygroundActButtons(){
     const index=Number(button.dataset.runActIndex);
     const name=button.dataset.actName;
     const running=index===runningActIndex;
+    const waiting=pendingRoutine&&pendingRoutine.type==="act"&&
+      pendingRoutine.index===index;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingRoutine.phase==="stop"?"Stopping ":"Starting ")+name+"...");
+      return;
+    }
     const type=running?"stop":"run";
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
     button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=pendingRoutine!==null||(!running&&
+      (runningActionIndex>=0||runningActIndex>=0));
   });
 }
 function updatePlaygroundFaceButtons(){
@@ -608,15 +689,20 @@ function updatePlaygroundFaceButtons(){
     const slot=Number(button.dataset.faceSlot);
     const face=playgroundFaces.find(item=>item.slot===slot);
     const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
+    const waiting=pendingFaceCommand&&pendingFaceCommand.slot===slot;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingFaceCommand.phase==="stop"?"Stopping ":"Starting ")+
+        (face?face.name:"face")+"...");
+      return;
+    }
     const type=running?"stop":"run";
     const label=(running?"Stop ":"Play ")+(face?face.name:"face");
     button.dataset.action=type;
     button.setAttribute("aria-label",label);
     button.title=label;
     button.innerHTML=window.ChikoIcons.svg(type);
-    button.disabled=!running&&(!faceStatusFresh||facePlayback.uncertain()||
-      runningFaceIndex>=0||pendingFaceIndex>=0||runningActionIndex>=0||
-      runningActIndex>=0||!face||!face.synced);
+    button.disabled=!running&&!canStartPlaygroundFace(face);
   });
 }
 async function refreshPlaygroundActionStatus(){
@@ -626,6 +712,26 @@ async function refreshPlaygroundActionStatus(){
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     runningActionIndex=result.runningIndex;
     runningActIndex=result.runningActIndex;
+    const lastSeen=Number(result.lastSeen)||0;
+    let routineTransitionTimedOut=false;
+    let timedOutRoutineType="";
+    if(pendingRoutine){
+      const activeIndex=pendingRoutine.type==="action"?
+        runningActionIndex:runningActIndex;
+      const idle=runningActionIndex<0&&runningActIndex<0;
+      const updatedAfterCommand=lastSeen>=pendingRoutine.startedAt&&
+        lastSeen>pendingRoutine.lastSeen;
+      const settled=pendingRoutine.phase==="start"?
+        activeIndex===pendingRoutine.index||(idle&&updatedAfterCommand):
+        idle&&lastSeen>=pendingRoutine.startedAt;
+      if(settled)pendingRoutine=null;
+      else if(Date.now()-pendingRoutine.startedAt>=15000){
+        timedOutRoutineType=pendingRoutine.type;
+        pendingRoutine=null;
+        routineTransitionTimedOut=true;
+      }
+    }
+    actionStatusLastSeen=lastSeen;
     updatePlaygroundActionButtons();
     updatePlaygroundActButtons();
     updatePlaygroundFaceButtons();
@@ -647,9 +753,21 @@ async function refreshPlaygroundActionStatus(){
       actionStopRequested=false;
       stopRequestedType="";
     }
+    if(routineTransitionTimedOut){
+      const status=timedOutRoutineType==="act"?actStatus:actionStatus;
+      status.textContent="Playback status did not update. Check the robot.";
+    }
     return runningActionIndex;
   }catch(error){
     actionStatus.textContent="Unable to check action status: "+error.message;
+    if(pendingRoutine&&Date.now()-pendingRoutine.startedAt>=15000){
+      const type=pendingRoutine.type;
+      pendingRoutine=null;
+      updatePlaygroundActionButtons();
+      updatePlaygroundActButtons();
+      (type==="act"?actStatus:actionStatus).textContent=
+        "Playback status is unavailable. Check the robot.";
+    }
     return null;
   }
 }
@@ -664,6 +782,7 @@ async function loadPlaygroundFaces(){
     const wasFresh=faceStatusFresh;
     playgroundFaces=result.faces.filter(Boolean);
     faceSyncAvailable=true;
+    faceStatusLastSeen=Number(result.lastSeen)||0;
     const hasFaceStatus=Number.isInteger(result.runningFaceIndex)&&
       Number.isInteger(result.pendingFaceIndex);
     faceStatusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000&&
@@ -671,6 +790,23 @@ async function loadPlaygroundFaces(){
     if(hasFaceStatus){
       runningFaceIndex=result.runningFaceIndex;
       pendingFaceIndex=result.pendingFaceIndex;
+    }
+    let faceTransitionTimedOut=false;
+    if(pendingFaceCommand){
+      const {slot,phase,startedAt}=pendingFaceCommand;
+      const updatedAfterCommand=faceStatusLastSeen>=startedAt&&
+        faceStatusLastSeen>pendingFaceCommand.lastSeen;
+      const idle=runningFaceIndex<0&&pendingFaceIndex<0;
+      const settled=faceStatusFresh&&(phase==="start"?
+        runningFaceIndex===slot||(idle&&updatedAfterCommand):
+        idle&&faceStatusLastSeen>=startedAt);
+      const otherFaceRunning=faceStatusFresh&&phase==="start"&&runningFaceIndex>=0&&
+        runningFaceIndex!==slot;
+      if(settled||otherFaceRunning)pendingFaceCommand=null;
+      else if(Date.now()-startedAt>=15000){
+        pendingFaceCommand=null;
+        faceTransitionTimedOut=true;
+      }
     }
     if(faceStatusFresh)
       facePlayback.observe(Number(result.lastSeen),runningFaceIndex,pendingFaceIndex);
@@ -707,6 +843,9 @@ async function loadPlaygroundFaces(){
     else if(faceStatusFresh&&document.getElementById("faceStatus").textContent.startsWith(
         "Robot face status is unavailable or stale."))
       document.getElementById("faceStatus").textContent="";
+    if(faceTransitionTimedOut)
+      document.getElementById("faceStatus").textContent=
+        "Face playback status did not update. Check the robot.";
     faceStatusChecked=true;
     const focusedButton=focusedSlot===undefined?null:
       list.querySelector('[data-face-slot="'+focusedSlot+'"]');
@@ -715,6 +854,10 @@ async function loadPlaygroundFaces(){
     if(sequence!==faceRefreshSequence)return;
     faceSyncAvailable=false;
     faceStatusFresh=false;
+    if(pendingFaceCommand&&Date.now()-pendingFaceCommand.startedAt>=15000){
+      pendingFaceCommand=null;
+      updatePlaygroundFaceButtons();
+    }
     if(!playgroundFaces.length)list.textContent="Unable to load faces: "+error.message;
     list.querySelectorAll(".face-sync-icon").forEach(icon=>{
       icon.classList.remove("synced");
@@ -735,12 +878,14 @@ async function sendPlaygroundFace(path,values){
 async function runPlaygroundFace(slot){
   const status=document.getElementById("faceStatus");
   const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
-  if(!running&&(!faceStatusFresh||facePlayback.uncertain()||runningFaceIndex>=0||
-      pendingFaceIndex>=0||runningActionIndex>=0||runningActIndex>=0||
-      !playgroundFaces.find(face=>face.slot===slot)?.synced)){
+  const face=playgroundFaces.find(item=>item.slot===slot);
+  if(!running&&!canStartPlaygroundFace(face)){
     status.textContent="Check robot status and face synchronization before starting.";
     return;
   }
+  pendingFaceCommand={slot,phase:running?"stop":"start",startedAt:Date.now(),
+    lastSeen:faceStatusLastSeen};
+  updatePlaygroundFaceButtons();
   const generation=running?facePlayback.stop():facePlayback.start(slot);
   status.textContent=facePlayback.message;
   updatePlaygroundFaceButtons();
@@ -750,10 +895,12 @@ async function runPlaygroundFace(slot){
     if(running)facePlayback.stopped(generation,result);
     else facePlayback.started(generation,result);
   }catch(error){
+    pendingFaceCommand=null;
     if(running)facePlayback.stopFailed(generation,error.message);
     else facePlayback.startFailed(generation,error.message);
   }
   status.textContent=facePlayback.message||"";
+  updatePlaygroundFaceButtons();
   await loadPlaygroundFaces();
 }
 loadPlaygroundFaces();

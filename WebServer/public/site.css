@@ -169,7 +169,7 @@ svg.inline-icon {
 #chiko-battery {
   --battery-fill: var(--battery-green);
   --battery-bolt-fill: #fff;
-  --battery-bolt-stroke: #16303d;
+  --battery-bolt-stroke: #fff;
 }
 #chiko-battery[data-level="low"] { --battery-fill: var(--battery-yellow); color: var(--battery-yellow-outline); }
 #chiko-battery[data-level="critical"] { --battery-fill: var(--battery-red); color: var(--battery-red); }
@@ -204,8 +204,8 @@ svg.inline-icon {
   mask-image: url("/assets/icons/expand.svg");
 }
 
-body main button:is([data-icon="stop"], [data-icon="exit"], [data-icon="delete"], [data-icon="clear"],
-  [data-action="stop"], [data-action="delete"], [data-action="remove"], [data-direction="stop"], .danger),
+body main button:is([data-icon="stop"], [data-icon="exit"], [data-icon="clear"],
+  [data-action="stop"], [data-direction="stop"], .danger),
 #chiko-account-bar #chiko-joints[data-intent="danger"],
 #chiko-auth-gate button[data-intent="danger"] {
   border-color: var(--intent-danger); background: var(--intent-danger); color: #fff;
@@ -217,6 +217,16 @@ body main button:is([data-icon="add"], [data-icon="new"], [data-icon="copy"], [d
 #chiko-auth-gate button[data-intent="positive"],
 #chiko-auth-gate #chiko-login button[data-intent="positive"] {
   border-color: var(--intent-positive); background: var(--intent-positive); color: #fff;
+}
+body main button:is([data-icon="play"], [data-action="run"], [data-hover-icon="run"]),
+body main button:is([data-icon="edit"], [data-action="edit"], [data-hover-icon="edit"]),
+body main button:is([data-icon="new"], [data-icon="add"], [data-icon="addFace"],
+  [data-action="create"], [data-action^="add"], [data-hover-icon="new"]),
+body main button:is([data-icon="delete"], [data-action="delete"], [data-action="remove"],
+  [data-hover-icon="delete"]),
+#chiko-account-bar button[data-icon="addRobot"] {
+  transition: background-color .24s ease, border-color .24s ease, color .24s ease,
+    box-shadow .24s ease, transform .24s cubic-bezier(.2, .8, .2, 1);
 }
 .editor-separator {
   display: flex; align-items: center; gap: 6px; margin: 14px 0;
@@ -372,7 +382,32 @@ body main:is(.actions, .acts) select:disabled {
   opacity: .6; cursor: not-allowed;
 }
 body main:is(.actions, .acts) button:not(:disabled):hover {
-  box-shadow: 0 0 0 2px var(--control-active);
+  border-color: var(--primary); background: var(--control-active); color: var(--text);
+  box-shadow: 0 0 0 2px var(--control-active); transform: translateY(-1px);
+}
+body main button:is([data-icon="play"], [data-action="run"],
+  [data-hover-icon="run"]):not(:disabled):not([aria-pressed="true"]):hover {
+  border-color: var(--intent-positive); background: var(--intent-positive); color: #fff;
+  box-shadow: 0 5px 14px #126d5040; transform: translateY(-2px) scale(1.06);
+}
+body main button:is([data-icon="edit"], [data-action="edit"], [data-hover-icon="edit"]):not(:disabled):hover {
+  border-color: var(--battery-yellow-outline); background: var(--battery-yellow);
+  color: #16303d; box-shadow: 0 5px 14px #d2960040;
+  transform: translateY(-2px) scale(1.06);
+}
+body main button:is([data-icon="new"], [data-icon="add"], [data-icon="addFace"],
+  [data-action="create"], [data-action^="add"], [data-hover-icon="new"]):not(:disabled):hover,
+#chiko-account-bar button[data-icon="addRobot"]:not(:disabled):hover {
+  border-color: var(--battery-green); background: var(--battery-green);
+  color: var(--primary-text); box-shadow: 0 5px 14px #15946640;
+  transform: translateY(-2px) scale(1.06);
+}
+body main button:is([data-icon="stop"], [data-icon="exit"], [data-icon="clear"],
+  [data-action="stop"], [data-direction="stop"], .danger, .stop,
+  [data-icon="delete"], [data-action="delete"], [data-action="remove"],
+  [data-hover-icon="delete"]):not(:disabled):hover {
+  border-color: var(--intent-danger); background: var(--intent-danger); color: #fff;
+  box-shadow: 0 5px 14px #a42f4340; transform: translateY(-2px) scale(1.06);
 }
 body main.acts .panel {
   border: 1px solid var(--border-subtle); border-radius: 20px;
@@ -380,6 +415,15 @@ body main.acts .panel {
 }
 @media (prefers-reduced-motion: reduce) {
   body main:is(.actions, .acts) :is(input:not([type="checkbox"]), select) { transition: none; }
+  body main button:is([data-icon="play"], [data-action="run"], [data-hover-icon="run"],
+    [data-icon="edit"], [data-action="edit"], [data-hover-icon="edit"],
+    [data-icon="new"], [data-icon="add"], [data-icon="addFace"], [data-action="create"],
+    [data-action^="add"], [data-hover-icon="new"], [data-icon="delete"],
+    [data-action="delete"], [data-action="remove"], [data-hover-icon="delete"]):hover,
+  #chiko-account-bar button[data-icon="addRobot"]:hover {
+    transform: none;
+  }
+  body main:is(.actions, .acts) button:not(:disabled):hover { transform: none; }
 }
 body main button:is([data-icon="save"], [data-intent="proceed"]),
 body main #playgroundControlsSettings > button[data-icon="save"],
@@ -421,7 +465,7 @@ body main.playground { width: min(100%, 1200px); }
 .playground-library .custom:first-child { margin-top: 0; }
 .joint-grid { display: grid; gap: 14px; }
 .joint-grid .joint { margin: 0; min-width: 0; }
-.danger, .stop, .icon-button.delete, .command-remove,
+.danger, .stop,
 .power-button:not(.enabled) { color: #fff; }
 input, select { max-width: 100%; }
 
@@ -442,6 +486,10 @@ input, select { max-width: 100%; }
   .command-content, .step-content { grid-template-columns: 1fr !important; }
   .command-content > *, .step-content > * { grid-column: 1 / -1; min-width: 0; }
   .fields { grid-template-columns: minmax(0, 1fr) !important; }
+}
+body main:is(.actions, .acts) button {
+  border-color: var(--border); background: var(--control); color: var(--text);
+  box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; scroll-behavior: auto !important; }

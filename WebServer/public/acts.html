@@ -33,7 +33,7 @@ button{min-height:44px;padding:9px 12px;border:1px solid var(--border);border-ra
 background:var(--control);color:var(--text);font:inherit;font-weight:700;cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}.toolbar{display:flex;gap:8px;flex-wrap:wrap}
 .toolbar button{flex:1}.primary{background:var(--primary);color:var(--primary-text);border-color:var(--primary)}
-.danger{background:var(--danger)}.saved{display:flex;align-items:center;justify-content:space-between;
+.saved{display:flex;align-items:center;justify-content:space-between;
 gap:12px;padding:12px 0;border-bottom:1px solid var(--border-subtle)}.saved strong{overflow-wrap:anywhere}
 .saved small{display:block;color:var(--muted);margin-top:3px}.saved-controls{display:flex;gap:7px;flex:none}
 .icon-button{display:grid;place-items:center;width:42px;height:42px;min-height:42px;padding:8px}
@@ -171,7 +171,7 @@ function makeStep(step,comment){
     if(index<rows.length-1)stepRoot.insertBefore(rows[index+1],row);updateStepSummaries();
   });down.dataset.move="down";
   const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
-  remove.classList.add("danger");controls.append(up,down,remove);
+  controls.append(up,down,remove);
   content.append(actionLabel,faceLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
   if(!step)window.ChikoSeparators.expandLastGroup(stepRoot);
   row.append(summary,content);stepRoot.appendChild(row);
