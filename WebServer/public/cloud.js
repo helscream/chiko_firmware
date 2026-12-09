@@ -1,14 +1,15 @@
 (function () {
   const nativeFetch = window.fetch.bind(window);
   const defaultSettings = {
-    timezoneOffsetMinutes: 0,
-    daylightOffsetMinutes: 0,
+    timezoneOffsetMinutes: 60,
+    daylightOffsetMinutes: 60,
     batteryMinVoltage: 3.3,
     maxJointSpeedDegreesPerSecond: 300,
     jointMaxAngles: [90, 90, 90, 90],
     powerButtonStopEnabled: true,
     powerButtonSleepEnabled: true,
-    powerButtonHoldSeconds: 8,
+    powerButtonOffHoldSeconds: 3,
+    powerButtonOnHoldSeconds: 1,
     servoIdleSeconds: 30,
   };
   const defaultButtons = [
@@ -360,7 +361,15 @@
   }
 
   function getSettings(config) {
-    return { ...defaultSettings, ...(config.settings || {}) };
+    const { powerButtonHoldSeconds, ...storedSettings } = config.settings || {};
+    return {
+      ...defaultSettings,
+      ...storedSettings,
+      powerButtonOffHoldSeconds: storedSettings.powerButtonOffHoldSeconds ??
+        powerButtonHoldSeconds ?? defaultSettings.powerButtonOffHoldSeconds,
+      powerButtonOnHoldSeconds: storedSettings.powerButtonOnHoldSeconds ??
+        defaultSettings.powerButtonOnHoldSeconds,
+    };
   }
 
   async function getConfig() {
@@ -855,6 +864,39 @@
       const config = await getConfig();
       const state = await getState();
       const settings = getSettings(config);
+      const requireAdminOnlineRobot = async () => {
+        const access = await getAccess();
+        if (access.role !== "admin") throw new Error("Administrator access is required.");
+        const lastSeen = Number(state.lastSeen || 0);
+        if (!lastSeen || Date.now() - lastSeen >= 45000)
+          throw new Error("Connect to the robot before using this control.");
+      };
+      if (path === "/api/device/power-off" && method === "POST") {
+        await requireAdminOnlineRobot();
+        return jsonResponse(await sendCommand({ type: "powerOff" }, undefined, ticket), 202);
+      }
+      if (path === "/api/device/reboot" && method === "POST") {
+        await requireAdminOnlineRobot();
+        return jsonResponse(await sendCommand({ type: "reboot" }, undefined, ticket), 202);
+      }
+      if (path === "/api/settings/reset" && method === "POST") {
+        await requireAdminOnlineRobot();
+        await saveConfigPart("settings", {
+          robotName: "CHIKO_AP",
+          servoIdleSeconds: 30,
+          timezoneOffsetMinutes: 60,
+          daylightOffsetMinutes: 60,
+          batteryMinVoltage: 3.3,
+          maxJointSpeedDegreesPerSecond: 300,
+          jointMaxAngles: [90, 90, 90, 90],
+          powerButtonStopEnabled: true,
+          powerButtonSleepEnabled: true,
+          powerButtonOffHoldSeconds: 3,
+          powerButtonOnHoldSeconds: 1,
+        });
+        await sendCommand({ type: "resetSettings" }, undefined, ticket);
+        return jsonResponse({ ok: true }, 202);
+      }
       if (path === "/api/faces" && method === "GET") {
         const access = await getAccess();
         const meta = (await root.child("faceMeta").once("value")).val() || {};
@@ -1162,7 +1204,8 @@
           jointMaxAngles,
           powerButtonStopEnabled: form.powerButtonStopEnabled === "1",
           powerButtonSleepEnabled: form.powerButtonSleepEnabled === "1",
-          powerButtonHoldSeconds: Number(form.powerButtonHoldSeconds),
+          powerButtonOffHoldSeconds: Number(form.powerButtonOffHoldSeconds),
+          powerButtonOnHoldSeconds: Number(form.powerButtonOnHoldSeconds),
         };
         if (state.servoIdleVersion !== 1 &&
             (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
@@ -1185,9 +1228,12 @@
             !Number.isInteger(nextSettings.maxJointSpeedDegreesPerSecond) ||
             nextSettings.maxJointSpeedDegreesPerSecond < 100 ||
             nextSettings.maxJointSpeedDegreesPerSecond > 720 ||
-            !Number.isInteger(nextSettings.powerButtonHoldSeconds) ||
-            nextSettings.powerButtonHoldSeconds < 1 ||
-            nextSettings.powerButtonHoldSeconds > 30) {
+            !Number.isInteger(nextSettings.powerButtonOffHoldSeconds) ||
+            nextSettings.powerButtonOffHoldSeconds < 1 ||
+            nextSettings.powerButtonOffHoldSeconds > 30 ||
+            !Number.isInteger(nextSettings.powerButtonOnHoldSeconds) ||
+            nextSettings.powerButtonOnHoldSeconds < 1 ||
+            nextSettings.powerButtonOnHoldSeconds > 30) {
           return errorResponse("One or more settings are invalid.", 400);
         }
         await saveConfigPart("settings", nextSettings);
@@ -1228,7 +1274,8 @@
     const method = (init && init.method || "GET").toUpperCase();
     if (method === "POST" && ["/api/actions/run", "/api/acts/run",
       "/api/actions/preview", "/api/acts/preview",
-      "/api/actions/stop", "/api/actions/reset", "/api/faces/run", "/api/faces/stop"].includes(url.pathname)) {
+      "/api/actions/stop", "/api/actions/reset", "/api/faces/run", "/api/faces/stop",
+      "/api/device/power-off", "/api/device/reboot", "/api/settings/reset"].includes(url.pathname)) {
       const before = commandEnqueueBarrier;
       let release;
       const done = new Promise((resolve) => { release = resolve; });

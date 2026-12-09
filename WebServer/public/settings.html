@@ -132,12 +132,26 @@
       <section class="setting-card">
         <div class="setting-kicker">Controls</div>
         <h2>Power button</h2>
-        <p>Choose what happens when the robot's power button is pressed.</p>
+        <p>Configure the separate holds for powering off and powering on after deep sleep.</p>
         <label class="check"><input name="powerButtonStopEnabled" type="checkbox"> Stop active routines when pressed</label>
-        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable long-press sleep</label>
-        <label>Hold duration (seconds)
-          <input name="powerButtonHoldSeconds" type="number" min="1" max="30" step="1" required>
+        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable power off with the power button</label>
+        <label>Hold to power off (seconds)
+          <input name="powerButtonOffHoldSeconds" type="number" min="1" max="30" step="1" required>
         </label>
+        <label>Hold to power on (seconds)
+          <input name="powerButtonOnHoldSeconds" type="number" min="1" max="30" step="1" required>
+        </label>
+        <p>After the power-off hold, the robot shows a 3-second countdown. Releasing the button cancels it.</p>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2>Power and reset</h2>
+        <p>These controls require an online robot. Hard reset restores settings defaults while preserving saved Wi-Fi credentials, cloud pairing, and saved actions, Acts, and faces.</p>
+        <div class="fields">
+          <button id="power-off" type="button" data-intent="danger">Power off</button>
+          <button id="reboot" type="button">Reboot</button>
+          <button id="hard-reset" type="button" data-intent="danger">Hard reset settings</button>
+        </div>
       </section>
       <div class="floating-controls">
         <button id="save-settings" data-icon="save" type="submit" disabled>Save settings</button>
@@ -156,12 +170,14 @@
     const form=document.getElementById("settings-form");
     const statusText=document.getElementById("settings-status");
     const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
-      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonHoldSeconds"];
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds"];
     const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
+    let settingsCanManage=false;
     async function loadSettings(){
       const response=await fetch("/api/settings",{cache:"no-store"});
       const settings=await response.json();
       if(!response.ok)throw new Error(settings.error||"Unable to load settings.");
+      settingsCanManage=settings.isAdmin;
       document.getElementById("settings-robot-name").textContent=settings.robotName;
       document.getElementById("settings-firmware").textContent=settings.firmwareVersion;
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
@@ -174,6 +190,7 @@
       angleFields.forEach((name,index)=>form.elements[name].value=settings.jointMaxAngles[index]);
       form.elements.powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
       form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+      form.elements.powerButtonOffHoldSeconds.disabled=!settings.isAdmin||!settings.powerButtonSleepEnabled;
       statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
         settings.servoIdleSupported?"Settings loaded.":"Update the robot firmware to edit its name or servo idle timeout.";
     }
@@ -194,6 +211,31 @@
       }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
       finally{button.disabled=false;}
     });
+    form.elements.powerButtonSleepEnabled.addEventListener("change",()=>{
+      form.elements.powerButtonOffHoldSeconds.disabled=!settingsCanManage||!form.elements.powerButtonSleepEnabled.checked;
+    });
+    async function runDeviceControl(path,confirmation,working,success){
+      if(!settingsCanManage||!confirm(confirmation))return;
+      const buttons=["power-off","reboot","hard-reset"].map(id=>document.getElementById(id));
+      buttons.forEach(button=>button.disabled=true);
+      statusText.textContent=working;
+      try{
+      const response=await fetch(path,{method:"POST"});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"The robot rejected the request.");
+      statusText.textContent=success;
+      }catch(error){statusText.textContent="Unable to complete the request: "+error.message;}
+      finally{buttons.forEach(button=>button.disabled=!settingsCanManage);}
+    }
+    document.getElementById("power-off").addEventListener("click",()=>runDeviceControl(
+      "/api/device/power-off","Power off the robot now? It will enter deep sleep.",
+      "Sending power-off request…","Power-off countdown started on the robot."));
+    document.getElementById("reboot").addEventListener("click",()=>runDeviceControl(
+      "/api/device/reboot","Reboot the robot now?",
+      "Sending reboot request…","The robot is rebooting."));
+    document.getElementById("hard-reset").addEventListener("click",()=>runDeviceControl(
+      "/api/settings/reset","Restore all robot settings to defaults and reboot? Saved creations, Wi-Fi credentials, and cloud pairing will be preserved.",
+      "Restoring defaults and rebooting…","Default settings restored. The robot is rebooting."));
     loadSettings().catch(error=>{
       document.getElementById("settings-robot-name").textContent="Unavailable";
       document.getElementById("settings-firmware").textContent="Unavailable";

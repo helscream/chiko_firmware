@@ -85,7 +85,7 @@ const settings = [
   number("daylightOffsetMinutes", -120, 120),
   `newData.child('batteryMinVoltage').isNumber() && newData.child('batteryMinVoltage').val() >= 2.5 && newData.child('batteryMinVoltage').val() <= 4.2`,
   number("maxJointSpeedDegreesPerSecond", 100, 720),
-  number("powerButtonHoldSeconds", 1, 30),
+  `((${number("powerButtonOffHoldSeconds", 1, 30)} && ${number("powerButtonOnHoldSeconds", 1, 30)}) || (${number("powerButtonHoldSeconds", 1, 30)}))`,
   "newData.child('powerButtonStopEnabled').isBoolean()",
   "newData.child('powerButtonSleepEnabled').isBoolean()",
   ...[0, 1, 2, 3].map((n) => number(`jointMaxAngles/${n}`, 0, 90)),

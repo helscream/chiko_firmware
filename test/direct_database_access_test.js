@@ -90,7 +90,8 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     {...action, name: "Bad", loop: [{type: "joint", target: 0, angle: 91, speed: 20, blocking: true}]})).status, 401);
   const updatedSettings = {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
     maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [30, 90, 90, 90],
-    powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8};
+    powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
+    powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
   const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
@@ -98,6 +99,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   for (const invalid of [
     {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
     {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
+    {powerButtonOffHoldSeconds: 0}, {powerButtonOnHoldSeconds: 31},
   ]) {
     assert.equal((await request(`${p}/config/settings`, owner, "PUT",
       {...newSettings, ...invalid})).status, 401);
@@ -185,6 +187,14 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal((await request(`${p}/state`, bot, "PUT", {collectionsVersion: 1})).status, 200);
   assert.equal((await request(`${p}/commands/1`, member, "PUT", {createdBy: "member", type: "remote"})).status, 200);
+  assert.equal((await request(`${p}/commands/power-off`, member, "PUT",
+    {createdBy: "member", type: "powerOff"})).status, 401);
+  assert.equal((await request(`${p}/commands/reboot`, owner, "PUT",
+    {createdBy: "owner", type: "reboot"})).status, 200);
+  assert.equal((await request(`${p}/commands/reboot`, owner, "DELETE")).status, 200);
+  assert.equal((await request(`${p}/commands/settings-reset`, owner, "PUT",
+    {createdBy: "owner", type: "resetSettings"})).status, 200);
+  assert.equal((await request(`${p}/commands/settings-reset`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/commands/2`, member, "PUT", {createdBy: "member", type: "offset"})).status, 401);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 401);
@@ -204,7 +214,8 @@ test("a new robot can initialize existing local actions and Acts", {skip: !host}
   const config = {
     settings: {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
       maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [90, 90, 90, 90],
-      powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8},
+      powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
+      powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1},
     actions: [{name: "Wave", gestureFace: -1}],
     acts: [{name: "Show", steps: [{actionName: "Wave", loopCount: 1, runEnter: true, runExit: true}]}],
     playground: {

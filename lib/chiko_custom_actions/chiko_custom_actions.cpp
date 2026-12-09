@@ -15,7 +15,8 @@ const char LOG_TAG[] = "CUSTOM_ACTIONS";
 const uint8_t CUSTOM_ACTIONS_VERSION = 1;
 const char CUSTOM_ACTIONS_NAMESPACE[] = "chiko_actions";
 const char CUSTOM_ACTIONS_KEY[] = "actions";
-const uint8_t CUSTOM_ACTS_VERSION = 1;
+const uint8_t CUSTOM_ACTS_VERSION = 2;
+const uint8_t LEGACY_CUSTOM_ACTS_VERSION = 1;
 const char CUSTOM_ACTS_NAMESPACE[] = "chiko_acts";
 const char CUSTOM_ACTS_KEY[] = "acts";
 portMUX_TYPE actionsMux = portMUX_INITIALIZER_UNLOCKED;
@@ -33,6 +34,29 @@ struct StoredCustomActions {
 struct StoredCustomActs {
   uint8_t version;
   CustomActCollection acts;
+};
+
+struct LegacyCustomActStep {
+  char actionName[CUSTOM_ACTION_NAME_CAPACITY];
+  uint8_t loopCount;
+  uint8_t runEnter;
+  uint8_t runExit;
+};
+
+struct LegacyCustomActDefinition {
+  char name[CUSTOM_ACT_NAME_CAPACITY];
+  uint8_t stepCount;
+  LegacyCustomActStep steps[CUSTOM_ACT_MAX_STEPS];
+};
+
+struct LegacyCustomActCollection {
+  uint8_t count;
+  LegacyCustomActDefinition acts[CUSTOM_ACT_MAX_ACTS];
+};
+
+struct LegacyStoredCustomActs {
+  uint8_t version;
+  LegacyCustomActCollection acts;
 };
 
 size_t boundedLength(const char* value, size_t capacity) {
@@ -223,7 +247,8 @@ bool isValidCustomActCollection(const CustomActCollection& acts) {
       const CustomActStep& step = act.steps[stepIndex];
       if (!isValidName(step.actionName) ||
           step.loopCount > CUSTOM_ACT_MAX_LOOP_COUNT || step.runEnter > 1 ||
-          step.runExit > 1) {
+          step.runExit > 1 || step.faceSlot < -1 ||
+          step.faceSlot >= PAINTED_FACE_SLOTS) {
         return false;
       }
     }
@@ -248,6 +273,8 @@ bool initializeCustomActs(void) {
   }
 
   bool loaded = false;
+  bool migrated = false;
+  CustomActCollection loadedActs = {};
   StoredCustomActs* stored = nullptr;
   const size_t storedSize = preferences.getBytesLength(CUSTOM_ACTS_KEY);
   if (storedSize == sizeof(StoredCustomActs)) {
@@ -263,8 +290,53 @@ bool initializeCustomActs(void) {
         stored->version == CUSTOM_ACTS_VERSION &&
         isValidCustomActCollection(stored->acts)) {
       loaded = true;
+      loadedActs = stored->acts;
     } else {
       chikoLog(LOG_TAG, "Stored custom Acts are invalid; using an empty list.");
+    }
+  } else if (storedSize == sizeof(LegacyStoredCustomActs)) {
+    LegacyStoredCustomActs* legacy =
+        static_cast<LegacyStoredCustomActs*>(
+            malloc(sizeof(LegacyStoredCustomActs)));
+    if (legacy == nullptr) {
+      chikoLog(LOG_TAG, "Not enough memory to migrate custom Acts.");
+      preferences.end();
+      return false;
+    }
+    memset(legacy, 0, sizeof(*legacy));
+    if (preferences.getBytes(CUSTOM_ACTS_KEY, legacy, sizeof(*legacy)) ==
+            sizeof(*legacy) &&
+        legacy->version == LEGACY_CUSTOM_ACTS_VERSION &&
+        legacy->acts.count <= CUSTOM_ACT_MAX_ACTS) {
+      bool validLegacy = true;
+      loadedActs.count = legacy->acts.count;
+      for (uint8_t actIndex = 0; actIndex < legacy->acts.count; ++actIndex) {
+        const LegacyCustomActDefinition& oldAct = legacy->acts.acts[actIndex];
+        CustomActDefinition& act = loadedActs.acts[actIndex];
+        memcpy(act.name, oldAct.name, sizeof(act.name));
+        if (oldAct.stepCount > CUSTOM_ACT_MAX_STEPS) {
+          validLegacy = false;
+          break;
+        }
+        act.stepCount = oldAct.stepCount;
+        for (uint8_t stepIndex = 0; stepIndex < oldAct.stepCount; ++stepIndex) {
+          const LegacyCustomActStep& oldStep = oldAct.steps[stepIndex];
+          CustomActStep& step = act.steps[stepIndex];
+          memcpy(step.actionName, oldStep.actionName, sizeof(step.actionName));
+          step.loopCount = oldStep.loopCount;
+          step.runEnter = oldStep.runEnter;
+          step.runExit = oldStep.runExit;
+          step.faceSlot = -1;
+        }
+      }
+      if (validLegacy && isValidCustomActCollection(loadedActs)) {
+        loaded = true;
+        migrated = true;
+      }
+    }
+    free(legacy);
+    if (!loaded) {
+      chikoLog(LOG_TAG, "Legacy custom Acts are invalid; using an empty list.");
     }
   } else if (storedSize != 0) {
     chikoLog(LOG_TAG, "Stored custom Acts have an unsupported size.");
@@ -273,13 +345,16 @@ bool initializeCustomActs(void) {
 
   portENTER_CRITICAL(&actsMux);
   if (loaded) {
-    currentActs = stored->acts;
+    currentActs = loadedActs;
   } else {
     memset(&currentActs, 0, sizeof(currentActs));
   }
   actsInitialized = true;
   portEXIT_CRITICAL(&actsMux);
   free(stored);
+  if (migrated && !saveCustomActs(&loadedActs)) {
+    chikoLog(LOG_TAG, "Could not persist migrated custom Acts; will retry next boot.");
+  }
   return true;
 }
 

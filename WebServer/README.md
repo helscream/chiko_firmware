@@ -20,6 +20,12 @@ The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
 With compatible firmware, admins can change the robot name and servo idle
 timeout. A name change reconnects Wi-Fi and changes the hotspot and hostname.
+Power-off and wake hold durations are configured separately. Holding the
+physical power button for the configured off duration starts a cancellable
+three-second countdown; the default wake hold is one second. Settings also
+provide admin-only power-off, reboot, and settings reset controls. Settings
+reset preserves saved Wi-Fi credentials, cloud pairing, actions, Acts, and
+faces.
 Idle servos can release the robot's posture; automatic wake can move the robot.
 The shared joint control waits for the robot to
 confirm a command and for its status to update; check the robot if confirmation
@@ -121,6 +127,8 @@ Disable or delete any previously deployed management endpoint before deploying
 Hosting and database rules together; this causes a brief interruption in
 management operations during the cutover. The dashboard refuses to change
 actions, Acts or faces until the corresponding new firmware is connected.
+Act step faces require firmware that publishes Act-face support to save. The
+selected face must synchronize to the robot before the Act can be run.
 An admin's first action or Act change upgrades that robot's collections;
 members must wait for an admin to make this change. Existing actions, Acts,
 faces and legacy memberships remain in place. Action and Act slots can become

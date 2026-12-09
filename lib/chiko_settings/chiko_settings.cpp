@@ -13,7 +13,8 @@
 namespace {
 
 const char LOG_TAG[] = "SETTINGS";
-const uint8_t SETTINGS_VERSION = 5;
+const uint8_t SETTINGS_VERSION = 6;
+const uint8_t SETTINGS_V5_VERSION = 5;
 const uint8_t SETTINGS_V4_VERSION = 4;
 const uint8_t SETTINGS_V3_VERSION = 3;
 const uint8_t SETTINGS_V2_VERSION = 2;
@@ -50,6 +51,29 @@ struct LegacyChikoSettingsV4 {
 struct LegacyStoredSettingsV4 {
   uint8_t version;
   LegacyChikoSettingsV4 settings;
+};
+
+struct LegacyChikoSettingsV5 {
+  char robotName[33];
+  char apPassword[64];
+  char stationSsid[33];
+  char stationPassword[64];
+  int16_t timezoneOffsetMinutes;
+  int16_t daylightOffsetMinutes;
+  float batteryMinVoltage;
+  uint16_t maxJointSpeedDegreesPerSecond;
+  uint8_t jointMaxAngles[4];
+  uint8_t wifiBootMode;
+  uint8_t captivePortalEnabled;
+  uint8_t powerButtonStopEnabled;
+  uint8_t powerButtonSleepEnabled;
+  uint8_t powerButtonHoldSeconds;
+  uint16_t servoIdleSeconds;
+};
+
+struct LegacyStoredSettingsV5 {
+  uint8_t version;
+  LegacyChikoSettingsV5 settings;
 };
 
 struct LegacyChikoSettings {
@@ -115,8 +139,33 @@ void makeDefaultSettings(ChikoSettings* settings) {
   settings->captivePortalEnabled = 1;
   settings->powerButtonStopEnabled = 1;
   settings->powerButtonSleepEnabled = 1;
-  settings->powerButtonHoldSeconds = 8;
+  settings->powerButtonOffHoldSeconds = 3;
+  settings->powerButtonOnHoldSeconds = 1;
   settings->servoIdleSeconds = 30;
+}
+
+template <typename LegacySettings>
+void copyLegacySettings(const LegacySettings& legacy,
+                        ChikoSettings* settings) {
+  memcpy(settings->robotName, legacy.robotName, sizeof(settings->robotName));
+  memcpy(settings->apPassword, legacy.apPassword, sizeof(settings->apPassword));
+  memcpy(settings->stationSsid, legacy.stationSsid,
+         sizeof(settings->stationSsid));
+  memcpy(settings->stationPassword, legacy.stationPassword,
+         sizeof(settings->stationPassword));
+  settings->timezoneOffsetMinutes = legacy.timezoneOffsetMinutes;
+  settings->daylightOffsetMinutes = legacy.daylightOffsetMinutes;
+  settings->batteryMinVoltage = legacy.batteryMinVoltage;
+  settings->maxJointSpeedDegreesPerSecond =
+      legacy.maxJointSpeedDegreesPerSecond;
+  memcpy(settings->jointMaxAngles, legacy.jointMaxAngles,
+         sizeof(settings->jointMaxAngles));
+  settings->wifiBootMode = legacy.wifiBootMode;
+  settings->captivePortalEnabled = legacy.captivePortalEnabled;
+  settings->powerButtonStopEnabled = legacy.powerButtonStopEnabled;
+  settings->powerButtonSleepEnabled = legacy.powerButtonSleepEnabled;
+  settings->powerButtonOffHoldSeconds = legacy.powerButtonHoldSeconds;
+  settings->powerButtonOnHoldSeconds = 1;
 }
 
 bool isValidRobotName(const char* value) {
@@ -172,8 +221,10 @@ bool isValidSettings(const ChikoSettings& settings) {
       settings.captivePortalEnabled > 1 ||
       settings.powerButtonStopEnabled > 1 ||
       settings.powerButtonSleepEnabled > 1 ||
-      settings.powerButtonHoldSeconds < 1 ||
-      settings.powerButtonHoldSeconds > 30 ||
+      settings.powerButtonOffHoldSeconds < 1 ||
+      settings.powerButtonOffHoldSeconds > 30 ||
+      settings.powerButtonOnHoldSeconds < 1 ||
+      settings.powerButtonOnHoldSeconds > 30 ||
       settings.servoIdleSeconds < 1 || settings.servoIdleSeconds > 3600) {
     return false;
   }
@@ -210,8 +261,7 @@ bool initializeChikoSettings(void) {
   }
 
   const size_t storedSize = preferences.getBytesLength(SETTINGS_KEY);
-  if (storedSize == sizeof(StoredSettings) &&
-      storedSize != sizeof(LegacyStoredSettingsV4)) {
+  if (storedSize == sizeof(StoredSettings)) {
     StoredSettings stored = {};
     const bool readStored =
         preferences.getBytes(SETTINGS_KEY, &stored, sizeof(stored)) ==
@@ -219,6 +269,19 @@ bool initializeChikoSettings(void) {
     if (readStored && stored.version == SETTINGS_VERSION &&
         isValidSettings(stored.settings)) {
       loaded = stored.settings;
+    } else if (readStored && stored.version == SETTINGS_V5_VERSION) {
+      LegacyStoredSettingsV5 legacy = {};
+      memcpy(&legacy, &stored, sizeof(legacy));
+      ChikoSettings migrated = {};
+      makeDefaultSettings(&migrated);
+      copyLegacySettings(legacy.settings, &migrated);
+      migrated.servoIdleSeconds = legacy.settings.servoIdleSeconds;
+      if (isValidSettings(migrated)) {
+        loaded = migrated;
+        migratedSettings = true;
+      } else {
+        chikoLog(LOG_TAG, "Legacy settings are invalid; using built-in defaults.");
+      }
     } else {
       chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
     }
@@ -238,22 +301,22 @@ bool initializeChikoSettings(void) {
       }
     } else if (readStored && (stored.version == SETTINGS_V3_VERSION ||
                               stored.version == SETTINGS_V4_VERSION)) {
-      static_assert(offsetof(ChikoSettings, servoIdleSeconds) <=
-                        sizeof(LegacyChikoSettingsV4),
-                    "Legacy settings layout changed");
-      memcpy(&loaded, &stored.settings, offsetof(ChikoSettings, servoIdleSeconds));
+      ChikoSettings migrated = {};
+      makeDefaultSettings(&migrated);
+      copyLegacySettings(stored.settings, &migrated);
       if (stored.version == SETTINGS_V3_VERSION &&
-          loaded.maxJointSpeedDegreesPerSecond <
-          MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
-        loaded.maxJointSpeedDegreesPerSecond =
+          migrated.maxJointSpeedDegreesPerSecond <
+              MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
+        migrated.maxJointSpeedDegreesPerSecond =
             MIN_JOINT_SPEED_DEGREES_PER_SECOND;
       } else if (stored.version == SETTINGS_V3_VERSION &&
-                 loaded.maxJointSpeedDegreesPerSecond >
-                 MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
-        loaded.maxJointSpeedDegreesPerSecond =
+                 migrated.maxJointSpeedDegreesPerSecond >
+                     MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
+        migrated.maxJointSpeedDegreesPerSecond =
             MAX_JOINT_SPEED_DEGREES_PER_SECOND;
       }
-      if (isValidSettings(loaded)) {
+      if (isValidSettings(migrated)) {
+        loaded = migrated;
         migratedSettings = true;
       } else {
         makeDefaultSettings(&loaded);
@@ -387,4 +450,30 @@ bool saveChikoSettings(const ChikoSettings* settings) {
   settingsInitialized = true;
   portEXIT_CRITICAL(&settingsMux);
   return true;
+}
+
+bool resetChikoSettings(void) {
+  ChikoSettings settings = {};
+  ChikoSettings defaults = {};
+  makeDefaultSettings(&defaults);
+  if (!getChikoSettings(&settings)) {
+    return false;
+  }
+
+  memcpy(settings.robotName, defaults.robotName, sizeof(settings.robotName));
+  settings.timezoneOffsetMinutes = defaults.timezoneOffsetMinutes;
+  settings.daylightOffsetMinutes = defaults.daylightOffsetMinutes;
+  settings.batteryMinVoltage = defaults.batteryMinVoltage;
+  settings.maxJointSpeedDegreesPerSecond =
+      defaults.maxJointSpeedDegreesPerSecond;
+  memcpy(settings.jointMaxAngles, defaults.jointMaxAngles,
+         sizeof(settings.jointMaxAngles));
+  settings.wifiBootMode = defaults.wifiBootMode;
+  settings.captivePortalEnabled = defaults.captivePortalEnabled;
+  settings.powerButtonStopEnabled = defaults.powerButtonStopEnabled;
+  settings.powerButtonSleepEnabled = defaults.powerButtonSleepEnabled;
+  settings.powerButtonOffHoldSeconds = defaults.powerButtonOffHoldSeconds;
+  settings.powerButtonOnHoldSeconds = defaults.powerButtonOnHoldSeconds;
+  settings.servoIdleSeconds = defaults.servoIdleSeconds;
+  return saveChikoSettings(&settings);
 }

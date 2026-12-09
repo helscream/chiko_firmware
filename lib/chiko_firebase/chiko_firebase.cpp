@@ -125,6 +125,7 @@ ChikoFirebaseCommandHandler commandHandler = nullptr;
 ChikoFirebaseConfigHandler configHandler = nullptr;
 ChikoFirebaseStateHandler stateHandler = nullptr;
 ChikoFirebaseConfigExportHandler exportConfigHandler = nullptr;
+ChikoFirebaseCommandCompletionHandler commandCompletionHandler = nullptr;
 TaskHandle_t firebaseTaskHandle = nullptr;
 String idToken;
 String userId;
@@ -139,6 +140,7 @@ struct PendingCommand {
   String id;
   String result;
   bool resultPersisted = false;
+  const char* postCommand = nullptr;
 };
 PendingCommand pendingCommand{PENDING_COMMAND_KEY};
 PendingCommand pendingStop{PENDING_STOP_KEY};
@@ -251,6 +253,7 @@ bool loadPendingCommand(PendingCommand& pending) {
     return false;
   }
   pending.id = record["id"].as<String>();
+  pending.postCommand = nullptr;
   if (record["result"].isNull()) {
     pending.result =
         "{\"ok\":false,\"error\":\"Command outcome unknown after robot restart.\"}";
@@ -281,6 +284,7 @@ bool clearPendingCommand(PendingCommand& pending) {
   pending.id = "";
   pending.result = "";
   pending.resultPersisted = false;
+  pending.postCommand = nullptr;
   return true;
 }
 
@@ -742,7 +746,12 @@ void finishPendingCommand(PendingCommand& pending) {
     chikoLog(LOG_TAG, "Command completed but could not be removed from queue.");
     return;
   }
+  const char* postCommand = pending.postCommand;
+  pending.postCommand = nullptr;
   clearPendingCommand(pending);
+  if (postCommand && commandCompletionHandler) {
+    commandCompletionHandler(postCommand);
+  }
 }
 
 void preparePendingCommand(PendingCommand& pending, const String& commandId,
@@ -753,6 +762,7 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
     return;
   }
   pending.id = commandId;
+  pending.postCommand = nullptr;
   if (pending.id != commandId || !persistPendingCommand(pending)) {
     pending.id = "";
     return;
@@ -773,6 +783,14 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
     succeeded = commandHandler != nullptr &&
                 commandHandler(commandJson.c_str(), resultJson,
                                sizeof(resultJson));
+    if (succeeded) {
+      const char* type = queuedCommand["type"] | "";
+      if (strcmp(type, "powerOff") == 0) pending.postCommand = "powerOff";
+      else if (strcmp(type, "reboot") == 0 ||
+               strcmp(type, "resetSettings") == 0) {
+        pending.postCommand = "reboot";
+      }
+    }
     lastStatePublish = millis() - STATE_PUBLISH_INTERVAL_MS;
   }
   JsonDocument result;
@@ -1137,11 +1155,13 @@ void FirebaseTask(void*) {
 void initializeChikoFirebase(ChikoFirebaseCommandHandler commandCallback,
                              ChikoFirebaseConfigHandler configCallback,
                              ChikoFirebaseStateHandler stateCallback,
-                             ChikoFirebaseConfigExportHandler exportCallback) {
+                             ChikoFirebaseConfigExportHandler exportCallback,
+                             ChikoFirebaseCommandCompletionHandler completionCallback) {
   commandHandler = commandCallback;
   configHandler = configCallback;
   stateHandler = stateCallback;
   exportConfigHandler = exportCallback;
+  commandCompletionHandler = completionCallback;
   if (!loadStoredIdentity()) {
     return;
   }

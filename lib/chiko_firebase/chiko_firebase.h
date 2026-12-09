@@ -11,11 +11,13 @@ using ChikoFirebaseConfigHandler = bool (*)(const char* configJson);
 using ChikoFirebaseConfigExportHandler = bool (*)(String& configJson);
 using ChikoFirebaseStateHandler =
     bool (*)(char* stateJson, size_t stateCapacity);
+using ChikoFirebaseCommandCompletionHandler = void (*)(const char* commandType);
 
 void initializeChikoFirebase(ChikoFirebaseCommandHandler commandHandler,
                              ChikoFirebaseConfigHandler configHandler,
                              ChikoFirebaseStateHandler stateHandler,
-                             ChikoFirebaseConfigExportHandler exportConfigHandler);
+                             ChikoFirebaseConfigExportHandler exportConfigHandler,
+                             ChikoFirebaseCommandCompletionHandler completionHandler);
 
 bool getChikoFirebaseRobotId(char* output, size_t outputCapacity);
 bool isChikoFirebaseConfigured();

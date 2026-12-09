@@ -50,7 +50,8 @@ async function main() {
   const state = {
     robotName: "Ada", lastSeen: Date.now(), jointsEnabled: true,
     wifiConnected: true, rssi: -50, batteryAvailable: true,
-    batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty", servoIdleVersion: 1,
+    batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty",
+    servoIdleVersion: 1, collectionsVersion: 1,
   };
   const values = {
     "users/user/robotIds": { first: true, second: true, revoked: true, pending: true },
@@ -90,10 +91,18 @@ async function main() {
     }
     async set(value) {
       command = value;
+      if (this.name.endsWith("/config/settings")) values[this.name] = structuredClone(value);
       if (uniqueCommands && this.name.includes("/commands/")) {
         queuedCommands.push(value.type);
         queuedPayloads.push(value);
       }
+    }
+    async transaction(update) {
+      const current = values[this.name] ?? null;
+      const next = update(current);
+      if (next === undefined) return {committed: false, snapshot: {val: () => current}};
+      values[this.name] = next;
+      return {committed: true, snapshot: {val: () => structuredClone(next)}};
     }
     async remove() {}
   }
@@ -220,22 +229,34 @@ async function main() {
   const initialSettings = await (await window.fetch("/api/settings")).json();
   assert.equal(initialSettings.robotName, "Ada");
   assert.equal(initialSettings.servoIdleSeconds, 30);
+  assert.equal(initialSettings.powerButtonOffHoldSeconds, 3);
+  assert.equal(initialSettings.powerButtonOnHoldSeconds, 1);
   const settingsForm = new URLSearchParams({
     robotName: "Ada 2", servoIdleSeconds: "60", timezoneOffsetMinutes: "0",
     daylightOffsetMinutes: "0", batteryMinVoltage: "3.3",
     maxJointSpeedDegreesPerSecond: "300", leftFootMaxAngle: "90",
     rightFootMaxAngle: "90", leftLegMaxAngle: "90", rightLegMaxAngle: "90",
     powerButtonStopEnabled: "1", powerButtonSleepEnabled: "1",
-    powerButtonHoldSeconds: "8",
+    powerButtonOffHoldSeconds: "3", powerButtonOnHoldSeconds: "1",
   });
   let settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
   assert.equal(settingsResponse.status, 200);
   assert.equal(command.robotName, "Ada 2");
   assert.equal(command.servoIdleSeconds, 60);
+  assert.equal(command.powerButtonOffHoldSeconds, 3);
+  assert.equal(command.powerButtonOnHoldSeconds, 1);
   settingsForm.set("robotName", "   ");
   settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
   assert.equal(settingsResponse.status, 400);
   settingsForm.set("robotName", "Ada 2");
+  settingsForm.set("powerButtonOffHoldSeconds", "31");
+  settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 400);
+  settingsForm.set("powerButtonOffHoldSeconds", "3");
+  settingsForm.set("powerButtonOnHoldSeconds", "0");
+  settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
+  assert.equal(settingsResponse.status, 400);
+  settingsForm.set("powerButtonOnHoldSeconds", "1");
   settingsForm.set("servoIdleSeconds", "0");
   settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
   assert.equal(settingsResponse.status, 400);
@@ -369,6 +390,20 @@ async function main() {
   assert.equal(queuedPayloads[4].steps[0].runExit, false);
   refs.get("robots/first/results/ordered5").callback({ val: () => ({ok: true}) });
   assert.equal((await previewAct).status, 202);
+  values["robots/first/config"] = {
+    collectionsVersion: 1, actions: [{name: "Wave"}], acts: [],
+  };
+  values["robots/first/faceMeta"] = {slot0: {revision: "face-revision"}};
+  const actForm = new URLSearchParams({
+    index: "-1", name: "Face act", steps: "Wave:1:1:1:0",
+  });
+  let actResponse = await window.fetch("/api/acts", {method: "POST", body: actForm});
+  assert.equal(actResponse.status, 409);
+  assert.match((await actResponse.json()).error, /supports Act faces/);
+  state.actFaceVersion = 1;
+  actResponse = await window.fetch("/api/acts", {method: "POST", body: actForm});
+  assert.equal(actResponse.status, 200);
+  assert.equal(values["robots/first/config/acts/0"].steps[0].faceSlot, 0);
   delayNextConfig = true;
   const anotherStart = window.fetch("/api/actions/run", {method: "POST",
     body: new URLSearchParams({index: "0"})});
@@ -382,10 +417,28 @@ async function main() {
   refs.get("robots/first/results/ordered7").callback({ val: () => ({ok: true}) });
   assert.equal((await anotherStart).status, 202);
   assert.equal((await reset).status, 202);
+  const powerOff = window.fetch("/api/device/power-off", {method: "POST"});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(queuedPayloads[7].type, "powerOff");
+  refs.get("robots/first/results/ordered8").callback({ val: () => ({ok: true}) });
+  assert.equal((await powerOff).status, 202);
+  const reboot = window.fetch("/api/device/reboot", {method: "POST"});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(queuedPayloads[8].type, "reboot");
+  refs.get("robots/first/results/ordered9").callback({ val: () => ({ok: true}) });
+  assert.equal((await reboot).status, 202);
+  const hardReset = window.fetch("/api/settings/reset", {method: "POST"});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(values["robots/first/config/settings"].jointMaxAngles, [90, 90, 90, 90]);
+  assert.equal(values["robots/first/config/settings"].powerButtonOffHoldSeconds, 3);
+  assert.equal(values["robots/first/config/settings"].powerButtonOnHoldSeconds, 1);
+  assert.equal(queuedPayloads[9].type, "resetSettings");
+  refs.get("robots/first/results/ordered10").callback({ val: () => ({ok: true}) });
+  assert.equal((await hardReset).status, 202);
   const invalidPreview = await window.fetch("/api/actions/preview", {method: "POST",
     body: new URLSearchParams({commands: "j:0:91:50:0"})});
   assert.equal(invalidPreview.status, 409);
-  assert.equal(queuedCommands.length, 7);
+  assert.equal(queuedCommands.length, 10);
   await auth.change(null);
   assert.equal(refs.size, 0);
 }

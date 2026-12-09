@@ -66,6 +66,8 @@ volatile EyeDirection eyeDirection = LOOK_STRAIGHT;
 volatile uint8_t customEyeState = LOOK_STRAIGHT;
 volatile bool customEyeStateActive = false;
 volatile bool displayPowerDownRequested = false;
+volatile uint8_t displayPowerOffCountdownSeconds = 0;
+volatile bool displayPowerOffCountdownCancellable = false;
 TaskHandle_t displayTaskHandle = nullptr;
 volatile RemoteCommand pendingRemoteCommand = RemoteCommand::Stop;
 TaskHandle_t remoteControlTaskHandle = nullptr;
@@ -82,6 +84,8 @@ bool danceActionStarting = false;
 bool jointsPowerChanging = false;
 bool jointsAutoDisabled = false;
 bool calibrationChanging = false;
+portMUX_TYPE deviceCommandMux = portMUX_INITIALIZER_UNLOCKED;
+bool remotePowerOffRequested = false;
 unsigned long lastJointActivity = 0;
 int8_t activeActGestureFace = CUSTOM_ACTION_NO_GESTURE;
 CustomActionDefinition activeCustomAction = {};
@@ -256,6 +260,15 @@ bool readActSteps(JsonVariantConst source, CustomActDefinition* act) {
         !input["runEnter"].is<bool>() || !input["runExit"].is<bool>()) {
       return false;
     }
+    step.faceSlot = -1;
+    if (!input["faceSlot"].isNull()) {
+      long faceSlot = 0;
+      if (!copyFirebaseInteger(input["faceSlot"], 0,
+                               PAINTED_FACE_SLOTS - 1, &faceSlot)) {
+        return false;
+      }
+      step.faceSlot = static_cast<int8_t>(faceSlot);
+    }
     step.loopCount = static_cast<uint8_t>(count);
     step.runEnter = input["runEnter"].as<bool>() ? 1 : 0;
     step.runExit = input["runExit"].as<bool>() ? 1 : 0;
@@ -408,12 +421,25 @@ bool applyFirebaseConfig(const char* configJson) {
       settings.powerButtonSleepEnabled =
           remoteSettings["powerButtonSleepEnabled"].as<bool>() ? 1 : 0;
     }
-    if (remoteSettings["powerButtonHoldSeconds"].is<long>()) {
+    if (!remoteSettings["powerButtonOffHoldSeconds"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["powerButtonOffHoldSeconds"], 1,
+                               30, &value)) {
+        return false;
+      }
+      settings.powerButtonOffHoldSeconds = static_cast<uint8_t>(value);
+    } else if (!remoteSettings["powerButtonHoldSeconds"].isNull()) {
       if (!copyFirebaseInteger(remoteSettings["powerButtonHoldSeconds"], 1,
                                30, &value)) {
         return false;
       }
-      settings.powerButtonHoldSeconds = static_cast<uint8_t>(value);
+      settings.powerButtonOffHoldSeconds = static_cast<uint8_t>(value);
+    }
+    if (!remoteSettings["powerButtonOnHoldSeconds"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["powerButtonOnHoldSeconds"], 1,
+                               30, &value)) {
+        return false;
+      }
+      settings.powerButtonOnHoldSeconds = static_cast<uint8_t>(value);
     }
     if (!saveChikoSettings(&settings)) {
       return false;
@@ -462,6 +488,7 @@ bool exportFirebaseConfig(String& output) {
       outputStep["loopCount"] = step.loopCount;
       outputStep["runEnter"] = step.runEnter != 0;
       outputStep["runExit"] = step.runExit != 0;
+      if (step.faceSlot >= 0) outputStep["faceSlot"] = step.faceSlot;
     }
   }
   JsonObject outputSettings = document["settings"].to<JsonObject>();
@@ -480,8 +507,10 @@ bool exportFirebaseConfig(String& output) {
       settings.powerButtonStopEnabled != 0;
   outputSettings["powerButtonSleepEnabled"] =
       settings.powerButtonSleepEnabled != 0;
-  outputSettings["powerButtonHoldSeconds"] =
-      settings.powerButtonHoldSeconds;
+  outputSettings["powerButtonOffHoldSeconds"] =
+      settings.powerButtonOffHoldSeconds;
+  outputSettings["powerButtonOnHoldSeconds"] =
+      settings.powerButtonOnHoldSeconds;
   char playgroundJson[2048] = {};
   JsonDocument playgroundDocument;
   if (!exportWifiPlaygroundConfig(playgroundJson,
@@ -617,11 +646,26 @@ bool processFirebaseCommand(const char* commandJson, char* resultJson,
     const uint64_t epochMilliseconds =
         command["epochMilliseconds"].as<uint64_t>();
     succeeded = setSystemTimeFromClient(epochMilliseconds);
+  } else if (strcmp(type, "resetSettings") == 0) {
+    succeeded = resetChikoSettings();
+  } else if (strcmp(type, "powerOff") == 0 ||
+             strcmp(type, "reboot") == 0) {
+    succeeded = true;
   }
   snprintf(resultJson, resultCapacity, succeeded
            ? "{\"ok\":true}"
            : "{\"ok\":false,\"error\":\"command rejected by robot\"}");
   return succeeded;
+}
+
+void completeFirebaseCommand(const char* type) {
+  if (strcmp(type, "powerOff") == 0) {
+    portENTER_CRITICAL(&deviceCommandMux);
+    remotePowerOffRequested = true;
+    portEXIT_CRITICAL(&deviceCommandMux);
+  } else if (strcmp(type, "reboot") == 0) {
+    ESP.restart();
+  }
 }
 
 #if __has_include("chiko_build_version.h")
@@ -636,6 +680,7 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   state["firmwareVersion"] = CHIKO_BUILD_VERSION;
   state["collectionsVersion"] = 1;
   state["faceStorageVersion"] = 1;
+  state["actFaceVersion"] = 1;
   const time_t currentTime = time(nullptr);
   state["lastSeen"] = currentTime >= 1577836800
                           ? static_cast<uint64_t>(currentTime) * 1000ULL
@@ -649,6 +694,16 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   state["runningIndex"] = getRunningCustomActionIndex();
   state["runningActIndex"] = getRunningCustomActIndex();
   state["runningActionIndex"] = getRunningCustomActionIndex();
+  int runningFaceIndex = -1;
+  int pendingFaceIndex = -1;
+  if (paintedFaceMutex) {
+    xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
+    runningFaceIndex = paintedFaceActive;
+    pendingFaceIndex = paintedFacePending;
+    xSemaphoreGive(paintedFaceMutex);
+  }
+  state["runningFaceIndex"] = runningFaceIndex;
+  state["pendingFaceIndex"] = pendingFaceIndex;
   for (uint8_t slot = 0; slot < PAINTED_FACE_SLOTS; ++slot) {
     PaintedFaceManifest manifest = {};
     if (getPaintedFaceManifest(slot, &manifest)) {
@@ -685,8 +740,10 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
         settings.powerButtonStopEnabled != 0;
     state["settings"]["powerButtonSleepEnabled"] =
         settings.powerButtonSleepEnabled != 0;
-    state["settings"]["powerButtonHoldSeconds"] =
-        settings.powerButtonHoldSeconds;
+    state["settings"]["powerButtonOffHoldSeconds"] =
+        settings.powerButtonOffHoldSeconds;
+    state["settings"]["powerButtonOnHoldSeconds"] =
+        settings.powerButtonOnHoldSeconds;
   }
   if (measureJson(state) + 1 > outputCapacity) {
     return false;
@@ -833,6 +890,19 @@ void drawCustomEyesState(uint8_t state) {
   } else if (state == CUSTOM_ACTION_EYE_SLEEPY) {
     eyes_sleep();
   }
+}
+
+void drawPowerOffCountdown(uint8_t secondsRemaining, bool cancellable) {
+  char countdown[2];
+  snprintf(countdown, sizeof(countdown), "%u", secondsRemaining);
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(25, 20, "Powering off in");
+  u8g2.setFont(u8g2_font_courB18_tn);
+  u8g2.drawStr(60, 47, countdown);
+  u8g2.setFont(u8g2_font_5x8_tf);
+  u8g2.drawStr(28, 62, cancellable ? "Release to cancel" : "Remote power off");
+  u8g2.sendBuffer();
 }
 
 bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
@@ -983,6 +1053,12 @@ void DisplayTask(void*) {
       u8g2.setPowerSave(true);
       displayTaskHandle = nullptr;
       vTaskDelete(nullptr);
+    }
+    if (displayPowerOffCountdownSeconds > 0) {
+      drawPowerOffCountdown(displayPowerOffCountdownSeconds,
+                            displayPowerOffCountdownCancellable);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
     }
 
     const ScreenPage screen = currentScreen;
@@ -1147,6 +1223,16 @@ bool customRoutineFacesAvailable(const CustomActionRoutine& routine) {
   return true;
 }
 
+bool customActFaceAvailable(int8_t faceSlot) {
+  if (faceSlot < 0) return true;
+  PaintedFaceManifest manifest = {};
+  if (getPaintedFaceManifest(static_cast<uint8_t>(faceSlot), &manifest)) {
+    return true;
+  }
+  chikoLog(LOG_TAG, "Act step face %d is not available offline.", faceSlot);
+  return false;
+}
+
 bool routineMovesJoints(const CustomActionRoutine& routine) {
   for (uint8_t index = 0; index < routine.commandCount; ++index) {
     if (routine.commands[index].type == CUSTOM_ACTION_JOINT_COMMAND) return true;
@@ -1199,6 +1285,7 @@ bool executeCustomActionRoutine(const CustomActionRoutine& routine,
 
 void executeCustomAct(const CustomActDefinition& act,
                       const CustomActionCollection& actions) {
+  int8_t activeActFaceSlot = -1;
   for (uint8_t stepIndex = 0; stepIndex < act.stepCount; ++stepIndex) {
     if (!customActionShouldContinue()) {
       break;
@@ -1209,6 +1296,18 @@ void executeCustomAct(const CustomActDefinition& act,
       chikoLog(LOG_TAG, "Act references a missing custom action: %s",
                step.actionName);
       break;
+    }
+    if (activeActFaceSlot != step.faceSlot) {
+      if (activeActFaceSlot >= 0) stopPaintedFace();
+      activeActFaceSlot = -1;
+    }
+    if (step.faceSlot >= 0) {
+      if (!playPaintedFace(static_cast<uint8_t>(step.faceSlot), nullptr, true)) {
+        chikoLog(LOG_TAG, "Act step face %d is unavailable or syncing.",
+                 step.faceSlot);
+        break;
+      }
+      activeActFaceSlot = step.faceSlot;
     }
     portENTER_CRITICAL(&customActionMux);
     activeActGestureFace = action.gestureFace;
@@ -1401,6 +1500,7 @@ bool previewCustomAct(const CustomActDefinition& act) {
     CustomActionDefinition action = {};
     const CustomActStep& step = act.steps[index];
     if (!findCustomActionByName(actions, step.actionName, &action) ||
+        !customActFaceAvailable(step.faceSlot) ||
         (step.runEnter && !customRoutineFacesAvailable(action.enterRoutine)) ||
         (step.loopCount && !customRoutineFacesAvailable(action.loopRoutine)) ||
         (step.runExit && !customRoutineFacesAvailable(action.exitRoutine)))
@@ -1548,6 +1648,7 @@ bool triggerCustomAct(uint8_t index) {
       return false;
     }
     const CustomActStep& step = acts.acts[index].steps[stepIndex];
+    if (!customActFaceAvailable(step.faceSlot)) return false;
     movesJoints = movesJoints ||
         (step.runEnter && routineMovesJoints(action.enterRoutine)) ||
         (step.loopCount && routineMovesJoints(action.loopRoutine)) ||
@@ -2008,6 +2109,37 @@ void goToDeepSleep() {
   esp_deep_sleep_start();
 }
 
+void powerDownAfterCountdown(bool cancelOnButtonRelease) {
+  stopCustomAction();
+  stopChikoActionsAndWait();
+  while (getRunningCustomActionIndex() >= 0 ||
+         getRunningCustomActIndex() >= 0) {
+    delay(10);
+  }
+  displayPowerOffCountdownCancellable = cancelOnButtonRelease;
+  for (uint8_t secondsRemaining = 3; secondsRemaining > 0;
+       --secondsRemaining) {
+    displayPowerOffCountdownSeconds = secondsRemaining;
+    const unsigned long countdownStart = millis();
+    while (millis() - countdownStart < 1000UL) {
+      if (cancelOnButtonRelease &&
+          digitalRead(POWER_BUTTON_PIN) != HIGH) {
+        displayPowerOffCountdownSeconds = 0;
+        chikoLog(LOG_TAG, "Power-off countdown cancelled.");
+        return;
+      }
+      pollJointIdle();
+      delay(10);
+    }
+  }
+  displayPowerOffCountdownSeconds = 0;
+  displayPowerDownRequested = true;
+  while (displayTaskHandle != nullptr) {
+    delay(10);
+  }
+  goToDeepSleep();
+}
+
 void handlePowerButtonPress() {
   const unsigned long buttonPressStart = millis();
   ChikoSettings settings;
@@ -2024,33 +2156,28 @@ void handlePowerButtonPress() {
   }
 
   const unsigned long holdTimeMs =
-      static_cast<unsigned long>(settings.powerButtonHoldSeconds) * 1000UL;
+      static_cast<unsigned long>(settings.powerButtonOffHoldSeconds) * 1000UL;
   while (digitalRead(POWER_BUTTON_PIN) == HIGH) {
-    pollJointIdle();
     if (millis() - buttonPressStart >= holdTimeMs) {
-      chikoLog(LOG_TAG, "Ready to sleep ... You can release the button.");
-      while (digitalRead(POWER_BUTTON_PIN) == HIGH) {
-        delay(100);
-      }
-      chikoLog(LOG_TAG, "ZZZzzzz...!");
-      stopCustomAction();
-      stopChikoActionsAndWait();
-      while (getRunningCustomActionIndex() >= 0 ||
-             getRunningCustomActIndex() >= 0) {
-        delay(10);
-      }
-      displayPowerDownRequested = true;
-      while (displayTaskHandle != nullptr) {
-        delay(10);
-      }
-      goToDeepSleep();
+      chikoLog(LOG_TAG, "Power-off countdown started.");
+      powerDownAfterCountdown(true);
+      return;
     }
+    pollJointIdle();
     delay(10);
   }
 }
 
 void pollChikoPowerButton(void) {
   pollJointIdle();
+  portENTER_CRITICAL(&deviceCommandMux);
+  const bool remotePowerOff = remotePowerOffRequested;
+  remotePowerOffRequested = false;
+  portEXIT_CRITICAL(&deviceCommandMux);
+  if (remotePowerOff) {
+    powerDownAfterCountdown(false);
+    return;
+  }
   if (digitalRead(POWER_BUTTON_PIN) == HIGH) {
     handlePowerButtonPress();
     while (digitalRead(POWER_BUTTON_PIN) == HIGH) {
@@ -2098,11 +2225,10 @@ void initilize_chikobot(void){
       esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
   if (wokeFromPowerButton) {
     chikoLog(LOG_TAG,"Hello Again!");
-    if (getChikoSettings(&powerButtonSettings) &&
-        powerButtonSettings.powerButtonSleepEnabled) {
+    if (getChikoSettings(&powerButtonSettings)) {
       const unsigned long wakeHoldTimeMs =
           static_cast<unsigned long>(
-              powerButtonSettings.powerButtonHoldSeconds) *
+              powerButtonSettings.powerButtonOnHoldSeconds) *
           1000UL;
       while (digitalRead(POWER_BUTTON_PIN) == HIGH &&
              millis() - startupStart < wakeHoldTimeMs) {
@@ -2161,7 +2287,8 @@ void initilize_chikobot(void){
     delay(1000);
     initialize_SystemClock();
     initializeChikoFirebase(processFirebaseCommand, applyFirebaseConfig,
-                            exportFirebaseState, exportFirebaseConfig);
+                            exportFirebaseState, exportFirebaseConfig,
+                            completeFirebaseCommand);
 
     portENTER_CRITICAL(&customActionMux);
     lastJointActivity = millis();
