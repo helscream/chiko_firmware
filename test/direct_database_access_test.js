@@ -40,11 +40,44 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
       state: {collectionsVersion: 1, faceStorageVersion: 1},
       faceMeta: {slot2: {name: "Legacy", revision: "legacy", counts: [1, 0, 0], durations: [100]}},
       faceData: {slot2: {frame0: "gAA="}},
-      config: {collectionsVersion: 1, actions: [{name: "Old", gestureFace: -1}]} }),
+      config: {collectionsVersion: 1, actions: [{name: "Old", gestureFace: -1}],
+        acts: [{name: "Celebrate", steps: [
+          {actionName: "Old", loopCount: 1, runEnter: true, runExit: false},
+        ]}] } }),
   });
   assert.equal(seed.status, 200);
   assert.equal((await request(`${p}/config`, other)).status, 401);
   assert.equal((await request(`${p}/config`, token("legacy"))).status, 200);
+  const tapBindings = [
+    {type: 1, target: "Old"}, {type: 2, target: "Celebrate"},
+    {type: 3, target: 2}, {type: 0, target: ""},
+    {type: 0, target: ""}, {type: 0, target: ""},
+  ];
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", tapBindings)).status, 200);
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    other, "PUT", tapBindings)).status, 401);
+  const missingTarget = tapBindings.map((binding) => ({...binding}));
+  missingTarget[0] = {type: 1, target: "Missing"};
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", missingTarget)).status, 401);
+  const invalidFace = tapBindings.map((binding) => ({...binding}));
+  invalidFace[2] = {type: 3, target: 6};
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", invalidFace)).status, 401);
+  assert.equal((await request(`${p}/firmware/channel`, owner)).body, null);
+  assert.equal((await request(`${p}/firmware/channel`, owner, "PUT", "release")).status, 200);
+  assert.equal((await request(`${p}/firmware/channel`, token("legacy"), "PUT", "beta")).status, 401);
+  assert.equal((await request(`${p}/firmware/channel`, owner, "PUT", "alpha")).status, 401);
+  assert.equal((await request(`${p}/commands/firmware-member`, token("legacy"), "PUT", {
+    type: "updateFirmware", channel: "release", version: "r202612100001",
+    createdBy: "legacy",
+  })).status, 401);
+  assert.equal((await request(`${p}/commands/firmware-owner`, owner, "PUT", {
+    type: "updateFirmware", channel: "release", version: "r202612100001",
+    createdBy: "owner",
+  })).status, 200);
+  assert.equal((await request(`${p}/commands/firmware-owner`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
     {email: "member@example.test", role: "member"})).status, 200);
   assert.equal((await request(`${p}/invitations/${key}`, unverified)).status, 401);

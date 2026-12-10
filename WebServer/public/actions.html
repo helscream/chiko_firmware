@@ -77,7 +77,7 @@ border-radius:14px;background:var(--danger);color:var(--text);font:inherit;font-
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="actions">
 <h1><span data-content-icon="actions"></span>Actions</h1>
-<p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
+<p>Run or edit saved actions, or create a new routine for the Playground. Assign double-tap faces in Playground.</p>
 <section class="creator" id="actionLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an action.</p></div></div>
 <div id="savedActions">Loading...</div>
 </section>
@@ -86,15 +86,12 @@ border-radius:14px;background:var(--danger);color:var(--text);font:inherit;font-
 <div id="actionEditorFields" class="editor-fields" hidden>
 <details class="editor-help"><summary>About routines and triggers</summary>
 <p>Build Enter, Loop, and Exit routines from joint movements, eye directions, and saved faces. Loop repeats until you stop the action. Blocking joint commands wait for all joints to finish.</p>
-<p class="warning">Assigning a double-tap face replaces that face's built-in behavior. Back is reserved for displaying the robot ID.</p></details>
+<p class="warning">Double-tap assignments replace the selected face's built-in behavior. You can assign sensor faces to Actions, Acts, or saved Faces in Playground.</p></details>
 <label for="actionName">Action name</label><input id="actionName" maxlength="24"
 pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
 <label class="check"><input id="doubleTapEnabled" type="checkbox">
 Enable double-tap trigger</label>
-<label for="actionFace">Double-tap face</label>
-<select id="actionFace" disabled><option value="0">Top</option>
-<option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
-<option value="4" disabled>Back (robot ID)</option><option value="5">Front</option></select>
+<p class="hint">Assign this Action to a sensor face in Playground. Uncheck and save to clear its assignments.</p>
 <div class="editor-tools">
 <label for="globalSpeedScale">Scale all joint-command speeds (%)</label>
 <input id="globalSpeedScale" type="number" min="10" max="200" step="10" value="100">
@@ -126,6 +123,7 @@ const routineNames=["enter","loop","exit"];
 const jointNames=["Left foot","Right foot","Left leg","Right leg"];
 const MAX_ACTIONS=6;
 let editingIndex=-1;
+let editingGestureEnabled=false;
 let actionSaving=false,actionRefreshNeeded=false,actionResetPending=false;
 let actionBaseline=null,actionDirty=false;
 let flowCleanups=[];
@@ -295,7 +293,7 @@ function updateRoutineNumbers(routine){
 }
 function actionSnapshot(){
   return window.ChikoEditorSnapshot(
-    ["actionName","doubleTapEnabled","actionFace"].map(id=>document.getElementById(id)),
+    ["actionName","doubleTapEnabled"].map(id=>document.getElementById(id)),
     routineNames.map(name=>document.querySelector('[data-routine="'+name+'"] .commands')));
 }
 function syncActionDirty(){
@@ -406,10 +404,9 @@ async function loadActions(){
   result.actions.forEach((action,index)=>{
     const item=document.createElement("div");item.className="saved";
     const title=document.createElement("strong");
-    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back (robot ID reserved)","front"][action.gestureFace]);
     const categoryIcon=document.createElement("span");
     window.ChikoIcons.setContentIcon(categoryIcon,"actions");
-    title.append(categoryIcon,document.createTextNode(action.name+face));item.appendChild(title);
+    title.append(categoryIcon,document.createTextNode(action.name));item.appendChild(title);
     const controls=document.createElement("div");controls.className="action-controls";
     const running=playback.active(index,runningActionIndex);
     const run=makeActionIconButton(running?"stop":"run",
@@ -435,18 +432,15 @@ function editAction(index,action){
   }catch(error){actionStatus.textContent="Unable to load action: "+error.message;return;}
   showActionEditor(true);
   editingIndex=index;document.getElementById("actionName").value=action.name;
-  const hasAvailableGesture=action.gestureFace>=0&&action.gestureFace!==4;
-  document.getElementById("actionFace").value=
-    hasAvailableGesture?String(action.gestureFace):"0";
-  setDoubleTapEnabled(hasAvailableGesture);
+  editingGestureEnabled=action.gestureEnabled===true||
+    (action.gestureEnabled===undefined&&action.gestureFace>=0);
+  setDoubleTapEnabled(editingGestureEnabled);
   initializeRoutines();
   routineNames.forEach(name=>window.ChikoSeparators.restore(action[name]||[],notes[name]||[],
     (command,index)=>addCommand(name,command.type,command,window.ChikoSeparators.commentAt(notes,name,index)),
     text=>addRoutineSeparator(name,text)));
   document.getElementById("cancelEdit").hidden=false;
-  actionStatus.textContent=action.gestureFace===4
-    ?"Back is reserved for displaying the robot ID. Save to remove this old trigger."
-    :"Editing "+action.name;
+  actionStatus.textContent="Editing "+action.name;
   actionBaseline=index<0?null:actionSnapshot();
   syncActionDirty();
   document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
@@ -465,14 +459,15 @@ function copyAction(action){
     return;
   }
   const copy={...action,name:makeCopyName(
-    action.name,savedActions.map(saved=>saved.name)),gestureFace:-1};
+    action.name,savedActions.map(saved=>saved.name)),
+    gestureFace:-1,gestureEnabled:false};
   editAction(-1,copy);
   actionStatus.textContent="Copy ready to save as "+copy.name+". Double-tap is disabled for the copy.";
 }
 function clearEditor(){
   showActionEditor(false);
   editingIndex=-1;document.getElementById("actionName").value="";
-  document.getElementById("actionFace").value="0";setDoubleTapEnabled(false);
+  editingGestureEnabled=false;setDoubleTapEnabled(false);
   initializeRoutines();
   document.getElementById("cancelEdit").hidden=true;
   actionBaseline=actionSnapshot();syncActionDirty();
@@ -483,7 +478,6 @@ function showActionEditor(show){
 }
 function setDoubleTapEnabled(enabled){
   document.getElementById("doubleTapEnabled").checked=enabled;
-  document.getElementById("actionFace").disabled=!enabled;
 }
 async function postAction(path,values){
   const body=new URLSearchParams(values);
@@ -508,13 +502,16 @@ document.getElementById("saveAction").addEventListener("click",async()=>{
     button.disabled=true;
     actionStatus.textContent="Saving action...";
     await postAction("/api/actions",{index:String(editingIndex),name,
-      gesture:document.getElementById("doubleTapEnabled").checked?
-        document.getElementById("actionFace").value:"-1",
+      gestureEnabled:document.getElementById("doubleTapEnabled").checked?"1":"0",
       ...routines,notes});
     try{
       await loadActions();
       editingIndex=savedActions.findIndex(action=>action.name===name);
       if(editingIndex<0)throw new Error("Saved action is no longer in the library.");
+      editingGestureEnabled=savedActions[editingIndex].gestureEnabled===true||
+        (savedActions[editingIndex].gestureEnabled===undefined&&
+          savedActions[editingIndex].gestureFace>=0);
+      setDoubleTapEnabled(editingGestureEnabled);
       actionBaseline=actionSnapshot();syncActionDirty();
       document.getElementById("cancelEdit").hidden=false;
       updateRunButtons();
@@ -668,7 +665,10 @@ actionBaseline=actionSnapshot();syncActionDirty();
 document.getElementById("create-actions").addEventListener("input",syncActionDirty);
 document.getElementById("create-actions").addEventListener("change",syncActionDirty);
 document.getElementById("doubleTapEnabled").addEventListener("change",event=>{
-  document.getElementById("actionFace").disabled=!event.target.checked;
+  if(event.target.checked&&!editingGestureEnabled){
+    event.target.checked=false;
+    actionStatus.textContent="Assign this Action to a double-tap face in Playground before enabling its trigger.";
+  }
 });
 document.getElementById("applyGlobalSpeedScale").addEventListener("click",()=>{
   const scale=Number(document.getElementById("globalSpeedScale").value);

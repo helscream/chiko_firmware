@@ -16,10 +16,26 @@ remain available on every dashboard page. Joint calibration is under Settings.
 Admins can use the Playground gear to assign arrows and rename or assign
 shortcuts in place. Save applies the shared settings; Cancel discards edits.
 Stop remains available while editing.
+Playground double-tap assignments route any of the six sensor sides to a saved
+Action, Act, or Face. The built-in defaults are shown for each side and can be
+restored from its selector; assigning Back replaces its default robot-ID view.
+Uncheck an Action's trigger in its editor to remove its double-tap assignments;
+assign it again from Playground to enable it.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
-With compatible firmware, admins can change the robot name and servo idle
-timeout. A name change reconnects Wi-Fi and changes the hotspot and hostname.
+Admins can toggle **Allow beta versions**, check for updates, and install
+compatible updates from the Firmware controls under Robot information in
+Settings. The robot displays download progress on its screen and verifies the
+HTTPS connection and image SHA-256 before installing to the inactive OTA
+partition. Robots without OTA-capable firmware or a compatible partition
+layout need a one-time USB/serial update first.
+Each successful `chiko_main` build publishes a versioned image and manifest
+under `public/firmware/`; deploy Hosting after building to make it available.
+If an installed image fails to boot, this OTA flow does not automatically roll
+back, so retain a wired recovery path.
+With compatible firmware, admins can edit the robot name in Robot information
+and save it with Settings. A name change reconnects Wi-Fi and changes the
+hotspot and hostname; servo idle timeout is configured under Motion limits.
 Power-off and wake hold durations are configured separately. Holding the
 physical power button for the configured off duration starts a cancellable
 three-second countdown; the default wake hold is one second. Settings also
@@ -76,9 +92,9 @@ tooltip retains the estimated percentage.
    Firebase connection, the ESP32 creates an anonymous Firebase identity and
    stores its UID and refresh token in NVS. The UID is the robot ID and remains
    stable across reboots.
-7. Double-tap the robot's back to show its robot ID. Sign in to the hosted
-   dashboard, choose **Add robot**, and enter that ID. A successfully claimed
-   robot appears in the account's robot selector.
+7. By default, double-tap the robot's back to show its robot ID. Sign in to the
+   hosted dashboard, choose **Add robot**, and enter that ID. A successfully
+   claimed robot appears in the account's robot selector.
 8. Deploy the site and database rules from this folder:
 
    ```sh

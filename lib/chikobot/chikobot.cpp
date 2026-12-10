@@ -26,6 +26,7 @@
 #include "firebase_collections.h"
 #include "motion_policy.h"
 #include "chiko_settings.h"
+#include "chiko_ota.h"
 #include "chiko_wifi.h"
 #include "chiko_wifi_server.h"
 #include <string.h>
@@ -79,6 +80,7 @@ TaskHandle_t customActionTaskHandle = nullptr;
 portMUX_TYPE customActionMux = portMUX_INITIALIZER_UNLOCKED;
 int8_t runningCustomActionIndex = -1;
 int8_t runningCustomActIndex = -1;
+int8_t activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
 bool customActionStarting = false;
 bool customActionStopRequested = false;
 bool customActionResetRequested = false;
@@ -91,7 +93,6 @@ bool calibrationChanging = false;
 portMUX_TYPE deviceCommandMux = portMUX_INITIALIZER_UNLOCKED;
 bool remotePowerOffRequested = false;
 unsigned long lastJointActivity = 0;
-int8_t activeActGestureFace = CUSTOM_ACTION_NO_GESTURE;
 CustomActionDefinition activeCustomAction = {};
 CustomActDefinition activeCustomAct = {};
 CustomActionCollection activeCustomActActions = {};
@@ -124,8 +125,8 @@ void handleLeftDoubleTap(void);
 void handleRightDoubleTap(void);
 void handleFrontDoubleTap(void);
 void handleBackDoubleTap(void);
-bool triggerCustomAction(uint8_t index);
-bool triggerCustomAct(uint8_t index);
+bool triggerCustomAction(uint8_t index, int8_t gestureFace = -1);
+bool triggerCustomAct(uint8_t index, int8_t gestureFace = -1);
 bool previewCustomRoutine(const CustomActionRoutine& routine);
 bool previewCustomAct(const CustomActDefinition& act);
 bool setWifiJointPower(bool enabled);
@@ -139,7 +140,7 @@ void setNeutralJointPose(void);
 int8_t getRunningCustomActionIndex(void);
 int8_t getRunningCustomActIndex(void);
 bool applyWifiRemoteCommand(const char* direction);
-bool triggerCustomAct(uint8_t index);
+bool triggerCustomAct(uint8_t index, int8_t gestureFace);
 bool wifiCalibrationReady(void);
 void bindCustomActionGestures(void);
 bool wakeIdleJoints(void);
@@ -325,9 +326,7 @@ bool applyFirebaseConfig(const char* configJson) {
         !saveCustomActions(&actions)) {
       return false;
     }
-    bindCustomActionGestures();
   }
-
   if (document["acts"].is<JsonArrayConst>()) {
     CustomActCollection acts = {};
     JsonArrayConst remoteActs = document["acts"].as<JsonArrayConst>();
@@ -353,6 +352,7 @@ bool applyFirebaseConfig(const char* configJson) {
       return false;
     }
   }
+  bindCustomActionGestures();
 
   JsonObjectConst remoteSettings = document["settings"].as<JsonObjectConst>();
   if (!remoteSettings.isNull()) {
@@ -650,6 +650,29 @@ bool processFirebaseCommand(const char* commandJson, char* resultJson,
     const uint64_t epochMilliseconds =
         command["epochMilliseconds"].as<uint64_t>();
     succeeded = setSystemTimeFromClient(epochMilliseconds);
+  } else if (strcmp(type, "updateFirmware") == 0) {
+    const char* channel = command["channel"] | "";
+    const char* version = command["version"] | "";
+    portENTER_CRITICAL(&customActionMux);
+    const bool motionActive =
+        runningCustomActionIndex >= 0 || runningCustomActIndex >= 0 ||
+        customActionStarting || remoteControlStarting ||
+        remoteControlTaskHandle != nullptr || walkingActionStarting ||
+        danceActionStarting || jointsPowerChanging || calibrationChanging ||
+        chikoWalkAction.actionTaskHandle != nullptr ||
+        chikoDanceAction.actionTaskHandle != nullptr;
+    portEXIT_CRITICAL(&customActionMux);
+    if (motionActive) {
+      snprintf(resultJson, resultCapacity,
+               "{\"ok\":false,\"error\":\"Stop robot motion before updating firmware.\"}");
+      return false;
+    }
+    succeeded = prepareChikoFirmwareUpdate(channel, version);
+    if (!succeeded) {
+      snprintf(resultJson, resultCapacity,
+               "{\"ok\":false,\"error\":\"Firmware update request is invalid or already active.\"}");
+      return false;
+    }
   } else if (strcmp(type, "resetSettings") == 0) {
     succeeded = resetChikoSettings();
   } else if (strcmp(type, "powerOff") == 0 ||
@@ -669,6 +692,8 @@ void completeFirebaseCommand(const char* type) {
     portEXIT_CRITICAL(&deviceCommandMux);
   } else if (strcmp(type, "reboot") == 0) {
     ESP.restart();
+  } else if (strcmp(type, "updateFirmware") == 0) {
+    startChikoFirmwareUpdate();
   }
 }
 
@@ -682,9 +707,19 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   JsonDocument state;
   state["online"] = true;
   state["firmwareVersion"] = CHIKO_BUILD_VERSION;
+  state["otaSupported"] = 1;
+  ChikoFirmwareUpdateStatus firmwareUpdate = {};
+  getChikoFirmwareUpdateStatus(&firmwareUpdate);
+  state["firmwareUpdate"]["phase"] = firmwareUpdate.phase;
+  state["firmwareUpdate"]["progress"] = firmwareUpdate.progress;
+  state["firmwareUpdate"]["version"] = firmwareUpdate.version;
+  state["firmwareUpdate"]["channel"] = firmwareUpdate.channel;
+  state["firmwareUpdate"]["error"] = firmwareUpdate.error;
+  state["firmwareUpdate"]["active"] = firmwareUpdate.active;
   state["collectionsVersion"] = 1;
   state["faceStorageVersion"] = 1;
   state["actFaceVersion"] = 1;
+  state["doubleTapBindingsVersion"] = 1;
   timeval currentTime = {};
   const bool timeAvailable =
       gettimeofday(&currentTime, nullptr) == 0 && currentTime.tv_sec >= 1577836800;
@@ -936,6 +971,27 @@ void drawFaceSyncProgress(uint8_t percent) {
   u8g2.sendBuffer();
 }
 
+void drawFirmwareUpdateProgress(const ChikoFirmwareUpdateStatus& status) {
+  char percentage[5];
+  snprintf(percentage, sizeof(percentage), "%u%%",
+           static_cast<unsigned>(status.progress));
+  const char* phase = "Preparing update";
+  if (strcmp(status.phase, "downloading") == 0) phase = "Downloading";
+  else if (strcmp(status.phase, "installing") == 0) phase = "Installing";
+  else if (strcmp(status.phase, "rebooting") == 0) phase = "Restarting";
+  else if (strcmp(status.phase, "verifying") == 0) phase = "Verifying";
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr((128 - u8g2.getStrWidth("FIRMWARE UPDATE")) / 2, 13,
+               "FIRMWARE UPDATE");
+  u8g2.drawStr((128 - u8g2.getStrWidth(phase)) / 2, 29, phase);
+  u8g2.drawStr((128 - u8g2.getStrWidth(percentage)) / 2, 43, percentage);
+  u8g2.drawFrame(12, 49, 104, 10);
+  const uint8_t fillWidth = status.progress;
+  if (fillWidth > 0) u8g2.drawBox(14, 51, fillWidth, 6);
+  u8g2.sendBuffer();
+}
+
 bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
   if (!paintedFaceMutex || slot >= PAINTED_FACE_SLOTS) return false;
   xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
@@ -1084,6 +1140,7 @@ void DisplayTask(void*) {
   uint8_t lastCustomPose = LOOK_STRAIGHT;
   bool paintedFaceWasVisible = false;
   bool faceSyncProgressWasVisible = false;
+  bool firmwareUpdateProgressWasVisible = false;
 
   while (true) {
     if (displayPowerDownRequested) {
@@ -1097,6 +1154,20 @@ void DisplayTask(void*) {
                             displayPowerOffCountdownCancellable);
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
+    }
+
+    ChikoFirmwareUpdateStatus firmwareUpdate;
+    getChikoFirmwareUpdateStatus(&firmwareUpdate);
+    if (firmwareUpdate.active) {
+      firmwareUpdateProgressWasVisible = true;
+      drawFirmwareUpdateProgress(firmwareUpdate);
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (firmwareUpdateProgressWasVisible) {
+      firmwareUpdateProgressWasVisible = false;
+      if (currentScreen == ScreenPage::Eyes) eyes_reset(true);
+      lastBlink = millis();
     }
 
     bool faceSyncActive;
@@ -1381,10 +1452,6 @@ void executeCustomAct(const CustomActDefinition& act,
       }
       activeActFaceSlot = step.faceSlot;
     }
-    portENTER_CRITICAL(&customActionMux);
-    activeActGestureFace = action.gestureFace;
-    portEXIT_CRITICAL(&customActionMux);
-
     bool interrupted = false;
     if (step.runEnter != 0 &&
         !executeCustomActionRoutine(action.enterRoutine, true)) {
@@ -1406,9 +1473,6 @@ void executeCustomAct(const CustomActDefinition& act,
       break;
     }
   }
-  portENTER_CRITICAL(&customActionMux);
-  activeActGestureFace = CUSTOM_ACTION_NO_GESTURE;
-  portEXIT_CRITICAL(&customActionMux);
 }
 
 void customActionTask(void*) {
@@ -1447,6 +1511,7 @@ void customActionTask(void*) {
     }
     runningCustomActionIndex = -1;
     runningCustomActIndex = -1;
+    activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
     customActionTaskHandle = nullptr;
     lastJointActivity = millis();
     customActionStopRequested = false;
@@ -1525,6 +1590,7 @@ bool startCustomPreview(const CustomActionRoutine* routine,
   }
   activeCustomActMode = isAct;
   activeCustomPreviewMode = true;
+  activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
   customActionStarting = true;
   customActionStopRequested = false;
   portEXIT_CRITICAL(&customActionMux);
@@ -1610,7 +1676,7 @@ bool resetCustomPose(void) {
   return startCustomPreview(&routine, nullptr, nullptr);
 }
 
-bool triggerCustomAction(uint8_t index) {
+bool triggerCustomAction(uint8_t index, int8_t gestureFace) {
   portENTER_CRITICAL(&customActionMux);
   if (runningCustomActIndex >= 0) {
     portEXIT_CRITICAL(&customActionMux);
@@ -1655,6 +1721,7 @@ bool triggerCustomAction(uint8_t index) {
   activeCustomAction = actions.actions[index];
   activeCustomActMode = false;
   activeCustomPreviewMode = false;
+  activeRoutineGestureFace = gestureFace;
   runningCustomActionIndex = static_cast<int8_t>(index);
   customActionStarting = true;
   customActionStopRequested = false;
@@ -1670,6 +1737,7 @@ bool triggerCustomAction(uint8_t index) {
     customActionTaskHandle = taskHandle;
   } else {
     runningCustomActionIndex = -1;
+    activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
     customActionStopRequested = false;
   }
   portEXIT_CRITICAL(&customActionMux);
@@ -1684,7 +1752,7 @@ bool triggerCustomAction(uint8_t index) {
   return true;
 }
 
-bool triggerCustomAct(uint8_t index) {
+bool triggerCustomAct(uint8_t index, int8_t gestureFace) {
   portENTER_CRITICAL(&customActionMux);
   if (runningCustomActionIndex >= 0) {
     portEXIT_CRITICAL(&customActionMux);
@@ -1749,6 +1817,7 @@ bool triggerCustomAct(uint8_t index) {
   activeCustomActActions = actions;
   activeCustomActMode = true;
   activeCustomPreviewMode = false;
+  activeRoutineGestureFace = gestureFace;
   runningCustomActIndex = static_cast<int8_t>(index);
   customActionStarting = true;
   customActionStopRequested = false;
@@ -1765,6 +1834,7 @@ bool triggerCustomAct(uint8_t index) {
   } else {
     runningCustomActIndex = -1;
     activeCustomActMode = false;
+    activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
     customActionStopRequested = false;
   }
   portEXIT_CRITICAL(&customActionMux);
@@ -1783,11 +1853,8 @@ bool consumeRoutineTap(TapFace face) {
   portENTER_CRITICAL(&customActionMux);
   const bool running = runningCustomActionIndex >= 0 ||
                        runningCustomActIndex >= 0 || customActionStarting;
-  const int8_t assigned = runningCustomActIndex >= 0
-      ? activeActGestureFace
-      : (activeCustomPreviewMode ? CUSTOM_ACTION_NO_GESTURE
-                                 : activeCustomAction.gestureFace);
-  if (routineTapRequestsStop(running, customActionStarting, assigned,
+  if (routineTapRequestsStop(running, customActionStarting,
+                             activeRoutineGestureFace,
                              static_cast<int8_t>(face))) {
     customActionStopRequested = true;
     customActionResetRequested = false;
@@ -1796,48 +1863,107 @@ bool consumeRoutineTap(TapFace face) {
   return running;
 }
 
-void triggerCustomActionForFace(TapFace face) {
-  if (consumeRoutineTap(face)) return;
-  CustomActionCollection actions;
-  if (!getCustomActions(&actions)) {
-    return;
-  }
-  for (uint8_t index = 0; index < actions.count; ++index) {
-    if (actions.actions[index].gestureFace == static_cast<int8_t>(face)) {
-      triggerCustomAction(index);
-      return;
-    }
+void runBuiltInDoubleTap(TapFace face) {
+  switch (face) {
+  case TOP:
+    handleTopDoubleTap();
+    break;
+  case BOTTOM:
+    handleBottomDoubleTap();
+    break;
+  case LEFT:
+    handleLeftDoubleTap();
+    break;
+  case RIGHT:
+    handleRightDoubleTap();
+    break;
+  case BACK:
+    handleBackDoubleTap();
+    break;
+  case FRONT:
+    handleFrontDoubleTap();
+    break;
+  default:
+    chikoLog(LOG_TAG, "Ignoring invalid double-tap face.");
+    break;
   }
 }
 
-void customTapTop(void) { triggerCustomActionForFace(TOP); }
-void customTapBottom(void) { triggerCustomActionForFace(BOTTOM); }
-void customTapLeft(void) { triggerCustomActionForFace(LEFT); }
-void customTapRight(void) { triggerCustomActionForFace(RIGHT); }
-void customTapFront(void) { triggerCustomActionForFace(FRONT); }
+void triggerDoubleTapBinding(TapFace face) {
+  WifiDoubleTapBinding binding = {};
+  if (!getWifiDoubleTapBinding(static_cast<uint8_t>(face), &binding)) {
+    chikoLog(LOG_TAG, "Could not read double-tap assignment; using default.");
+    runBuiltInDoubleTap(face);
+    return;
+  }
+  if (binding.type == WIFI_DOUBLE_TAP_DEFAULT) {
+    runBuiltInDoubleTap(face);
+    return;
+  }
+  if (consumeRoutineTap(face)) return;
+
+  if (binding.type == WIFI_DOUBLE_TAP_ACTION) {
+    CustomActionCollection actions = {};
+    if (!getCustomActions(&actions)) return;
+    for (uint8_t index = 0; index < actions.count; ++index) {
+      if (strcmp(actions.actions[index].name, binding.target) == 0) {
+        if (!triggerCustomAction(index, static_cast<int8_t>(face))) {
+          chikoLog(LOG_TAG, "Could not start double-tap Action: %s",
+                   binding.target);
+        }
+        return;
+      }
+    }
+    chikoLog(LOG_TAG, "Double-tap Action is unavailable: %s", binding.target);
+    return;
+  }
+  if (binding.type == WIFI_DOUBLE_TAP_ACT) {
+    CustomActCollection acts = {};
+    if (!getCustomActs(&acts)) return;
+    for (uint8_t index = 0; index < acts.count; ++index) {
+      if (strcmp(acts.acts[index].name, binding.target) == 0) {
+        if (!triggerCustomAct(index, static_cast<int8_t>(face))) {
+          chikoLog(LOG_TAG, "Could not start double-tap Act: %s",
+                   binding.target);
+        }
+        return;
+      }
+    }
+    chikoLog(LOG_TAG, "Double-tap Act is unavailable: %s", binding.target);
+    return;
+  }
+  if (binding.type == WIFI_DOUBLE_TAP_FACE) {
+    if (!playPaintedFace(static_cast<uint8_t>(binding.faceSlot), nullptr,
+                         true)) {
+      chikoLog(LOG_TAG, "Double-tap Face %d is unavailable.",
+               binding.faceSlot);
+      return;
+    }
+    currentScreen = ScreenPage::Eyes;
+    return;
+  }
+  chikoLog(LOG_TAG, "Ignoring invalid double-tap assignment.");
+}
+
+void customTapTop(void) { triggerDoubleTapBinding(TOP); }
+void customTapBottom(void) { triggerDoubleTapBinding(BOTTOM); }
+void customTapLeft(void) { triggerDoubleTapBinding(LEFT); }
+void customTapRight(void) { triggerDoubleTapBinding(RIGHT); }
+void customTapBack(void) { triggerDoubleTapBinding(BACK); }
+void customTapFront(void) { triggerDoubleTapBinding(FRONT); }
 
 void bindCustomActionGestures(void) {
-  CustomActionCollection actions;
-  getCustomActions(&actions);
-  bool customFace[6] = {};
-  for (uint8_t index = 0; index < actions.count; ++index) {
-    const int8_t face = actions.actions[index].gestureFace;
-    if (face >= TOP && face <= FRONT) {
-      customFace[face] = true;
-    }
-  }
-
   accelerometer.attachDoubleTapToAction(
-      TOP, customFace[TOP] ? customTapTop : handleTopDoubleTap);
+      TOP, customTapTop);
   accelerometer.attachDoubleTapToAction(
-      BOTTOM, customFace[BOTTOM] ? customTapBottom : handleBottomDoubleTap);
+      BOTTOM, customTapBottom);
   accelerometer.attachDoubleTapToAction(
-      LEFT, customFace[LEFT] ? customTapLeft : handleLeftDoubleTap);
+      LEFT, customTapLeft);
   accelerometer.attachDoubleTapToAction(
-      RIGHT, customFace[RIGHT] ? customTapRight : handleRightDoubleTap);
-  accelerometer.attachDoubleTapToAction(BACK, handleBackDoubleTap);
+      RIGHT, customTapRight);
+  accelerometer.attachDoubleTapToAction(BACK, customTapBack);
   accelerometer.attachDoubleTapToAction(
-      FRONT, customFace[FRONT] ? customTapFront : handleFrontDoubleTap);
+      FRONT, customTapFront);
 }
 
 void handleTopDoubleTap(void) {

@@ -37,14 +37,21 @@ constexpr uint8_t PLAYGROUND_BUTTON_EYES = 2;
 constexpr uint8_t PLAYGROUND_BUTTON_ACT = 3;
 constexpr uint8_t DIRECTION_PAD_BINDING_COUNT = 4;
 constexpr uint8_t DIRECTION_PAD_BINDINGS_VERSION = 1;
+constexpr uint8_t DOUBLE_TAP_BINDING_COUNT = 6;
+constexpr uint8_t DOUBLE_TAP_BINDINGS_VERSION = 1;
 constexpr uint8_t DIRECTION_PAD_UNASSIGNED = 0;
 constexpr uint8_t DIRECTION_PAD_ACTION = 1;
 constexpr uint8_t DIRECTION_PAD_LEGACY_DISABLED = 2;
 constexpr uint8_t DIRECTION_PAD_ACT = 3;
+constexpr uint8_t DOUBLE_TAP_BINDINGS_ACTION = 1;
+constexpr uint8_t DOUBLE_TAP_BINDINGS_ACT = 2;
+constexpr uint8_t DOUBLE_TAP_BINDINGS_FACE = 3;
 const char PLAYGROUND_BUTTONS_NAMESPACE[] = "chiko_play";
 const char PLAYGROUND_BUTTONS_KEY[] = "buttons";
 const char DIRECTION_PAD_NAMESPACE[] = "chiko_dpad";
 const char DIRECTION_PAD_KEY[] = "bindings";
+const char DOUBLE_TAP_NAMESPACE[] = "chiko_tap";
+const char DOUBLE_TAP_KEY[] = "bindings";
 
 struct PlaygroundButton {
   char label[PLAYGROUND_BUTTON_LABEL_CAPACITY];
@@ -66,6 +73,11 @@ struct DirectionPadBinding {
 struct StoredDirectionPadBindings {
   uint8_t version;
   DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT];
+};
+
+struct StoredDoubleTapBindings {
+  uint8_t version;
+  WifiDoubleTapBinding bindings[DOUBLE_TAP_BINDING_COUNT];
 };
 
 size_t boundedStringLength(const char* value, size_t capacity) {
@@ -261,6 +273,95 @@ bool saveDirectionPadBindings(const DirectionPadBinding* bindings) {
   preferences.end();
   if (!saved) {
     chikoLog(LOG_TAG, "Failed to write direction pad settings.");
+  }
+  return saved;
+}
+
+void makeDefaultDoubleTapBindings(WifiDoubleTapBinding* bindings) {
+  memset(bindings, 0,
+         sizeof(WifiDoubleTapBinding) * DOUBLE_TAP_BINDING_COUNT);
+  for (uint8_t index = 0; index < DOUBLE_TAP_BINDING_COUNT; ++index) {
+    bindings[index].type = WIFI_DOUBLE_TAP_DEFAULT;
+    bindings[index].faceSlot = -1;
+  }
+}
+
+bool isValidDoubleTapBindings(const WifiDoubleTapBinding* bindings) {
+  for (uint8_t index = 0; index < DOUBLE_TAP_BINDING_COUNT; ++index) {
+    const WifiDoubleTapBinding& binding = bindings[index];
+    if (binding.type > DOUBLE_TAP_BINDINGS_FACE) return false;
+    if (binding.type == DOUBLE_TAP_BINDINGS_ACTION ||
+        binding.type == DOUBLE_TAP_BINDINGS_ACT) {
+      const size_t targetLength =
+          boundedStringLength(binding.target, sizeof(binding.target));
+      if (targetLength == 0 || targetLength >= sizeof(binding.target)) {
+        return false;
+      }
+    } else if (binding.type == DOUBLE_TAP_BINDINGS_FACE &&
+               (binding.faceSlot < 0 || binding.faceSlot >= 6)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool loadDoubleTapBindings(WifiDoubleTapBinding* bindings) {
+  Preferences preferences;
+  if (!preferences.begin(DOUBLE_TAP_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open double-tap assignments.");
+    return false;
+  }
+  const size_t storedSize = preferences.getBytesLength(DOUBLE_TAP_KEY);
+  if (storedSize == 0) {
+    makeDefaultDoubleTapBindings(bindings);
+    preferences.end();
+    CustomActionCollection actions = {};
+    if (getCustomActions(&actions)) {
+      for (uint8_t index = 0; index < actions.count; ++index) {
+        const CustomActionDefinition& action = actions.actions[index];
+        const int8_t face = action.gestureFace;
+        if (face < 0 || face >= DOUBLE_TAP_BINDING_COUNT) continue;
+        WifiDoubleTapBinding& binding = bindings[face];
+        binding.type = DOUBLE_TAP_BINDINGS_ACTION;
+        snprintf(binding.target, sizeof(binding.target), "%s", action.name);
+      }
+    }
+    return true;
+  }
+
+  StoredDoubleTapBindings stored = {};
+  const bool loaded =
+      storedSize == sizeof(stored) &&
+      preferences.getBytes(DOUBLE_TAP_KEY, &stored, sizeof(stored)) ==
+          sizeof(stored) &&
+      stored.version == DOUBLE_TAP_BINDINGS_VERSION &&
+      isValidDoubleTapBindings(stored.bindings);
+  preferences.end();
+  if (!loaded) {
+    chikoLog(LOG_TAG, "Stored double-tap assignments are invalid.");
+    return false;
+  }
+  memcpy(bindings, stored.bindings, sizeof(stored.bindings));
+  return true;
+}
+
+bool saveDoubleTapBindings(const WifiDoubleTapBinding* bindings) {
+  if (!isValidDoubleTapBindings(bindings)) return false;
+  StoredDoubleTapBindings stored = {};
+  stored.version = DOUBLE_TAP_BINDINGS_VERSION;
+  memcpy(stored.bindings, bindings, sizeof(stored.bindings));
+
+  Preferences preferences;
+  if (!preferences.begin(DOUBLE_TAP_NAMESPACE, false)) {
+    chikoLog(LOG_TAG, "Could not open double-tap assignments for writing.");
+    return false;
+  }
+  const bool saved =
+      preferences.putBytes(DOUBLE_TAP_KEY, &stored, sizeof(stored)) ==
+      sizeof(stored);
+  preferences.end();
+  if (!saved) {
+    chikoLog(LOG_TAG, "Failed to write double-tap assignments.");
   }
   return saved;
 }
@@ -496,8 +597,10 @@ void WifiLandingPageServerTask(void*) {
   bool exportWifiPlaygroundConfig(char* output, size_t outputCapacity) {
     PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
     DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
+    WifiDoubleTapBinding doubleTapBindings[DOUBLE_TAP_BINDING_COUNT] = {};
     if (!loadPlaygroundButtons(buttons) ||
-        !loadDirectionPadBindings(bindings)) {
+        !loadDirectionPadBindings(bindings) ||
+        !loadDoubleTapBindings(doubleTapBindings)) {
       return false;
     }
     JsonDocument document;
@@ -518,6 +621,18 @@ void WifiLandingPageServerTask(void*) {
       JsonObject item = bindingArray.add<JsonObject>();
       item["type"] = bindings[index].type;
       item["actionName"] = bindings[index].actionName;
+    }
+    JsonArray doubleTapArray = document["doubleTapBindings"].to<JsonArray>();
+    for (uint8_t index = 0; index < DOUBLE_TAP_BINDING_COUNT; ++index) {
+      JsonObject item = doubleTapArray.add<JsonObject>();
+      const WifiDoubleTapBinding& binding = doubleTapBindings[index];
+      item["type"] = binding.type;
+      if (binding.type == DOUBLE_TAP_BINDINGS_ACTION ||
+          binding.type == DOUBLE_TAP_BINDINGS_ACT) {
+        item["target"] = binding.target;
+      } else if (binding.type == DOUBLE_TAP_BINDINGS_FACE) {
+        item["target"] = binding.faceSlot;
+      }
     }
     if (measureJson(document) + 1 > outputCapacity) {
       return false;
@@ -540,9 +655,17 @@ void WifiLandingPageServerTask(void*) {
         remoteBindings.size() != DIRECTION_PAD_BINDING_COUNT) {
       return false;
     }
+    JsonArrayConst remoteDoubleTapBindings =
+        document["doubleTapBindings"].as<JsonArrayConst>();
+    if (!document["doubleTapBindings"].isNull() &&
+        (!remoteDoubleTapBindings ||
+         remoteDoubleTapBindings.size() != DOUBLE_TAP_BINDING_COUNT)) {
+      return false;
+    }
 
     PlaygroundButton buttons[PLAYGROUND_BUTTON_COUNT] = {};
     DirectionPadBinding bindings[DIRECTION_PAD_BINDING_COUNT] = {};
+    WifiDoubleTapBinding doubleTapBindings[DOUBLE_TAP_BINDING_COUNT] = {};
     CustomActionCollection actions = {};
     CustomActCollection acts = {};
     bool actionsLoaded = false;
@@ -634,13 +757,73 @@ void WifiLandingPageServerTask(void*) {
         }
       }
     }
-    if (!isValidDirectionPadBindings(bindings) ||
+    if (!isValidDirectionPadBindings(bindings)) return false;
+    if (!remoteDoubleTapBindings) {
+      makeDefaultDoubleTapBindings(doubleTapBindings);
+      if (!getCustomActions(&actions)) return false;
+      for (uint8_t actionIndex = 0; actionIndex < actions.count;
+           ++actionIndex) {
+        const CustomActionDefinition& action = actions.actions[actionIndex];
+        const int8_t face = action.gestureFace;
+        if (face < 0 || face >= DOUBLE_TAP_BINDING_COUNT) continue;
+        WifiDoubleTapBinding& binding = doubleTapBindings[face];
+        binding.type = DOUBLE_TAP_BINDINGS_ACTION;
+        snprintf(binding.target, sizeof(binding.target), "%s", action.name);
+      }
+    } else {
+      index = 0;
+      for (JsonObjectConst item : remoteDoubleTapBindings) {
+        WifiDoubleTapBinding& binding = doubleTapBindings[index++];
+        long type = 0;
+        if (!parseJsonInteger(item["type"], WIFI_DOUBLE_TAP_DEFAULT,
+                              DOUBLE_TAP_BINDINGS_FACE, &type)) {
+          return false;
+        }
+        binding.type = static_cast<uint8_t>(type);
+        binding.faceSlot = -1;
+        if (binding.type == DOUBLE_TAP_BINDINGS_ACTION ||
+            binding.type == DOUBLE_TAP_BINDINGS_ACT) {
+          if (!item["target"].is<const char*>() ||
+              !copySettingString(item["target"].as<String>(), binding.target,
+                                 sizeof(binding.target), false)) {
+            return false;
+          }
+          if (binding.type == DOUBLE_TAP_BINDINGS_ACTION) {
+            if (!actionsLoaded && !getCustomActions(&actions)) return false;
+            actionsLoaded = true;
+            uint8_t actionIndex = 0;
+            if (!customActionExists(actions, binding.target, &actionIndex)) {
+              return false;
+            }
+          } else {
+            if (!actsLoaded && !getCustomActs(&acts)) return false;
+            actsLoaded = true;
+            uint8_t actIndex = 0;
+            if (!customActExists(acts, binding.target, &actIndex)) return false;
+          }
+        } else if (binding.type == DOUBLE_TAP_BINDINGS_FACE) {
+          long slot = 0;
+          if (!parseJsonInteger(item["target"], 0, 5, &slot)) return false;
+          binding.faceSlot = static_cast<int8_t>(slot);
+        }
+      }
+    }
+    if (!isValidDoubleTapBindings(doubleTapBindings) ||
         !savePlaygroundButtons(buttons) ||
-        !saveDirectionPadBindings(bindings)) {
+        !saveDirectionPadBindings(bindings) ||
+        !saveDoubleTapBindings(doubleTapBindings)) {
       return false;
     }
     return true;
   }
+
+bool getWifiDoubleTapBinding(uint8_t face, WifiDoubleTapBinding* binding) {
+  if (face >= DOUBLE_TAP_BINDING_COUNT || binding == nullptr) return false;
+  WifiDoubleTapBinding bindings[DOUBLE_TAP_BINDING_COUNT] = {};
+  if (!loadDoubleTapBindings(bindings)) return false;
+  *binding = bindings[face];
+  return true;
+}
 
 bool startWifiLandingPageServer() {
   portENTER_CRITICAL(&wifiServerTaskMux);

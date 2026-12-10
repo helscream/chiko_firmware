@@ -52,11 +52,13 @@
   }
 
   function setCategoryBadge(element, type) {
+    const labels = {faces: "Face", actions: "Action", acts: "Act"};
     const icon = document.createElement("span");
     window.ChikoIcons.setContentIcon(icon, type);
-    const label = document.createElement("span");
-    label.textContent = type.slice(0, -1).toUpperCase();
-    element.append(icon, label);
+    element.setAttribute("role", "img");
+    element.setAttribute("aria-label", labels[type]);
+    element.title = labels[type];
+    element.append(icon);
   }
 
   function renderItems() {

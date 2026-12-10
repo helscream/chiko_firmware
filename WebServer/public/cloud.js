@@ -444,9 +444,120 @@
     return config;
   }
 
+  const doubleTapInputCount = 6;
+
+  function getDoubleTapBindings(config) {
+    const stored = config.playground?.doubleTapBindings;
+    if (stored != null && typeof stored !== "object") {
+      throw new Error("Invalid double-tap assignments.");
+    }
+    if (stored != null) {
+      let entries;
+      if (Array.isArray(stored)) {
+        entries = stored;
+      } else {
+        const keys = Object.keys(stored).sort((left, right) =>
+          Number(left) - Number(right));
+        if (keys.some((key, index) => key !== String(index))) {
+          throw new Error("Invalid double-tap assignments.");
+        }
+        entries = keys.map((key) => stored[key]);
+      }
+      if (entries.length !== doubleTapInputCount ||
+          entries.some((binding) => !binding || typeof binding !== "object" ||
+            Array.isArray(binding) || !Number.isInteger(Number(binding.type)))) {
+        throw new Error("Invalid double-tap assignments.");
+      }
+      return entries.map((binding) => ({
+        type: Number(binding?.type ?? 0),
+        target: binding?.target ?? "",
+      }));
+    }
+
+    const bindings = Array.from({length: doubleTapInputCount}, () =>
+      ({type: 0, target: ""}));
+    for (const action of config.actions || []) {
+      const face = Number(action.gestureFace ?? -1);
+      if (Number.isInteger(face) && face >= 0 && face < doubleTapInputCount) {
+        bindings[face] = {type: 1, target: action.name};
+      }
+    }
+    return bindings;
+  }
+
+  function doubleTapTarget(binding, config, faceMeta) {
+    if (binding.type === 1) {
+      return (config.actions || []).find((action) => action.name === binding.target) || null;
+    }
+    if (binding.type === 2) {
+      return (config.acts || []).find((act) => act.name === binding.target) || null;
+    }
+    if (binding.type === 3) {
+      const slot = Number(binding.target);
+      if (!Number.isInteger(slot) || slot < 0 || slot >= 6) return null;
+      const face = faceMeta[`slot${slot}`];
+      return face && !face.deleted ? {...face, slot} : null;
+    }
+    return null;
+  }
+
   async function getState() {
     const snapshot = await root.child("state").once("value");
     return snapshot.val() || {};
+  }
+
+  const firmwareChannels = ["release", "beta"];
+  const maximumFirmwareSize = 0x330000;
+
+  function validateFirmwareManifest(manifest, channel) {
+    const channelPrefix = channel === "release" ? "r" : "b";
+    if (!manifest || manifest.target !== "chiko_main" ||
+        manifest.channel !== channel ||
+        typeof manifest.version !== "string" ||
+        !new RegExp(`^${channelPrefix}[0-9]{12}$`).test(manifest.version) ||
+        manifest.binary !== `${manifest.version}.bin` ||
+        !Number.isSafeInteger(manifest.size) || manifest.size < 1 ||
+        manifest.size > maximumFirmwareSize ||
+        typeof manifest.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(manifest.sha256)) {
+      throw new Error("Firmware manifest is invalid.");
+    }
+    return manifest;
+  }
+
+  async function fetchFirmwareManifest(channel) {
+    const url = new URL(`/firmware/${channel}/manifest.json`, window.location.origin);
+    url.searchParams.set("check", Date.now().toString());
+    const response = await nativeFetch(url, {cache: "no-store"});
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Could not load ${channel} firmware manifest.`);
+    return validateFirmwareManifest(await response.json(), channel);
+  }
+
+  async function checkFirmwareUpdate(state, preferredChannel) {
+    const channels = preferredChannel === "beta"
+      ? ["release", "beta"] : ["release"];
+    const manifests = (await Promise.all(channels.map(fetchFirmwareManifest)))
+      .filter(Boolean);
+    if (manifests.length === 0)
+      throw new Error("No firmware release has been published for this channel.");
+
+    manifests.sort((left, right) =>
+      left.version.slice(1).localeCompare(right.version.slice(1)) ||
+      (left.channel === "release" ? 1 : -1));
+    const latest = manifests[manifests.length - 1];
+    const currentVersion = typeof state.firmwareVersion === "string"
+      ? state.firmwareVersion : "unavailable";
+    const currentMatch = /^[abr][0-9]{12}$/.exec(currentVersion);
+    const updateAvailable = !currentMatch ||
+      latest.version.slice(1) > currentVersion.slice(1);
+    return {
+      currentVersion,
+      preferredChannel,
+      available: updateAvailable,
+      manifest: updateAvailable ? latest : null,
+      latestVersion: latest.version,
+    };
   }
 
   async function getAccess() {
@@ -503,6 +614,8 @@
       if (access.role !== "admin" || !["settings", "playground/dpadBindings", "playground/buttons"].includes(payload.path))
         throw new Error("Administrator access is required.");
       await root.child(`config/${payload.path}`).set(payload.value);
+    } else if (operation === "setDoubleTapBindings") {
+      await root.child("config/playground/doubleTapBindings").set(payload.value);
     } else if (["putAction", "deleteAction", "putAct", "deleteAct"].includes(operation)) {
       const key = operation.endsWith("Action") ? "actions" : "acts";
       const config = await getConfig();
@@ -794,9 +907,40 @@
         (index >= actions.length)) {
       throw new Error("Action list is full or index is invalid.");
     }
+    const existingActionName = index >= 0 ? actions[index].name : "";
+    const existingGestureFace = index >= 0
+      ? Number(actions[index].gestureFace ?? -1) : -1;
+    const doubleTapBindings = getDoubleTapBindings(config);
+    const existingGestureEnabled = doubleTapBindings.some((binding) =>
+      binding.type === 1 && binding.target === existingActionName);
+    let gestureEnabled;
+    if (form.gestureEnabled !== undefined) {
+      if (form.gestureEnabled !== "0" && form.gestureEnabled !== "1") {
+        throw new Error("Invalid double-tap setting.");
+      }
+      gestureEnabled = form.gestureEnabled === "1";
+    } else {
+      const requestedGestureFace = Number(form.gesture);
+      if (!Number.isInteger(requestedGestureFace) ||
+          requestedGestureFace < -1 || requestedGestureFace > 5) {
+        throw new Error("Invalid double-tap gesture.");
+      }
+      gestureEnabled = requestedGestureFace >= 0;
+      if (gestureEnabled && requestedGestureFace !== existingGestureFace &&
+          !existingGestureEnabled) {
+        throw new Error("Assign or change double-tap faces in Playground.");
+      }
+    }
+    if (gestureEnabled && !existingGestureEnabled) {
+      throw new Error("Assign a double-tap face in Playground before enabling this trigger.");
+    }
+    const name = form.name.trim();
+    if (existingGestureEnabled && name !== existingActionName) {
+      throw new Error("Unassign this Action in Playground before renaming it.");
+    }
     const action = {
-      name: form.name.trim(),
-      gestureFace: Number(form.gesture),
+      name,
+      gestureFace: -1,
       enter: parseRoutine(form.enter),
       loop: parseRoutine(form.loop),
       exit: parseRoutine(form.exit),
@@ -806,10 +950,6 @@
         enter: action.enter.length, loop: action.loop.length, exit: action.exit.length,
       });
       action.editorNotes = form.notes;
-    }
-    if (!Number.isInteger(action.gestureFace) ||
-        action.gestureFace < -1 || action.gestureFace > 5) {
-      throw new Error("Invalid double-tap gesture.");
     }
     validateAction(action, actions, index);
     const faceMeta = (await root.child("faceMeta").once("value")).val() || {};
@@ -821,7 +961,77 @@
         }
       }
     }
-    return updateRobotData("putAction", {index, expectedName: actions[index]?.name, item: action});
+    const nextBindings = gestureEnabled ? doubleTapBindings :
+      doubleTapBindings.map((binding) =>
+        binding.type === 1 && binding.target === existingActionName
+          ? {type: 0, target: ""} : binding);
+    if (config.playground?.doubleTapBindings == null ||
+        (existingGestureEnabled && !gestureEnabled)) {
+      await updateRobotData("setDoubleTapBindings", {value: nextBindings});
+    }
+    return updateRobotData("putAction", {
+      index, expectedName: actions[index]?.name, item: action,
+    });
+  }
+
+  async function updateDoubleTapAssignments(form) {
+    const access = await getAccess();
+    const [config, state, faceMeta] = await Promise.all([
+      getConfig(),
+      getState(),
+      root.child("faceMeta").once("value").then((snapshot) => snapshot.val() || {}),
+    ]);
+    if (state.doubleTapBindingsVersion !== 1 ||
+        !state.lastSeen || Date.now() - Number(state.lastSeen) >= 45000) {
+      throw new Error("Connect a robot with firmware that supports double-tap assignments.");
+    }
+    const bindings = JSON.parse(form.bindings || "null");
+    if (!Array.isArray(bindings) || bindings.length !== doubleTapInputCount) {
+      throw new Error("Choose an assignment for each double-tap face.");
+    }
+    const currentBindings = getDoubleTapBindings(config);
+    const normalized = bindings.map((binding, index) => {
+      const type = Number(binding?.type);
+      if (!Number.isInteger(type) || type < 0 || type > 3) {
+        throw new Error("Invalid double-tap target type.");
+      }
+      if (type === 0) return {type: 0, target: ""};
+      const target = type === 3 ? Number(binding.target) : String(binding.target || "");
+      if ((type === 1 || type === 2) &&
+          (!target || target.length > 24 || !/^[A-Za-z0-9 _-]+$/.test(target))) {
+        throw new Error("Select a valid saved Action or Act.");
+      }
+      if (type === 3 && (!Number.isInteger(target) || target < 0 || target >= 6)) {
+        throw new Error("Select a valid saved Face.");
+      }
+      const normalizedBinding = {
+        type,
+        target: type === 3 ? target : String(target),
+      };
+      const unchanged = currentBindings[index].type === type &&
+        String(currentBindings[index].target) === normalizedBinding.target;
+      const existingTarget = doubleTapTarget(currentBindings[index], config, faceMeta);
+      const nextTarget = doubleTapTarget(normalizedBinding, config, faceMeta);
+      if (type !== 0 && !nextTarget) {
+        throw new Error("The selected Action, Act, or Face is unavailable.");
+      }
+      if (!unchanged && ((!access.role || access.role !== "admin") &&
+          ((existingTarget && !canModify(existingTarget, access)) ||
+           (nextTarget && !canModify(nextTarget, access))))) {
+        throw new Error("You can only change assignments for content you created.");
+      }
+      return normalizedBinding;
+    });
+    for (const faceTarget of normalized.filter((binding) => binding.type === 3)) {
+      const slot = faceTarget.target;
+      const meta = faceMeta[`slot${slot}`];
+      if (state.faceStorageVersion !== 1 ||
+          state.faceRevisions?.[`slot${slot}`] !== meta.revision) {
+        throw new Error("Sync the selected Face to the robot before assigning it.");
+      }
+    }
+    await updateRobotData("setDoubleTapBindings", {value: normalized});
+    return {ok: true, bindings: normalized};
   }
 
   async function deleteAction(form) {
@@ -842,6 +1052,10 @@
         (playground.dpadBindings || []).some((binding) =>
           binding.type === 1 && binding.actionName === actions[index].name)) {
       throw new Error("Unassign this action from the Playground before deleting it.");
+    }
+    if (getDoubleTapBindings(config).some((binding) =>
+      binding.type === 1 && binding.target === actions[index].name)) {
+      throw new Error("Unassign this Action from double-tap in Playground before deleting it.");
     }
     return updateRobotData("deleteAction", {index, expectedName: actions[index].name});
   }
@@ -875,6 +1089,11 @@
       savedIndex !== index && saved.name === act.name)) {
       throw new Error("Act names must be unique.");
     }
+    if (index >= 0 && acts[index].name !== act.name &&
+        getDoubleTapBindings(config).some((binding) =>
+          binding.type === 2 && binding.target === acts[index].name)) {
+      throw new Error("Unassign this Act in Playground before renaming it.");
+    }
     return updateRobotData("putAct", {index, expectedName: acts[index]?.name, item: act});
   }
 
@@ -892,6 +1111,10 @@
       binding.type === 3 && binding.actionName === acts[index].name);
     if (usedAsButton || usedAsDirection) {
       throw new Error("Unassign this Act from the Playground before deleting it.");
+    }
+    if (getDoubleTapBindings(config).some((binding) =>
+      binding.type === 2 && binding.target === acts[index].name)) {
+      throw new Error("Unassign this Act from double-tap in Playground before deleting it.");
     }
     return updateRobotData("deleteAct", {index, expectedName: acts[index].name});
   }
@@ -1498,6 +1721,63 @@
         if (!lastSeen || Date.now() - lastSeen >= 45000)
           throw new Error("Connect to the robot before using this control.");
       };
+      if (path === "/api/firmware" && method === "GET") {
+        const access = await getAccess();
+        const storedChannel = (await root.child("firmware/channel").once("value")).val();
+        const channel = storedChannel || "release";
+        if (!firmwareChannels.includes(channel))
+          throw new Error("Firmware update channel setting is invalid.");
+        const lastSeen = Number(state.lastSeen || 0);
+        return jsonResponse({
+          channel,
+          isAdmin: access.role === "admin",
+          otaSupported: state.otaSupported === 1,
+          firmwareVersion: typeof state.firmwareVersion === "string"
+            ? state.firmwareVersion : "unavailable",
+          firmwareUpdate: state.firmwareUpdate || {},
+          online: lastSeen > 0 && Date.now() - lastSeen < 45000,
+        });
+      }
+      if (path === "/api/firmware/channel" && method === "POST") {
+        const access = await getAccess();
+        if (access.role !== "admin")
+          throw new Error("Administrator access is required.");
+        if (!firmwareChannels.includes(form.channel))
+          return errorResponse("Choose release-only or beta-accepted updates.", 400);
+        await root.child("firmware/channel").set(form.channel);
+        return jsonResponse({ok: true, channel: form.channel});
+      }
+      if (path === "/api/firmware/check" && method === "POST") {
+        const access = await getAccess();
+        if (access.role !== "admin")
+          throw new Error("Administrator access is required.");
+        const storedChannel = (await root.child("firmware/channel").once("value")).val();
+        const channel = storedChannel || "release";
+        if (!firmwareChannels.includes(channel))
+          throw new Error("Firmware update channel setting is invalid.");
+        return jsonResponse(await checkFirmwareUpdate(state, channel));
+      }
+      if (path === "/api/firmware/install" && method === "POST") {
+        await requireAdminOnlineRobot();
+        if (state.otaSupported !== 1)
+          throw new Error("The connected firmware does not support OTA updates.");
+        const storedChannel = (await root.child("firmware/channel").once("value")).val();
+        const channel = storedChannel || "release";
+        if (!firmwareChannels.includes(channel))
+          throw new Error("Firmware update channel setting is invalid.");
+        const update = await checkFirmwareUpdate(state, channel);
+        if (!update.available || !update.manifest ||
+            form.channel !== update.manifest.channel ||
+            form.version !== update.manifest.version) {
+          throw new Error("The available firmware changed. Check for updates again.");
+        }
+        await sendCommand({
+          type: "updateFirmware",
+          channel: update.manifest.channel,
+          version: update.manifest.version,
+        }, 45000, ticket);
+        return jsonResponse({ok: true, ...update}, 202);
+      }
       if (path === "/api/device/power-off" && method === "POST") {
         await requireAdminOnlineRobot();
         return jsonResponse(await sendCommand({ type: "powerOff" }, undefined, ticket), 202);
@@ -1569,6 +1849,10 @@
         }
         if ((config.acts || []).some((act) => (act.steps || []).some((step) => step.faceSlot === slot)))
           throw new Error("Remove this face from its Acts before deleting it.");
+        if (getDoubleTapBindings(config).some((binding) =>
+          binding.type === 3 && Number(binding.target) === slot)) {
+          throw new Error("Unassign this Face from double-tap in Playground before deleting it.");
+        }
         return jsonResponse(await updateRobotData("deleteFace", {slot, expectedRevision: form.expectedRevision || null}));
       }
       if (path === "/api/faces/run" && method === "POST") {
@@ -1634,8 +1918,14 @@
       }
       if (path === "/api/actions" && method === "GET") {
         const access = await getAccess();
+        const doubleTapBindings = getDoubleTapBindings(config);
         return jsonResponse({
-          actions: (config.actions || []).map((action) => ({...action, canModify: canModify(action, access)})),
+          actions: (config.actions || []).map((action) => ({
+            ...action,
+            gestureEnabled: doubleTapBindings.some((binding) =>
+              binding.type === 1 && binding.target === action.name),
+            canModify: canModify(action, access),
+          })),
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
           lastSeen: Number(state.lastSeen ?? 0),
@@ -1650,6 +1940,42 @@
       }
       if (path === "/api/actions" && method === "POST") {
         return jsonResponse(await updateAction(form));
+      }
+      if (path === "/api/playground/gestures" && method === "GET") {
+        const access = await getAccess();
+        const faceMeta = (await root.child("faceMeta").once("value")).val() || {};
+        return jsonResponse({
+          bindings: getDoubleTapBindings(config),
+          inputs: [
+            {name: "Top", defaultBehavior: "Look up"},
+            {name: "Bottom", defaultBehavior: "Look down"},
+            {name: "Left", defaultBehavior: "Show clock"},
+            {name: "Right", defaultBehavior: "Show Wi-Fi"},
+            {name: "Back", defaultBehavior: "Show robot ID"},
+            {name: "Front", defaultBehavior: "Start built-in dance"},
+          ],
+          actions: (config.actions || []).map((action) => ({
+            name: action.name, canModify: canModify(action, access),
+          })),
+          acts: (config.acts || []).map((act) => ({
+            name: act.name, canModify: canModify(act, access),
+          })),
+          faces: Object.entries(faceMeta).flatMap(([key, face]) => {
+            const slot = Number(key.replace("slot", ""));
+            return /^slot[0-5]$/.test(key) && face && !face.deleted
+              ? [{
+                slot, name: face.name, canModify: canModify(face, access),
+                synced: state.faceRevisions?.[key] === face.revision,
+              }]
+              : [];
+          }),
+          supported: state.doubleTapBindingsVersion === 1,
+          online: Boolean(state.lastSeen && Date.now() - Number(state.lastSeen) < 45000),
+          lastSeen: Number(state.lastSeen || 0),
+        });
+      }
+      if (path === "/api/playground/gestures" && method === "POST") {
+        return jsonResponse(await updateDoubleTapAssignments(form));
       }
       if (path === "/api/actions/delete" && method === "POST") {
         return jsonResponse(await deleteAction(form));
@@ -1879,7 +2205,8 @@
     if (method === "POST" && ["/api/actions/run", "/api/acts/run",
       "/api/actions/preview", "/api/acts/preview",
       "/api/actions/stop", "/api/actions/reset", "/api/faces/run", "/api/faces/stop",
-      "/api/device/power-off", "/api/device/reboot", "/api/settings/reset"].includes(url.pathname)) {
+      "/api/device/power-off", "/api/device/reboot", "/api/settings/reset",
+      "/api/firmware/install"].includes(url.pathname)) {
       const before = commandEnqueueBarrier;
       let release;
       const done = new Promise((resolve) => { release = resolve; });

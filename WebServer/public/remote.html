@@ -51,6 +51,16 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
 .custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
+.gesture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+.gesture-row{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:.85rem}
+.gesture-row select{width:100%;min-width:0;min-height:42px;padding:8px;border:1px solid var(--border);
+border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.gesture-default{font-size:.78rem;color:var(--muted)}
+.gesture-save{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+margin-top:12px;padding:8px 16px;border-radius:12px;font-size:.9rem}
+.gesture-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
+.gesture-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.gesture-status:empty{display:none}
 .action-tile{min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .action-tile strong{display:block;overflow-wrap:anywhere}
 .action-tile-heading{display:flex;align-items:center;gap:8px}
@@ -108,6 +118,14 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 </form><p id="controlSettingsStatus" class="status" role="status"></p>
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
+<form id="gestureAssignmentForm" class="custom">
+<h2>Double-tap assignments</h2>
+<p>Choose an Action, Act, or saved Face for each sensor side. “Built-in default” shows and restores the robot’s original double-tap behavior.</p>
+<div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
+<button id="saveGestureAssignments" class="gesture-save" type="submit" disabled>
+<span data-ui-icon="save" aria-hidden="true"></span>Save assignments</button>
+<p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
+</form>
 </div><div class="playground-library">
 <section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
 <p>Play an action; select its button again to stop it.</p>
@@ -148,6 +166,10 @@ const controlSettingsStatus=document.getElementById("controlSettingsStatus");
 const editControls=document.getElementById("editControls");
 const cancelControls=document.getElementById("cancelControls");
 const shortcutStatus=document.getElementById("shortcutStatus");
+const gestureAssignmentForm=document.getElementById("gestureAssignmentForm");
+const gestureAssignments=document.getElementById("gestureAssignments");
+const gestureAssignmentStatus=document.getElementById("gestureAssignmentStatus");
+const saveGestureAssignments=document.getElementById("saveGestureAssignments");
 let runningActionIndex=-1;
 let runningActIndex=-1;
 let runningFaceIndex=-1;
@@ -163,6 +185,9 @@ let pendingRoutine=null;
 let pendingFaceCommand=null;
 let actionStatusLastSeen=0;
 let playgroundActions=[];
+let gestureData=null;
+let gestureBindings=[];
+let gestureAssignmentsReady=false;
 let playgroundActs=[];
 let playgroundFaces=[];
 const facePlayback=new window.ChikoEditorPlayback();
@@ -396,6 +421,149 @@ async function loadPlaygroundButtonSettings(actions,acts){
     playgroundShortcuts.appendChild(cell);
   });
 }
+const gestureInputValues=gestureData=>gestureData?.inputs||[
+  {name:"Top",defaultBehavior:"Look up"},
+  {name:"Bottom",defaultBehavior:"Look down"},
+  {name:"Left",defaultBehavior:"Show clock"},
+  {name:"Right",defaultBehavior:"Show Wi-Fi"},
+  {name:"Back",defaultBehavior:"Show robot ID"},
+  {name:"Front",defaultBehavior:"Start built-in dance"}
+];
+function gestureBindingValue(binding){
+  return binding.type===1?`1:${binding.target}`:
+    binding.type===2?`2:${binding.target}`:
+    binding.type===3?`3:${binding.target}`:"0:";
+}
+function renderGestureAssignments(){
+  gestureAssignmentsReady=Boolean(gestureData);
+  gestureAssignments.replaceChildren();
+  if(!gestureData){
+    gestureAssignments.textContent="Unable to load double-tap assignments.";
+    saveGestureAssignments.disabled=true;
+    return;
+  }
+  if(!gestureData.supported){
+    gestureAssignments.textContent="Update the robot firmware to configure double-tap targets.";
+    saveGestureAssignments.disabled=true;
+    return;
+  }
+  gestureInputValues(gestureData).forEach((input,index)=>{
+    const row=document.createElement("label");
+    row.className="gesture-row";
+    row.appendChild(document.createTextNode(input.name));
+    const fallback=document.createElement("small");
+    fallback.className="gesture-default";
+    fallback.textContent="Default: "+input.defaultBehavior;
+    row.appendChild(fallback);
+    const select=document.createElement("select");
+    select.dataset.gestureIndex=String(index);
+    select.setAttribute("aria-label",`Double-tap ${input.name} target`);
+    select.add(new Option("Built-in default — "+input.defaultBehavior,"0:"));
+    const actionGroup=document.createElement("optgroup");
+    actionGroup.label="Actions";
+    (gestureData.actions||[]).forEach(action=>{
+      const option=new Option(action.name,`1:${action.name}`);
+      option.disabled=!action.canModify;
+      actionGroup.appendChild(option);
+    });
+    select.appendChild(actionGroup);
+    const actGroup=document.createElement("optgroup");
+    actGroup.label="Acts";
+    (gestureData.acts||[]).forEach(act=>{
+      const option=new Option(act.name,`2:${act.name}`);
+      option.disabled=!act.canModify;
+      actGroup.appendChild(option);
+    });
+    select.appendChild(actGroup);
+    const faceGroup=document.createElement("optgroup");
+    faceGroup.label="Faces";
+    (gestureData.faces||[]).forEach(face=>{
+      const option=new Option(face.name,`3:${face.slot}`);
+      option.disabled=!face.canModify||!face.synced;
+      if(!face.synced)option.textContent+=" (not synced)";
+      faceGroup.appendChild(option);
+    });
+    select.appendChild(faceGroup);
+    const current=gestureBindings[index]||{type:0,target:""};
+    const currentValue=gestureBindingValue(current);
+    if(current.type!==0&&![...select.options].some(option=>option.value===currentValue)){
+      const unavailable=new Option("Unavailable target",currentValue);
+      unavailable.disabled=true;
+      select.add(unavailable);
+    }
+    select.value=currentValue;
+    row.appendChild(select);
+    gestureAssignments.appendChild(row);
+  });
+  saveGestureAssignments.disabled=!gestureData.online;
+  if(!gestureData.online){
+    gestureAssignmentStatus.textContent="Connect the robot to edit double-tap assignments.";
+  }
+}
+function markGestureAssignmentsUnavailable(message){
+  gestureAssignmentsReady=false;
+  gestureData=null;
+  gestureBindings=[];
+  gestureAssignments.replaceChildren();
+  gestureAssignments.textContent=message;
+  saveGestureAssignments.disabled=true;
+}
+async function reloadGestureAssignments(){
+  const response=await fetch("/api/playground/gestures",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(!Array.isArray(result.bindings)||result.bindings.length!==6||
+      !Array.isArray(result.inputs)||result.inputs.length!==6||
+      !Array.isArray(result.actions)||!Array.isArray(result.acts)||
+      !Array.isArray(result.faces)){
+    throw new Error("invalid double-tap assignments response");
+  }
+  gestureData=result;
+  gestureBindings=result.bindings.map(binding=>({...binding}));
+  renderGestureAssignments();
+}
+gestureAssignmentForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!gestureAssignmentsReady||!gestureData?.supported||!gestureData.online)return;
+  const desired=[...gestureAssignments.querySelectorAll("select[data-gesture-index]")]
+    .map(select=>{
+      const [type,target]=select.value.split(":",2);
+      return {type:Number(type),target:type==="3"?Number(target):target||""};
+    });
+  if(desired.length!==6){
+    gestureAssignmentStatus.textContent="Choose a target for each double-tap face.";
+    return;
+  }
+  if(desired.every((binding,index)=>gestureBindingValue(binding)===
+      gestureBindingValue(gestureBindings[index]))){
+    gestureAssignmentStatus.textContent="No assignment changes to save.";
+    return;
+  }
+  gestureAssignmentForm.inert=true;
+  saveGestureAssignments.disabled=true;
+  gestureAssignmentStatus.textContent="Saving double-tap assignments...";
+  try{
+    const response=await fetch("/api/playground/gestures",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({bindings:JSON.stringify(desired)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    await reloadGestureAssignments();
+    gestureAssignmentStatus.textContent="Double-tap assignments saved.";
+  }catch(error){
+    gestureAssignmentStatus.textContent="Assignments not saved: "+error.message;
+    try{
+      await reloadGestureAssignments();
+    }catch(reloadError){
+      markGestureAssignmentsUnavailable("Refresh Playground before changing assignments.");
+      gestureAssignmentStatus.textContent+=" Current assignments could not be reloaded: "+reloadError.message;
+    }
+  }finally{
+    gestureAssignmentForm.inert=false;
+    saveGestureAssignments.disabled=!gestureAssignmentsReady||
+      !gestureData?.online||!gestureData?.supported;
+  }
+});
 async function runPlaygroundShortcut(index){
   shortcutStatus.textContent="Sending custom command...";
   try{
@@ -507,6 +675,7 @@ async function loadPlaygroundActions(){
       throw new Error("invalid saved actions or Acts response");
     playgroundActions=actionResult.actions;
     playgroundActs=actResult.acts;
+    await reloadGestureAssignments();
     actionButtons.replaceChildren();
     if(actionResult.actions.length===0){
       actionButtons.textContent="No saved actions yet.";
@@ -549,6 +718,7 @@ async function loadPlaygroundActions(){
       !controlSettingsReady;
   }catch(error){
     actionButtons.textContent="Unable to load actions: "+error.message;
+    markGestureAssignmentsUnavailable("Unable to load double-tap assignments: "+error.message);
     playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
     controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
     controlSettingsReady=false;

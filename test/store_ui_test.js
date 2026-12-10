@@ -73,10 +73,11 @@ test("store lists and publishes created and modified assets across all content t
 
   const cards = elements.get("publish-items").children;
   assert.equal(cards.length, 3);
-  assert.deepEqual(cards.map((card) => card.children[1].children[1].textContent),
-    ["FACE", "ACTION", "ACT"]);
+  assert.deepEqual(cards.map((card) => card.children[1].children.length), [1, 1, 1]);
   assert.deepEqual(cards.map((card) => card.children[1].children[0].dataset.contentType),
     ["faces", "actions", "acts"]);
+  assert.deepEqual(cards.map((card) => card.children[1].attributes["aria-label"]),
+    ["Face", "Action", "Act"]);
   assert.deepEqual(cards.map((card) => card.children[0].children[1].textContent),
     ["Created by you", "Modified by you", "Created by you"]);
 
@@ -91,6 +92,8 @@ test("store lists and publishes created and modified assets across all content t
   assert.match(elements.get("publish-status").textContent, /published as Chiko Maker/);
 
   const publicCard = elements.get("store-items").children[0];
+  assert.equal(publicCard.children[0].children[1].children.length, 1);
+  assert.equal(publicCard.children[0].children[1].attributes["aria-label"], "Action");
   const controls = publicCard.children[3].children;
   assert.equal(controls[0].children[0].dataset.uiIcon, "thumbsUp");
   assert.equal(controls[0].attributes["aria-label"], "Give a thumbs-up; 4 total");

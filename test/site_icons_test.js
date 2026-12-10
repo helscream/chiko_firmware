@@ -86,7 +86,7 @@ for (const [file, type] of [
 }
 for (const [file, icons] of [
   ["remote.html", ["play", "settings"]],
-  ["settings.html", ["settings", "joint", "link", "edit", "scale", "battery", "clock", "powerOn", "powerOff"]],
+  ["settings.html", ["settings", "addRobot", "joint", "link", "scale", "battery", "clock", "powerOn", "powerOff"]],
   ["store.html", ["layers", "publish", "image"]],
 ]) {
   const content = fs.readFileSync(path.join(publicDir, file), "utf8");

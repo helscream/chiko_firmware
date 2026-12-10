@@ -17,6 +17,7 @@
 
 #include "chiko_logs.h"
 #include "chikobot.h"
+#include "chiko_ota.h"
 #include "chiko_painted_faces.h"
 #include "firebase_stream_parser.h"
 
@@ -916,6 +917,9 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
     if (succeeded) {
       const char* type = queuedCommand["type"] | "";
       if (strcmp(type, "powerOff") == 0) pending.postCommand = "powerOff";
+      else if (strcmp(type, "updateFirmware") == 0) {
+        pending.postCommand = "updateFirmware";
+      }
       else if (strcmp(type, "reboot") == 0 ||
                strcmp(type, "resetSettings") == 0) {
         pending.postCommand = "reboot";
@@ -1216,6 +1220,16 @@ void FirebaseTask(void*) {
       }
       deviceRegistered = true;
     }
+    if (isChikoFirmwareUpdateActive()) {
+      const unsigned long now = millis();
+      if (takeRequestedStatePublish() ||
+          now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS) {
+        lastStatePublish = now;
+        publishState();
+      }
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
     unsigned long now = millis();
     if (!pendingCommand.id.isEmpty() || !pendingStop.id.isEmpty() || streamRetryPending) {
       if (now - lastCommandPoll >= COMMAND_POLL_INTERVAL_MS) {
@@ -1341,6 +1355,10 @@ bool getChikoFirebaseRobotId(char* output, size_t outputCapacity) {
   }
   portEXIT_CRITICAL(&robotIdMux);
   return available;
+}
+
+const char* getChikoFirebaseRootCa() {
+  return ROOT_CA;
 }
 
 bool isChikoFirebaseConfigured() {
