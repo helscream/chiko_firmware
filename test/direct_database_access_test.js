@@ -274,3 +274,74 @@ test("collection migration requires compatible firmware", {skip: !host}, async (
     "faceData/slot0": {revision: "r1", frame0: "gAA="},
   })).status, 200);
 });
+
+test("public store uses profile screen names and enforces authorship and account-owned ratings", {skip: !host}, async () => {
+  await loadDatabaseRules(host, namespace);
+  const ownerId = "storeowner";
+  const otherId = "storeother";
+  const owner = token(ownerId), other = token(otherId);
+  const robot = token("storebot", undefined, true, "anonymous");
+  const screenName = "Chiko Maker";
+  const itemId = `face${Date.now()}`;
+  const avatar = {
+    skinTone: "warm", hairStyle: "curly", hairColor: "blue",
+    eyeColor: "green", accessory: "glasses", background: "mint",
+  };
+  assert.equal((await request(`users/${ownerId}/profile`, owner, "PUT",
+    {screenName, avatar})).status, 200);
+  assert.equal((await request(`users/${otherId}/profile`, other, "PUT",
+    {screenName: "Other Maker", avatar})).status, 200);
+  assert.equal((await request(`publicStore/profiles/${ownerId}`, owner, "PUT",
+    {screenName})).status, 200);
+  assert.equal((await request(`publicStore/profiles/${ownerId}`, owner, "PUT",
+    {screenName: "Impersonated Name"})).status, 401);
+
+  const item = {
+    name: "Community smile", authorUid: ownerId, authorHandle: screenName,
+    createdAt: Date.now(),
+    content: {sourceSlot: 0, item: {name: "Smile", counts: [1, 0, 0],
+      durations: [100], frames: ["gAA="]}},
+  };
+  const itemPath = `publicStore/items/faces/${itemId}`;
+  assert.equal((await request(itemPath, owner, "PUT", item)).status, 200);
+  assert.equal((await request(`${itemPath}-mismatch`, owner, "PUT",
+    {...item, authorHandle: "Different Name"})).status, 401);
+  assert.equal((await request(itemPath, other)).status, 200);
+  assert.equal((await request(itemPath, null)).status, 401);
+  assert.equal((await request(itemPath, robot)).status, 401);
+  assert.equal((await request(`${itemPath}/content/item/name`, other, "PUT", "Replaced")).status, 401);
+  assert.equal((await request(itemPath, other, "DELETE")).status, 401);
+
+  assert.equal((await request(`${itemPath}/votes/${ownerId}`, owner, "PUT", true)).status, 401);
+  assert.equal((await request(`${itemPath}/votes/${otherId}`, other, "PUT", true)).status, 200);
+  assert.equal((await request(`${itemPath}/votes/${ownerId}`, other, "PUT", true)).status, 401);
+  assert.equal((await request(`${itemPath}/votes/${otherId}`, other, "DELETE")).status, 200);
+  assert.equal((await request(itemPath, owner, "DELETE")).status, 200);
+});
+
+test("user profiles are private and validate avatar options", {skip: !host}, async () => {
+  await loadDatabaseRules(host, namespace);
+  const uid = `profile${Date.now()}`;
+  const owner = token(uid), other = token(`${uid}other`);
+  const path = `users/${uid}/profile`;
+  const profile = {
+    screenName: "Chiko Maker",
+    avatar: {
+      skinTone: "warm", hairStyle: "curly", hairColor: "blue",
+      eyeColor: "green", accessory: "glasses", background: "mint",
+    },
+  };
+  assert.equal((await request(path, owner, "PUT", profile)).status, 200);
+  assert.equal((await request(path, owner)).status, 200);
+  assert.equal((await request(path, other)).status, 401);
+  assert.equal((await request(path, other, "PUT", profile)).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, avatar: {...profile.avatar, hairStyle: "script"},
+  })).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, avatar: {...profile.avatar, privateField: "unexpected"},
+  })).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, screenName: "x".repeat(33),
+  })).status, 401);
+});

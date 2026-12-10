@@ -110,17 +110,28 @@
   accountBar.hidden = true;
   accountBar.innerHTML = `<div class="chiko-account-heading">${brandMarkup}
     <div class="chiko-account-actions">
-      <button id="chiko-add-robot" data-icon="addRobot" type="button">Add robot</button>
-      <button id="chiko-sign-out" data-icon="signOut" type="button">Sign out</button>
+      <div id="chiko-user-menu-wrap" class="chiko-user-menu-wrap">
+        <button id="chiko-user-menu-button" type="button" aria-label="User menu" aria-haspopup="menu"
+          aria-controls="chiko-user-menu" aria-expanded="false">
+          <span id="chiko-user-avatar" class="chiko-user-avatar" aria-hidden="true"></span>
+        </button>
+        <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
+          <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
+          <a href="/profile" role="menuitem">Modify profile</a>
+          <button id="chiko-add-robot" role="menuitem" type="button">Add robot</button>
+          <button id="chiko-sign-out" role="menuitem" type="button">Log out</button>
+        </div>
+      </div>
     </div></div>
     <div class="chiko-dashboard-strip">
     <div class="chiko-dashboard-content">
     <nav id="chiko-nav" aria-label="Dashboard navigation">
-      <a href="/remote" data-page="remote">Playground</a>
-      <a href="/face-painter" data-page="face-painter">Face Painter</a>
-      <a href="/actions" data-page="actions">Actions</a>
-      <a href="/acts" data-page="acts">Acts</a>
-      <a href="/settings" data-page="settings">Settings</a>
+      <a href="/remote" data-page="remote"><span data-ui-icon="play"></span><span class="chiko-nav-label">Playground</span></a>
+      <a href="/face-painter" data-page="face-painter"><span data-content-icon="faces"></span><span class="chiko-nav-label">Face Painter</span></a>
+      <a href="/actions" data-page="actions"><span data-content-icon="actions"></span><span class="chiko-nav-label">Actions</span></a>
+      <a href="/acts" data-page="acts"><span data-content-icon="acts"></span><span class="chiko-nav-label">Acts</span></a>
+      <a href="/store" data-page="store"><span data-ui-icon="layers"></span><span class="chiko-nav-label">Store</span></a>
+      <a href="/settings" data-page="settings"><span data-ui-icon="settings"></span><span class="chiko-nav-label">Settings</span></a>
     </nav>
     <section id="chiko-robot-status" aria-label="Robot status">
       <div id="chiko-robot-select-wrapper" title="Robot status: Connecting">
@@ -134,6 +145,46 @@
     <span id="chiko-status-message" role="status"></span></div>`;
   document.body.insertBefore(accountBar, document.querySelector("main"));
   window.ChikoIcons.apply(accountBar);
+
+  function renderUserProfile(profile) {
+    const name = typeof profile?.screenName === "string" && profile.screenName.trim()
+      ? profile.screenName.trim() : (user?.displayName || "User");
+    const menuName = accountBar.querySelector("#chiko-user-menu-name");
+    const menuButton = accountBar.querySelector("#chiko-user-menu-button");
+    menuName.textContent = name;
+    menuButton.title = `User menu for ${name}`;
+    menuButton.setAttribute("aria-label", `User menu for ${name}`);
+    const avatar = accountBar.querySelector("#chiko-user-avatar");
+    if (window.ChikoAvatar) window.ChikoAvatar.render(avatar, profile?.avatar);
+  }
+
+  const userMenuButton = accountBar.querySelector("#chiko-user-menu-button");
+  const userMenu = accountBar.querySelector("#chiko-user-menu");
+  const userMenuWrap = accountBar.querySelector("#chiko-user-menu-wrap");
+  function setUserMenuOpen(open) {
+    userMenu.hidden = !open;
+    userMenuButton.setAttribute("aria-expanded", String(open));
+  }
+  setUserMenuOpen(false);
+  userMenuButton.addEventListener("click", () => {
+    setUserMenuOpen(userMenu.hidden);
+  });
+  window.addEventListener("click", (event) => {
+    if (!userMenuWrap.contains || !userMenuWrap.contains(event.target)) setUserMenuOpen(false);
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !userMenu.hidden) {
+      setUserMenuOpen(false);
+      userMenuButton.focus();
+    }
+  });
+  window.addEventListener("chiko:user-profile", (event) => renderUserProfile(event.detail || {}));
+  userMenu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setUserMenuOpen(false);
+      userMenuButton.focus();
+    }
+  });
 
   const dashboardStrip = accountBar.querySelector(".chiko-dashboard-strip");
   let dockUpdatePending = false;
@@ -466,7 +517,11 @@
         if (current && !canModify(current, access))
           throw new Error("You can only change items you created.");
         if (operation.startsWith("delete")) return null;
-        return {...payload.item, createdBy: current?.createdBy || (current ? access.owner : user.uid)};
+        return {
+          ...payload.item,
+          createdBy: current?.createdBy || (current ? access.owner : user.uid),
+          modifiedBy: user.uid,
+        };
       });
     } else if (operation === "saveFace" || operation === "deleteFace") {
       const state = await getState();
@@ -485,8 +540,8 @@
       const createdBy = active?.createdBy || (active ? access.owner : user.uid);
       const meta = operation === "saveFace" ? {
         name: payload.face.name.trim(), counts: payload.face.counts,
-        durations: payload.face.durations, revision, createdBy,
-      } : {deleted: true, revision, createdBy};
+        durations: payload.face.durations, revision, createdBy, modifiedBy: user.uid,
+      } : {deleted: true, revision, createdBy, modifiedBy: user.uid};
       if (previous?.revision) meta.previousRevision = previous.revision;
       const frames = {revision};
       if (operation === "saveFace") payload.face.frames.forEach((frame, index) => {
@@ -863,13 +918,576 @@
     throw new Error("Unsupported custom button action.");
   }
 
+  const publicStoreTypes = ["faces", "actions", "acts"];
+
+  function validateFaceContent(face) {
+    if (!face || typeof face.name !== "string" || !face.name.trim() ||
+        face.name.trim().length > 24 || !Array.isArray(face.counts) ||
+        face.counts.length !== 3 ||
+        face.counts.some((count) => !Number.isInteger(count) || count < 0 || count > 8) ||
+        face.counts[0] + face.counts[1] === 0) {
+      throw new Error("Face data is invalid.");
+    }
+    const total = face.counts.reduce((sum, count) => sum + count, 0);
+    if (!Array.isArray(face.durations) || face.durations.length !== total ||
+        face.durations.some((duration) => !Number.isInteger(duration) || duration < 20 || duration > 60000) ||
+        !Array.isArray(face.frames) || face.frames.length !== total ||
+        face.frames.some((frame) => typeof frame !== "string" || !frame.length ||
+          frame.length > 1376 || !/^[A-Za-z0-9+/]*={0,2}$/.test(frame))) {
+      throw new Error("Face frames or durations are invalid.");
+    }
+    if (!window.ChikoFaceCodec) throw new Error("Face codec is unavailable.");
+    for (const frame of face.frames) {
+      const bytes = window.ChikoFaceCodec.fromBase64(frame);
+      if (window.ChikoFaceCodec.toBase64(bytes) !== frame)
+        throw new Error("Invalid face frame encoding.");
+      window.ChikoFaceCodec.decode(bytes);
+    }
+    if (face.layerMeta !== undefined || face.layerFrames !== undefined) {
+      if (!window.ChikoFaceLayers || typeof face.layerMeta !== "string" ||
+          !Array.isArray(face.layerFrames) || face.layerFrames.some((text) => typeof text !== "string")) {
+        throw new Error("Face layers are invalid.");
+      }
+      window.ChikoFaceLayers.validate(
+        window.ChikoFaceCodec, face.layerMeta, face.layerFrames, face.frames);
+    }
+  }
+
+  function publicStoreRoot() {
+    return firebase.database().ref("publicStore");
+  }
+
+  function storeType(type) {
+    if (!publicStoreTypes.includes(type)) throw new Error("Invalid store item type.");
+    return type;
+  }
+
+  function storeId(id) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))
+      throw new Error("Invalid store item.");
+    return id;
+  }
+
+  function storeSourceAuthor(item, access) {
+    return item.createdBy || access.owner;
+  }
+
+  function canPublishStoreSource(item, access) {
+    return storeSourceAuthor(item, access) === user.uid || item.modifiedBy === user.uid;
+  }
+
+  async function getCurrentScreenName() {
+    const snapshot = await firebase.database().ref(`users/${user.uid}/profile/screenName`).once("value");
+    const screenName = snapshot.val();
+    return typeof screenName === "string" && screenName.trim().length <= 32
+      ? screenName.trim() : "";
+  }
+
+  async function getStoreHandle(uid) {
+    if (!uid) return "Community member";
+    const snapshot = await publicStoreRoot().child(`profiles/${uid}/screenName`).once("value");
+    const screenName = snapshot.val();
+    return typeof screenName === "string" && screenName.trim()
+      ? screenName.trim() : "Community member";
+  }
+
+  async function captureStoreFace(slot, access) {
+    const key = `slot${slot}`;
+    const meta = (await root.child(`faceMeta/${key}`).once("value")).val();
+    const frames = (await root.child(`faceData/${key}`).once("value")).val();
+    const latest = (await root.child(`faceMeta/${key}`).once("value")).val();
+    if (!meta || meta.deleted || !frames || !latest || latest.revision !== meta.revision) {
+      throw new Error(`Face slot ${slot + 1} is missing or changed; refresh and try again.`);
+    }
+    const total = Array.isArray(meta.counts)
+      ? meta.counts.reduce((sum, count) => sum + count, 0) : 0;
+    const face = {
+      name: meta.name, counts: meta.counts, durations: meta.durations,
+      frames: Array.from({length: total}, (_, index) => frames[`frame${index}`]),
+    };
+    if (frames.layerMeta !== undefined) {
+      face.layerMeta = frames.layerMeta;
+      face.layerFrames = Array.from({length: total}, (_, index) => frames[`layers${index}`]);
+    }
+    validateFaceContent(face);
+    const authorUid = meta.createdBy || access.owner;
+    return {
+      sourceSlot: slot, authorUid, authorHandle: await getStoreHandle(authorUid), item: face,
+    };
+  }
+
+  function actionFaceSlots(action) {
+    const slots = new Set();
+    for (const phase of ["enter", "loop", "exit"]) {
+      for (const command of action[phase] || []) {
+        if (command.type === "face") slots.add(command.target);
+      }
+    }
+    return slots;
+  }
+
+  function publicActionSnapshot(action) {
+    const snapshot = {
+      name: action.name, gestureFace: action.gestureFace,
+      enter: action.enter || [], loop: action.loop || [], exit: action.exit || [],
+    };
+    if (action.editorNotes) {
+      window.ChikoSeparators.parse(action.editorNotes, {
+        enter: snapshot.enter.length, loop: snapshot.loop.length, exit: snapshot.exit.length,
+      });
+      snapshot.editorNotes = action.editorNotes;
+    }
+    return snapshot;
+  }
+
+  function publicActSnapshot(act) {
+    const snapshot = {name: act.name, steps: act.steps || []};
+    if (act.editorNotes) {
+      window.ChikoSeparators.parse(act.editorNotes, {steps: snapshot.steps.length});
+      snapshot.editorNotes = act.editorNotes;
+    }
+    return snapshot;
+  }
+
+  async function publishStoreItem(form) {
+    if (!root) throw new Error("Select a robot before publishing its content.");
+    const type = storeType(form.type);
+    const slot = Number(form.slot);
+    if (!Number.isInteger(slot) || slot < 0 || slot >= 6)
+      throw new Error("Select a valid library item.");
+    const authorHandle = await getCurrentScreenName();
+    if (!authorHandle) throw new Error("Save a screen name in your profile before publishing.");
+    const access = await getAccess();
+    const config = await getConfig();
+    let name;
+    let content;
+    if (type === "faces") {
+      const faceMeta = (await root.child(`faceMeta/slot${slot}`).once("value")).val();
+      if (!faceMeta || faceMeta.deleted) throw new Error("Face not found.");
+      if (!canPublishStoreSource(faceMeta, access))
+        throw new Error("You can publish only content you created or modified.");
+      const dependency = await captureStoreFace(slot, access);
+      name = dependency.item.name;
+      content = {item: dependency.item, sourceSlot: slot, dependencies: {actions: [], faces: []}};
+    } else if (type === "actions") {
+      const index = config._slots.actions.indexOf(slot);
+      const action = index >= 0 ? config.actions[index] : null;
+      if (!action) throw new Error("Action not found.");
+      if (!canPublishStoreSource(action, access))
+        throw new Error("You can publish only content you created or modified.");
+      const dependencies = [];
+      for (const faceSlot of actionFaceSlots(action)) {
+        dependencies.push(await captureStoreFace(faceSlot, access));
+      }
+      name = action.name;
+      content = {
+        item: publicActionSnapshot(action),
+        dependencies: {actions: [], faces: dependencies},
+      };
+    } else {
+      const index = config._slots.acts.indexOf(slot);
+      const act = index >= 0 ? config.acts[index] : null;
+      if (!act) throw new Error("Act not found.");
+      if (!canPublishStoreSource(act, access))
+        throw new Error("You can publish only content you created or modified.");
+      const actions = [];
+      const faceSlots = new Set();
+      for (const step of act.steps || []) {
+        const dependency = config.actions.find((action) => action.name === step.actionName);
+        if (!dependency) throw new Error(`Action "${step.actionName}" is unavailable.`);
+        if (!actions.some((entry) => entry.item.name === dependency.name)) {
+          actions.push({
+            authorUid: storeSourceAuthor(dependency, access),
+            authorHandle: await getStoreHandle(storeSourceAuthor(dependency, access)),
+            item: publicActionSnapshot(dependency),
+          });
+          actionFaceSlots(dependency).forEach((faceSlot) => faceSlots.add(faceSlot));
+        }
+        if (step.faceSlot !== undefined) faceSlots.add(step.faceSlot);
+      }
+      const faces = [];
+      for (const faceSlot of faceSlots) {
+        faces.push(await captureStoreFace(faceSlot, access));
+      }
+      name = act.name;
+      content = {
+        item: publicActSnapshot(act),
+        dependencies: {actions, faces},
+      };
+    }
+    const itemRef = publicStoreRoot().child(`items/${type}`).push();
+    const item = {
+      name, authorUid: user.uid, authorHandle, createdAt: Date.now(), content,
+    };
+    await itemRef.set(item);
+    return jsonResponse({ok: true, id: itemRef.key, type, name});
+  }
+
+  function storeItemSummary(type, content) {
+    const item = content && content.item;
+    if (!item) return "Shared content";
+    if (type === "faces") {
+      const count = Array.isArray(item.counts) ? item.counts.reduce((sum, value) => sum + value, 0) : 0;
+      return `${count} frame${count === 1 ? "" : "s"}`;
+    }
+    if (type === "actions") {
+      const count = ["enter", "loop", "exit"].reduce((sum, phase) =>
+        sum + (Array.isArray(item[phase]) ? item[phase].length : 0), 0);
+      const faces = content.dependencies?.faces?.length || 0;
+      return `${count} routine command${count === 1 ? "" : "s"}${faces ? ` · ${faces} face${faces === 1 ? "" : "s"} included` : ""}`;
+    }
+    const steps = Array.isArray(item.steps) ? item.steps.length : 0;
+    const actions = content.dependencies?.actions?.length || 0;
+    const faces = content.dependencies?.faces?.length || 0;
+    return `${steps} step${steps === 1 ? "" : "s"} · ${actions} action${actions === 1 ? "" : "s"} · ${faces} face${faces === 1 ? "" : "s"} included`;
+  }
+
+  function validateImportedAction(action, name, faceMap, existingActions, config) {
+    if (!action || typeof action.name !== "string" ||
+        !Number.isInteger(action.gestureFace) || action.gestureFace < -1 ||
+        action.gestureFace > 5 || action.gestureFace === 4) {
+      throw new Error("A bundled action is invalid.");
+    }
+    const result = {name, gestureFace: action.gestureFace};
+    for (const phase of ["enter", "loop", "exit"]) {
+      if (!Array.isArray(action[phase]) || action[phase].length > 12)
+        throw new Error(`The bundled action has an invalid ${phase} routine.`);
+      result[phase] = action[phase].map((command) => {
+        if (!command || typeof command !== "object")
+          throw new Error("A bundled routine command is invalid.");
+        if (command.type === "joint" &&
+            [command.target, command.angle, command.speed].every(Number.isInteger) &&
+            command.target >= 0 && command.target < 4 &&
+            command.angle >= -90 && command.angle <= 90 &&
+            command.speed >= 1 && command.speed <= 100 &&
+            typeof command.blocking === "boolean") {
+          return {
+            type: "joint", target: command.target, angle: command.angle,
+            speed: command.speed, blocking: command.blocking,
+          };
+        }
+        if (command.type === "eyes" && Number.isInteger(command.target) &&
+            command.target >= 0 && command.target <= 7) {
+          return {type: "eyes", target: command.target};
+        }
+        if (command.type === "face" && Number.isInteger(command.target) &&
+            faceMap.has(command.target)) {
+          return {type: "face", target: faceMap.get(command.target)};
+        }
+        throw new Error("A bundled action contains an invalid command or missing face.");
+      });
+    }
+    if (action.editorNotes !== undefined) {
+      if (typeof action.editorNotes !== "string" || !action.editorNotes.length)
+        throw new Error("The shared Action has invalid editor notes.");
+      window.ChikoSeparators.parse(action.editorNotes, {
+        enter: result.enter.length, loop: result.loop.length, exit: result.exit.length,
+      });
+      result.editorNotes = action.editorNotes;
+    }
+    if (result.gestureFace >= 0 &&
+        existingActions.some((saved) => saved.gestureFace === result.gestureFace)) {
+      result.gestureFace = -1;
+    }
+    configCache = config;
+    validateAction(result, existingActions, existingActions.length);
+    return result;
+  }
+
+  function makeUniqueStoreCopyName(name, names) {
+    if (typeof name !== "string" || !name.trim())
+      throw new Error("A bundled item is missing its name.");
+    for (let index = 1; index <= 12; index++) {
+      const suffix = index === 1 ? " copy" : ` copy ${index}`;
+      const candidate = `${name.slice(0, 24 - suffix.length).trimEnd()}${suffix}`;
+      if (/^[A-Za-z0-9 _-]{1,24}$/.test(candidate) && !names.includes(candidate))
+        return candidate;
+    }
+    throw new Error(`Could not make a unique copy of "${name}".`);
+  }
+
+  async function importStoreItem(form) {
+    if (!root) throw new Error("Select a robot before importing content.");
+    const type = storeType(form.type);
+    const id = storeId(form.id);
+    const storeItem = (await publicStoreRoot().child(`items/${type}/${id}`).once("value")).val();
+    if (!storeItem || !storeItem.content || !storeItem.content.item)
+      throw new Error("Store item not found or is invalid.");
+    const access = await getAccess();
+    const config = await getConfig();
+    const state = await getState();
+    const content = storeItem.content;
+    const actionsToImport = type === "actions" ? [{item: content.item}] :
+      type === "acts" ? content.dependencies?.actions : [];
+    if (!Array.isArray(actionsToImport))
+      throw new Error("This Act is missing its bundled Actions.");
+    const facesToImport = type === "faces" ?
+      [{sourceSlot: content.sourceSlot, item: content.item}] :
+      content.dependencies?.faces || [];
+    if (!Array.isArray(facesToImport))
+      throw new Error("The shared content has invalid face dependencies.");
+    if (actionsToImport.length > 6 || facesToImport.length > 6)
+      throw new Error("The shared bundle exceeds this robot's library capacity.");
+    if (type === "acts" && (!content.item || !Array.isArray(content.item.steps) ||
+        content.item.steps.length < 1 || content.item.steps.length > 12))
+      throw new Error("The shared Act is invalid.");
+
+    const existingActionSlots = new Set(config._slots.actions);
+    const freeActionSlots = [0, 1, 2, 3, 4, 5].filter((slot) => !existingActionSlots.has(slot));
+    if (actionsToImport.length > freeActionSlots.length)
+      throw new Error("Not enough empty Action slots. Nothing was imported.");
+    const existingActSlots = new Set(config._slots.acts);
+    const freeActSlot = [0, 1, 2, 3, 4, 5].find((slot) => !existingActSlots.has(slot));
+    if (type === "acts" && freeActSlot === undefined)
+      throw new Error("No empty Act slot is available. Nothing was imported.");
+
+    const currentFaces = (await root.child("faceMeta").once("value")).val() || {};
+    const freeFaceSlots = [0, 1, 2, 3, 4, 5].filter((slot) =>
+      !currentFaces[`slot${slot}`] || currentFaces[`slot${slot}`].deleted);
+    if (facesToImport.length > freeFaceSlots.length)
+      throw new Error("Not enough empty Face slots. Nothing was imported.");
+    if (facesToImport.length && state.faceStorageVersion !== 1)
+      throw new Error("Connect a robot with face-storage support before importing this bundle.");
+
+    const faceMap = new Map();
+    facesToImport.forEach((dependency, index) => {
+      if (!dependency || !Number.isInteger(dependency.sourceSlot) ||
+          dependency.sourceSlot < 0 || dependency.sourceSlot >= 6 ||
+          !dependency.item || faceMap.has(dependency.sourceSlot)) {
+        throw new Error("The shared bundle has invalid or duplicate face dependencies.");
+      }
+      validateFaceContent(dependency.item);
+      faceMap.set(dependency.sourceSlot, freeFaceSlots[index]);
+    });
+
+    const actionNames = (config.actions || []).map((action) => action.name);
+    const importedActions = [];
+    const actionNameMap = new Map();
+    for (const dependency of actionsToImport) {
+      if (!dependency || !dependency.item || actionNameMap.has(dependency.item.name))
+        throw new Error("The shared bundle has invalid or duplicate Action dependencies.");
+      const name = makeUniqueStoreCopyName(dependency.item.name, actionNames);
+      const action = validateImportedAction(
+        dependency.item, name, faceMap, [...config.actions, ...importedActions], config);
+      actionNames.push(name);
+      actionNameMap.set(dependency.item.name, name);
+      importedActions.push(action);
+    }
+    if (type === "acts") {
+      for (const step of content.item.steps) {
+        if (!step || !actionNameMap.has(step.actionName) ||
+            !Number.isInteger(step.loopCount) || step.loopCount < 0 || step.loopCount > 100 ||
+            typeof step.runEnter !== "boolean" || typeof step.runExit !== "boolean" ||
+            (step.faceSlot !== undefined && !faceMap.has(step.faceSlot))) {
+          throw new Error("The shared Act contains invalid or missing dependencies.");
+        }
+      }
+    }
+    if (importedActions.length) await ensureCollectionsVersion(config, access);
+    if (type === "acts" && content.item.steps.some((step) => step.faceSlot !== undefined) &&
+        (state.actFaceVersion !== 1 || !state.lastSeen || Date.now() - state.lastSeen >= 45000)) {
+      throw new Error("Connect a robot with firmware that supports Act faces.");
+    }
+
+    if (facesToImport.length) {
+      const updates = {};
+      for (let index = 0; index < facesToImport.length; index++) {
+        const destination = freeFaceSlots[index];
+        const face = facesToImport[index].item;
+        const previous = currentFaces[`slot${destination}`];
+        const revision = root.child("faceMeta").push().key;
+        const metadata = {
+          name: face.name.trim(), counts: face.counts, durations: face.durations,
+          revision, createdBy: user.uid,
+        };
+        if (previous?.revision) metadata.previousRevision = previous.revision;
+        const frames = {revision};
+        face.frames.forEach((frame, frameIndex) => { frames[`frame${frameIndex}`] = frame; });
+        if (face.layerMeta !== undefined) {
+          frames.layerMeta = face.layerMeta;
+          face.layerFrames.forEach((frame, frameIndex) => {
+            frames[`layers${frameIndex}`] = frame;
+          });
+        }
+        updates[`faceMeta/slot${destination}`] = metadata;
+        updates[`faceData/slot${destination}`] = frames;
+      }
+      const syncCommand = root.child("commands").push();
+      const createdAt = Date.now();
+      updates[`commands/${syncCommand.key}`] = {
+        type: "syncFaces", createdBy: user.uid, createdAt, expiresAt: createdAt + 30000,
+      };
+      await root.update(updates);
+    }
+
+    let importedActionNames = [];
+    if (importedActions.length) {
+      try {
+        for (let index = 0; index < importedActions.length; index++) {
+          const action = importedActions[index];
+          await transact(root.child(`config/actions/${freeActionSlots[index]}`), (current) =>
+            current == null ? {...action, createdBy: user.uid} : undefined);
+          importedActionNames.push(action.name);
+        }
+      } catch (error) {
+        const alreadyCopied = [
+          ...facesToImport.map((_, index) => `Face slot ${freeFaceSlots[index] + 1}`),
+          ...importedActionNames,
+        ];
+        if (alreadyCopied.length)
+          throw new Error(`Already copied ${alreadyCopied.join(", ")}; remaining Actions were not imported: ${error.message}`);
+        throw error;
+      }
+    }
+
+    let importedActName = "";
+    if (type === "acts") {
+      try {
+        const steps = content.item.steps.map((step) => ({
+          actionName: actionNameMap.get(step.actionName),
+          loopCount: step.loopCount, runEnter: step.runEnter, runExit: step.runExit,
+          ...(step.faceSlot === undefined ? {} : {faceSlot: faceMap.get(step.faceSlot)}),
+        }));
+        await validateActFaces(steps, false);
+        const name = makeUniqueStoreCopyName(
+          content.item.name, (config.acts || []).map((act) => act.name));
+        const act = {name, steps};
+        if (content.item.editorNotes !== undefined) {
+          if (typeof content.item.editorNotes !== "string" || !content.item.editorNotes.length)
+            throw new Error("The shared Act has invalid editor notes.");
+          window.ChikoSeparators.parse(content.item.editorNotes, {steps: steps.length});
+          act.editorNotes = content.item.editorNotes;
+        }
+        await updateRobotData("putAct", {index: -1, item: act});
+        importedActName = name;
+      } catch (error) {
+        const copied = [
+          ...facesToImport.map((_, index) => `Face slot ${freeFaceSlots[index] + 1}`),
+          ...importedActionNames,
+        ];
+        const prefix = copied.length ? `Copied ${copied.join(", ")}, but ` : "";
+        throw new Error(`${prefix}the Act could not be imported: ${error.message}`);
+      }
+    }
+    return jsonResponse({
+      ok: true, type, importedActionNames, importedActName,
+      importedFaceSlots: facesToImport.map((_, index) => freeFaceSlots[index]),
+      faceSyncPending: facesToImport.length > 0,
+    });
+  }
+
+  async function publicStoreRequest(path, method, form) {
+    const store = publicStoreRoot();
+    if (path === "/api/store/profile" && method === "GET") {
+      const screenName = await getCurrentScreenName();
+      return jsonResponse({screenName});
+    }
+    if (path === "/api/store/items" && method === "GET") {
+      const [snapshots, profilesSnapshot] = await Promise.all([
+        Promise.all(publicStoreTypes.map((type) => store.child(`items/${type}`).once("value"))),
+        store.child("profiles").once("value"),
+      ]);
+      const profiles = profilesSnapshot.val() || {};
+      const hasOwnListings = snapshots.some((snapshot) =>
+        Object.values(snapshot.val() || {}).some((item) => item?.authorUid === user.uid));
+      const publicProfileRef = store.child(`profiles/${user.uid}`);
+      if (hasOwnListings) {
+        const screenName = await getCurrentScreenName();
+        if (screenName && profiles[user.uid]?.screenName !== screenName) {
+          await publicProfileRef.set({screenName});
+          profiles[user.uid] = {screenName};
+        }
+      } else if (profiles[user.uid]) {
+        await publicProfileRef.remove();
+        delete profiles[user.uid];
+      }
+      const items = [];
+      snapshots.forEach((snapshot, typeIndex) => {
+        const type = publicStoreTypes[typeIndex];
+        const values = snapshot.val() || {};
+        Object.entries(values).forEach(([id, item]) => {
+          if (!item || typeof item !== "object") return;
+          const votes = item.votes && typeof item.votes === "object" ? item.votes : {};
+          const currentName = profiles[item.authorUid]?.screenName;
+          items.push({
+            id, type, name: typeof item.name === "string" ? item.name : "Shared item",
+            authorHandle: typeof currentName === "string" && currentName.trim()
+              ? currentName.trim()
+              : (typeof item.authorHandle === "string" ? item.authorHandle : "unknown"),
+            createdAt: Number(item.createdAt) || 0,
+            votes: Object.keys(votes).length, voted: Boolean(votes[user.uid]),
+            owned: item.authorUid === user.uid,
+            summary: storeItemSummary(type, item.content),
+          });
+        });
+      });
+      items.sort((left, right) => right.createdAt - left.createdAt);
+      return jsonResponse({items});
+    }
+    if (path === "/api/store/sources" && method === "GET") {
+      if (!root) throw new Error("Select a robot to publish or import its content.");
+      const [config, access, metadata] = await Promise.all([
+        getConfig(), getAccess(), root.child("faceMeta").once("value"),
+      ]);
+      const source = (item, slot) => ({
+        slot,
+        name: item.name,
+        modified: item.modifiedBy === user.uid && storeSourceAuthor(item, access) !== user.uid,
+      });
+      const faces = metadata.val() || {};
+      return jsonResponse({
+        faces: Array.from({length: 6}, (_, slot) => {
+          const face = faces[`slot${slot}`];
+          return face && !face.deleted && canPublishStoreSource(face, access)
+            ? source(face, slot) : null;
+        }).filter(Boolean),
+        actions: config.actions.map((action, index) =>
+          canPublishStoreSource(action, access)
+            ? source(action, config._slots.actions[index]) : null).filter(Boolean),
+        acts: config.acts.map((act, index) =>
+          canPublishStoreSource(act, access)
+            ? source(act, config._slots.acts[index]) : null).filter(Boolean),
+      });
+    }
+    if (path === "/api/store/publish" && method === "POST")
+      return publishStoreItem(form);
+    if (path === "/api/store/vote" && method === "POST") {
+      const type = storeType(form.type), id = storeId(form.id);
+      const voteRef = store.child(`items/${type}/${id}/votes/${user.uid}`);
+      const item = (await store.child(`items/${type}/${id}`).once("value")).val();
+      if (!item)
+        throw new Error("Store item not found.");
+      if (item.authorUid === user.uid) throw new Error("You cannot rate your own listing.");
+      if (form.vote === "1") await voteRef.set(true);
+      else if (form.vote === "0") await voteRef.remove();
+      else throw new Error("Invalid rating.");
+      return jsonResponse({ok: true});
+    }
+    if (path === "/api/store/unpublish" && method === "POST") {
+      const type = storeType(form.type), id = storeId(form.id);
+      const itemRef = store.child(`items/${type}/${id}`);
+      const item = (await itemRef.once("value")).val();
+      if (!item) throw new Error("Store item not found.");
+      if (item.authorUid !== user.uid)
+        throw new Error("Only the author can remove a store listing.");
+      await itemRef.remove();
+      return jsonResponse({ok: true});
+    }
+    if (path === "/api/store/import" && method === "POST")
+      return importStoreItem(form);
+    return errorResponse("Not found.", 404);
+  }
+
   async function apiRequest(path, init, ticket) {
     await authReady;
     if (!user) return errorResponse("Sign in to control your robot.", 401);
-    if (!root) return errorResponse("Link or select a robot before using this page.", 409);
     const method = (init && init.method || "GET").toUpperCase();
     const form = parseFormBody(init);
     try {
+      if (path.startsWith("/api/store/")) {
+        return await publicStoreRequest(path, method, form);
+      }
+      if (!root) return errorResponse("Link or select a robot before using this page.", 409);
       const config = await getConfig();
       const state = await getState();
       const settings = getSettings(config);
@@ -934,32 +1552,9 @@
       }
       if (path === "/api/faces/save" && method === "POST") {
         const face = JSON.parse(form.face || "null");
-        if (!face || !Number.isInteger(face.slot) || face.slot < 0 || face.slot >= 6 ||
-            typeof face.name !== "string" || !face.name.trim() || face.name.trim().length > 24 ||
-            !Array.isArray(face.counts) || face.counts.length !== 3 ||
-            face.counts.some((count) => !Number.isInteger(count) || count < 0 || count > 8) ||
-            face.counts[0] + face.counts[1] === 0)
-          throw new Error("Invalid face name or frame counts.");
-        const total = face.counts.reduce((sum, count) => sum + count, 0);
-        if (!Array.isArray(face.durations) || face.durations.length !== total ||
-            face.durations.some((duration) => !Number.isInteger(duration) || duration < 20 || duration > 60000) ||
-            !Array.isArray(face.frames) || face.frames.length !== total ||
-            face.frames.some((frame) => typeof frame !== "string" || !frame.length ||
-              frame.length > 1376 || !/^[A-Za-z0-9+/]*={0,2}$/.test(frame)))
-          throw new Error("Invalid face frames or durations.");
-        if (!window.ChikoFaceCodec) throw new Error("Face codec is unavailable.");
-        for (const frame of face.frames) {
-          const bytes = window.ChikoFaceCodec.fromBase64(frame);
-          if (window.ChikoFaceCodec.toBase64(bytes) !== frame)
-            throw new Error("Invalid face frame encoding.");
-          window.ChikoFaceCodec.decode(bytes);
-        }
-        if (face.layerMeta !== undefined || face.layerFrames !== undefined) {
-          if (!window.ChikoFaceLayers || typeof face.layerMeta !== "string" ||
-              !Array.isArray(face.layerFrames) || face.layerFrames.some((text) => typeof text !== "string"))
-            throw new Error("Invalid face layers.");
-          window.ChikoFaceLayers.validate(window.ChikoFaceCodec, face.layerMeta, face.layerFrames, face.frames);
-        }
+        if (!face || !Number.isInteger(face.slot) || face.slot < 0 || face.slot >= 6)
+          throw new Error("Invalid face slot.");
+        validateFaceContent(face);
         return jsonResponse(await updateRobotData("saveFace", {face, expectedRevision: form.expectedRevision || null}));
       }
       if (path === "/api/faces/delete" && method === "POST") {
@@ -1343,6 +1938,7 @@
     const loading = gate.querySelector("#chiko-loading");
     if (!user) {
       robotIds = [];
+      setUserMenuOpen(false);
       gate.hidden = false;
       loginForm.hidden = false;
       claimForm.hidden = true;
@@ -1359,6 +1955,20 @@
       gate.querySelector("#chiko-retry").hidden = true;
       accountBar.hidden = false;
       try {
+        const pathname = window.location.pathname.replace(/\/$/, "").replace(/\.html$/, "");
+        const publicStorePage = pathname === "/store";
+        const profilePage = ["/profile", "/avatar"].includes(pathname);
+        const pageWithoutRobot = publicStorePage || profilePage;
+        const statusMessage = accountBar.querySelector("#chiko-status-message");
+        statusMessage.textContent = "";
+        firebase.database().ref(`users/${user.uid}/profile`).once("value")
+          .then((snapshot) => {
+            if (generation === authGeneration) renderUserProfile(snapshot.val() || {});
+          })
+          .catch((error) => {
+            if (generation === authGeneration)
+              statusMessage.textContent = `Unable to load your profile: ${publicError(error, "Please try again.")}`;
+          });
         let timeout;
         const accessible = await Promise.race([
           accessibleRobotIds(user.uid),
@@ -1372,6 +1982,9 @@
         const selectedRobotId = robotIds.includes(savedRobotId)
           ? savedRobotId
           : (robotIds[0] || "");
+        ["#chiko-battery", "#chiko-wifi", "#chiko-joints"].forEach((selector) => {
+          accountBar.querySelector(selector).hidden = !selectedRobotId;
+        });
         const selector = accountBar.querySelector("#chiko-robot-select");
         selector.replaceChildren();
         if (robotIds.length === 0) {
@@ -1389,7 +2002,6 @@
           selector.value = selectedRobotId;
           window.localStorage.setItem(`chikoRobot:${user.uid}`, selectedRobotId);
           root = firebase.database().ref(`robots/${selectedRobotId}`);
-          accountBar.querySelector("#chiko-status-message").textContent = "";
           renderRobotStatus();
           watchRobotStates(generation);
         }
@@ -1399,8 +2011,8 @@
         gate.querySelector("#chiko-verify-email").hidden = user.emailVerified || !user.email;
         window.ChikoIcons.set(gate.querySelector("#chiko-claim-back"),
           selectedRobotId ? "cancel" : "signOut", selectedRobotId ? "Cancel" : "Sign out");
-        gate.hidden = Boolean(selectedRobotId);
-        document.body.classList.toggle("cloud-locked", !selectedRobotId);
+        gate.hidden = Boolean(selectedRobotId) || pageWithoutRobot;
+        document.body.classList.toggle("cloud-locked", !selectedRobotId && !pageWithoutRobot);
         if (!selectedRobotId) {
           gate.querySelector("#chiko-claim-error").textContent =
             "No robots are linked to this account yet.";

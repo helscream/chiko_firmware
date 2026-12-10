@@ -41,11 +41,11 @@
 </head>
 <body>
   <main class="settings">
-    <h1>Robot settings</h1>
+    <h1><span data-ui-icon="settings"></span>Robot settings</h1>
     <p class="settings-intro">Manage your robot, motion, and preferences in one place. Changes synchronize to the robot. Wi-Fi credentials stay on the robot.</p>
     <section class="setting-card">
       <div class="setting-kicker">Device</div>
-      <h2>Robot information</h2>
+      <h2><span data-ui-icon="addRobot"></span>Robot information</h2>
       <dl class="robot-details">
         <div><dt>Robot</dt><dd id="settings-robot-name">Loading…</dd></div>
         <div><dt>Firmware version</dt><dd id="settings-firmware">Loading…</dd></div>
@@ -53,13 +53,13 @@
     </section>
     <section class="setting-card">
       <div class="setting-kicker">Motion</div>
-      <h2>Joint calibration</h2>
+      <h2><span data-ui-icon="joint"></span>Joint calibration</h2>
       <p>Adjust and save individual joint offsets.</p>
-      <a id="calibration-link" href="/calibration" hidden>Open joint calibration <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></a>
+      <a id="calibration-link" href="/calibration" hidden><span data-ui-icon="joint"></span>Open joint calibration</a>
     </section>
     <section class="setting-card">
       <div class="setting-kicker">Sharing</div>
-      <h2>Robot access</h2>
+      <h2><span data-ui-icon="link"></span>Robot access</h2>
       <p>Admins manage settings and all creations. Members can edit and delete only their own creations.</p>
       <div id="member-list"></div>
       <form id="access-form" hidden>
@@ -69,12 +69,12 @@
       </form>
       <p>Enter the exact email address used by the account. The recipient must verify their email and enter the robot ID under Add robot. No email is sent automatically.</p>
       <p id="access-status" role="status">Loading access…</p>
-      <button id="verify-email" type="button" hidden>Send verification email</button>
+      <button id="verify-email" type="button" hidden><span data-ui-icon="link"></span>Send verification email</button>
     </section>
     <form id="settings-form">
       <section class="setting-card">
         <div class="setting-kicker">Device</div>
-        <h2>Robot name</h2>
+        <h2><span data-ui-icon="edit"></span>Robot name</h2>
         <p>Changing the name reconnects Wi-Fi and changes the hotspot name and network hostname.</p>
         <label>Robot name
           <input name="robotName" maxlength="32" pattern="[A-Za-z0-9 _\x2D]*[A-Za-z0-9_\x2D][A-Za-z0-9 _\x2D]*" required>
@@ -82,7 +82,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Motion</div>
-        <h2>Motion limits</h2>
+        <h2><span data-ui-icon="scale"></span>Motion limits</h2>
         <p>Set the maximum speed and travel for each joint.</p>
         <div class="fields">
           <label>Servo idle timeout (seconds)
@@ -108,7 +108,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Battery</div>
-        <h2>Low-battery warning</h2>
+        <h2><span data-ui-icon="battery"></span>Low-battery warning</h2>
         <p>Choose the voltage that triggers the robot's low-battery warning.</p>
         <div class="fields">
           <label>Low-battery threshold (volts)
@@ -118,7 +118,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Time</div>
-        <h2>Clock</h2>
+        <h2><span data-ui-icon="clock"></span>Clock</h2>
         <p>Adjust the robot's local time.</p>
         <div class="fields">
           <label>UTC offset (minutes)
@@ -131,7 +131,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Controls</div>
-        <h2>Power button</h2>
+        <h2><span data-ui-icon="powerOn"></span>Power button</h2>
         <p>Configure the separate holds for powering off and powering on after deep sleep.</p>
         <label class="check"><input name="powerButtonStopEnabled" type="checkbox"> Stop active routines when pressed</label>
         <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable power off with the power button</label>
@@ -145,12 +145,12 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Device</div>
-        <h2>Power and reset</h2>
+        <h2><span data-ui-icon="powerOff"></span>Power and reset</h2>
         <p>These controls require an online robot. Hard reset restores settings defaults while preserving saved Wi-Fi credentials, cloud pairing, and saved actions, Acts, and faces.</p>
         <div class="fields">
-          <button id="power-off" type="button" data-intent="danger">Power off</button>
-          <button id="reboot" type="button">Reboot</button>
-          <button id="hard-reset" type="button" data-intent="danger">Hard reset settings</button>
+          <button id="power-off" type="button" data-intent="danger"><span data-ui-icon="powerOff"></span>Power off</button>
+          <button id="reboot" type="button"><span data-ui-icon="retry"></span>Reboot</button>
+          <button id="hard-reset" type="button" data-intent="danger"><span data-ui-icon="resetPose"></span>Hard reset settings</button>
         </div>
       </section>
       <div class="floating-controls">
@@ -165,6 +165,7 @@
   <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
   <script src="/firebase-config.js"></script>
+  <script src="/avatar.js"></script>
   <script src="/cloud.js"></script>
   <script>
     const form=document.getElementById("settings-form");

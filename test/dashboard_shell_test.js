@@ -26,7 +26,7 @@ class Element {
     this.html = html;
     this.nodes = {};
     for (const match of html.matchAll(/id="([^"]+)"/g)) this.nodes[match[1]] = new Element();
-    this.links = ["remote", "face-painter", "actions", "acts", "settings"].map((page) => {
+    this.links = ["remote", "face-painter", "actions", "acts", "store", "settings"].map((page) => {
       const link = new Element("a");
       link.dataset.page = page;
       return link;
@@ -46,7 +46,22 @@ class Element {
 }
 
 async function main() {
+  for (const page of ["profile", "avatar"]) {
+    const markup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", `${page}.html`), "utf8");
+    const iconsIndex = markup.indexOf('<script src="/icons.js"></script>');
+    const cloudIndex = markup.indexOf('<script src="/cloud.js"></script>');
+    assert.ok(iconsIndex >= 0 && cloudIndex > iconsIndex);
+  }
+  const profileMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "profile.html"), "utf8");
+  assert.match(profileMarkup, /class="profile-name-field"[\s\S]*id="profile-screen-name"/);
+  assert.match(profileMarkup, /class="avatar-edit-overlay" href="\/avatar"/);
+  assert.doesNotMatch(profileMarkup, /Create or edit avatar/);
+  const storeMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "store.html"), "utf8");
+  assert.match(storeMarkup, /id="publish-items"/);
+  assert.doesNotMatch(storeMarkup, /Your public name|public-screen-name/);
+  assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
   const refs = new Map();
+  const databaseReads = [];
   const state = {
     robotName: "Ada", lastSeen: Date.now(), jointsEnabled: true,
     wifiConnected: true, rssi: -50, batteryAvailable: true,
@@ -55,6 +70,8 @@ async function main() {
   };
   const values = {
     "users/user/robotIds": { first: true, second: true, revoked: true, pending: true },
+    "users/user/profile": {screenName: "Ada Maker"},
+    "users/user/profile/screenName": "Ada Maker",
     "robots/first/state": state,
     "robots/first/ownerUid": "user",
     "robots/second/ownerUid": "user",
@@ -68,6 +85,7 @@ async function main() {
     constructor(name) { this.name = name; }
     child(name) { return new Ref(`${this.name}/${name}`); }
     once() {
+      databaseReads.push(this.name);
       if (this.name === "robots/first/config" && delayNextConfig) {
         delayNextConfig = false;
         return new Promise((resolve) => {
@@ -200,8 +218,40 @@ async function main() {
   assert.doesNotMatch(loginMarkup, /Chikobot Cloud|Robot credentials are managed separately/);
   assert.match(gate.html, /<div id="chiko-loading">/);
   assert.doesNotMatch(bar.html, /chiko-account-email/);
+  assert.match(bar.html, /id="chiko-user-menu-button"[^>]*aria-label="User menu"/);
+  const userButtonMarkup = bar.html.match(/<button id="chiko-user-menu-button"[\s\S]*?<\/button>/)[0];
+  assert.doesNotMatch(userButtonMarkup, />\s*User\s*</);
+  assert.match(bar.html, /href="\/profile" role="menuitem">Modify profile/);
+  assert.match(bar.html, /<button id="chiko-add-robot" role="menuitem" type="button">Add robot<\/button>/);
+  assert.doesNotMatch(bar.html, /id="chiko-add-robot"[^>]*data-icon/);
+  assert.match(bar.html, /id="chiko-sign-out" role="menuitem" type="button">Log out/);
   await auth.change({ uid: "user", email: "test@example.com" });
+  const userMenuButton = bar.querySelector("#chiko-user-menu-button");
+  const userMenu = bar.querySelector("#chiko-user-menu");
+  assert.equal(bar.querySelector("#chiko-battery").hidden, false);
+  assert.equal(bar.querySelector("#chiko-wifi").hidden, false);
+  assert.equal(bar.querySelector("#chiko-joints").hidden, false);
+  assert.equal(userMenu.hidden, true);
+  userMenuButton.handlers.click();
+  assert.equal(userMenu.hidden, false);
+  assert.equal(userMenuButton.attributes["aria-expanded"], "true");
+  userMenuButton.handlers.click();
+  assert.equal(userMenu.hidden, true);
   assert.equal(latestRobotStateEvent, state);
+  const storeItems = await window.fetch("/api/store/items");
+  assert.equal(storeItems.status, 200);
+  assert.deepEqual((await storeItems.json()).items, []);
+  values["publicStore/items/actions"] = {
+    legacy: {name: "Legacy listing", authorUid: "author", authorHandle: "oldhandle",
+      createdAt: 1, content: {item: {name: "Legacy"}}},
+  };
+  values["publicStore/profiles"] = {author: {screenName: "Current Screen Name"}};
+  const updatedStoreItems = await window.fetch("/api/store/items");
+  assert.equal((await updatedStoreItems.json()).items[0].authorHandle, "Current Screen Name");
+  delete values["publicStore/items/actions"];
+  delete values["publicStore/profiles"];
+  const storeProfile = await window.fetch("/api/store/profile");
+  assert.deepEqual(await storeProfile.json(), {screenName: "Ada Maker"});
 
   const select = bar.querySelector("#chiko-robot-select");
   const strip = bar.querySelector(".chiko-dashboard-strip");
@@ -429,6 +479,33 @@ async function main() {
   actResponse = await window.fetch("/api/acts", {method: "POST", body: actForm});
   assert.equal(actResponse.status, 200);
   assert.equal(values["robots/first/config/acts/0"].steps[0].faceSlot, 0);
+  assert.equal(values["robots/first/config/acts/0"].modifiedBy, "user");
+  const sharedAction = {
+    name: "Shared greeting", authorUid: "author", authorHandle: "maker",
+    createdAt: Date.now(),
+    content: {item: {name: "Greeting", gestureFace: -1,
+      enter: [], loop: [{type: "eyes", target: 1}], exit: []},
+    dependencies: {faces: []}},
+  };
+  values["publicStore/items/actions/shared-greeting"] = sharedAction;
+  const actionImport = await window.fetch("/api/store/import", {method: "POST",
+    body: new URLSearchParams({type: "actions", id: "shared-greeting"})});
+  assert.equal(actionImport.status, 200);
+  assert.equal(values["robots/first/config/actions/1"].name, "Greeting copy");
+  values["robots/first/config"] = {collectionsVersion: 1, actions: {
+    0: {name: "Wave"}, 1: values["robots/first/config/actions/1"],
+  }, acts: []};
+  const protectedAction = {name: "Keep me", createdBy: "user", gestureFace: -1};
+  values["robots/first/config/actions/2"] = protectedAction;
+  values["publicStore/items/actions/another-shared-action"] = {
+    ...sharedAction, content: {...sharedAction.content, item: {
+      ...sharedAction.content.item, name: "Protected",
+    }},
+  };
+  const refusedOverwrite = await window.fetch("/api/store/import", {method: "POST",
+    body: new URLSearchParams({type: "actions", id: "another-shared-action"})});
+  assert.equal(refusedOverwrite.status, 409);
+  assert.equal(values["robots/first/config/actions/2"], protectedAction);
   delayNextConfig = true;
   const anotherStart = window.fetch("/api/actions/run", {method: "POST",
     body: new URLSearchParams({index: "0"})});
@@ -472,6 +549,7 @@ async function main() {
   assert.equal(faceResponse.status, 200);
   const faceUpdate = updateBatches[updateBatches.length - 1];
   assert.equal(faceUpdate.path, "robots/first");
+  assert.equal(faceUpdate.patch["faceMeta/slot0"].modifiedBy, "user");
   assert.deepEqual(Object.keys(faceUpdate.patch).sort().map((key) => key.split("/")[0]),
     ["commands", "faceData", "faceMeta"]);
   const syncCommand = Object.entries(faceUpdate.patch)
@@ -479,6 +557,62 @@ async function main() {
   assert.equal(syncCommand.type, "syncFaces");
   assert.equal(syncCommand.createdBy, "user");
   assert.ok(syncCommand.expiresAt > syncCommand.createdAt);
+  values["users/user/robotIds"] = {};
+  window.location.pathname = "/store";
+  await auth.change({uid: "user", email: "test@example.com"});
+  assert.equal(gate.hidden, true);
+  assert.equal((await window.fetch("/api/store/items")).status, 200);
+  assert.equal((await window.fetch("/api/store/profile")).status, 200);
+  assert.equal((await window.fetch("/api/store/sources")).status, 409);
+  values["users/user/robotIds"] = {first: true};
+  values["robots/first/config"] = {
+    collectionsVersion: 1,
+    actions: {
+      0: {name: "My action", createdBy: "user"},
+      1: {name: "Edited action", createdBy: "another-user", modifiedBy: "user"},
+      2: {name: "Other action", createdBy: "another-user"},
+    },
+    acts: {
+      0: {name: "My act", createdBy: "user"},
+      1: {name: "Edited act", createdBy: "another-user", modifiedBy: "user"},
+    },
+  };
+  values["robots/first/faceMeta"] = {
+    slot0: {name: "My face", createdBy: "user"},
+    slot1: {name: "Edited face", createdBy: "another-user", modifiedBy: "user"},
+    slot2: {name: "Other face", createdBy: "another-user"},
+  };
+  window.location.pathname = "/store";
+  await auth.change({uid: "user", email: "test@example.com"});
+  const sourcesResponse = await window.fetch("/api/store/sources");
+  assert.equal(sourcesResponse.status, 200);
+  assert.deepEqual(await sourcesResponse.json(), {
+    faces: [{slot: 0, name: "My face", modified: false},
+      {slot: 1, name: "Edited face", modified: true}],
+    actions: [{slot: 0, name: "My action", modified: false},
+      {slot: 1, name: "Edited action", modified: true}],
+    acts: [{slot: 0, name: "My act", modified: false},
+      {slot: 1, name: "Edited act", modified: true}],
+  });
+  for (const pathname of ["/profile", "/avatar"]) {
+    values["users/user/robotIds"] = {};
+    databaseReads.length = 0;
+    window.location.pathname = pathname;
+    await auth.change({uid: "user", email: "test@example.com"});
+    assert.equal(gate.hidden, true);
+    assert.equal(databaseReads.includes("users/user/robotIds"), true);
+    assert.equal(bar.querySelector("#chiko-battery").hidden, true);
+    assert.equal(bar.querySelector("#chiko-wifi").hidden, true);
+    assert.equal(bar.querySelector("#chiko-joints").hidden, true);
+  }
+  values["users/user/robotIds"] = {first: true};
+  window.location.pathname = "/profile";
+  await auth.change({uid: "user", email: "test@example.com"});
+  assert.equal(gate.hidden, true);
+  assert.equal(bar.querySelector("#chiko-robot-select").value, "first");
+  assert.equal(bar.querySelector("#chiko-battery").hidden, false);
+  assert.equal(bar.querySelector("#chiko-wifi").hidden, false);
+  assert.equal(bar.querySelector("#chiko-joints").hidden, false);
   await auth.change(null);
   assert.equal(refs.size, 0);
 }

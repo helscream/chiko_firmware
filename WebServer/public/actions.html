@@ -76,7 +76,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 border-radius:14px;background:var(--danger);color:var(--text);font:inherit;font-weight:700}
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="actions">
-<h1>Actions</h1>
+<h1><span data-content-icon="actions"></span>Actions</h1>
 <p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
 <section class="creator" id="actionLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an action.</p></div></div>
 <div id="savedActions">Loading...</div>
@@ -118,6 +118,7 @@ Enable double-tap trigger</label>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
 <script src="/firebase-config.js"></script>
+<script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
 <script>
 const actionStatus=document.getElementById("actionStatus");
@@ -406,7 +407,9 @@ async function loadActions(){
     const item=document.createElement("div");item.className="saved";
     const title=document.createElement("strong");
     const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back (robot ID reserved)","front"][action.gestureFace]);
-    title.textContent=action.name+face;item.appendChild(title);
+    const categoryIcon=document.createElement("span");
+    window.ChikoIcons.setContentIcon(categoryIcon,"actions");
+    title.append(categoryIcon,document.createTextNode(action.name+face));item.appendChild(title);
     const controls=document.createElement("div");controls.className="action-controls";
     const running=playback.active(index,runningActionIndex);
     const run=makeActionIconButton(running?"stop":"run",

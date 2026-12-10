@@ -75,12 +75,11 @@ stroke-linecap:round;stroke-linejoin:round}
 border-radius:14px;background:var(--danger);font-size:1rem}
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="playground">
-<h1>Playground</h1>
+<h1><span data-ui-icon="play"></span>Playground</h1>
 <p>Run your robot's actions, Acts and faces from one place.</p>
 <div class="playground-layout"><div class="playground-controls">
-<div class="controls-heading"><div><h2>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
-<button id="editControls" class="icon-button" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/settings.svg#icon"></use></svg></button></div>
+<div class="controls-heading"><div><h2><span data-ui-icon="settings"></span>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
+<button id="editControls" class="icon-button" data-icon="edit" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden></button></div>
 <form id="playgroundControlsSettings">
 <p id="settingsHint" class="settings-hint" hidden>Choose what each button does. Stop remains available while editing.</p>
 <div class="pad">
@@ -104,29 +103,29 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
 <button class="shortcut-button" type="button" disabled>Loading...</button></div>
 <div id="settingsActions" class="settings-actions" hidden>
-<button class="save-settings" type="submit" disabled>Save controls</button>
-<button id="cancelControls" type="button">Cancel</button></div>
+<button class="save-settings" data-icon="save" type="submit" disabled>Save controls</button>
+<button id="cancelControls" data-icon="cancel" type="button">Cancel</button></div>
 </form><p id="controlSettingsStatus" class="status" role="status"></p>
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
 </div><div class="playground-library">
-<section class="custom"><h2>Actions</h2>
+<section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
 <p>Play an action; select its button again to stop it.</p>
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
-<a class="manage" href="/actions">Manage actions</a>
+<a class="manage" href="/actions"><span data-content-icon="actions"></span>Manage actions</a>
 </section>
-<section class="custom"><h2>Acts</h2>
+<section class="custom"><h2><span data-content-icon="acts"></span>Acts</h2>
 <p>Play an Act; select its button again to stop it.</p>
 <div id="playgroundActs" class="action-grid">Loading Acts...</div>
 <p id="actStatus" class="status" role="status"></p>
-<a class="manage" href="/acts">Manage Acts</a>
+<a class="manage" href="/acts"><span data-content-icon="acts"></span>Manage Acts</a>
 </section>
-<section class="custom"><h2>Faces</h2>
+<section class="custom"><h2><span data-content-icon="faces"></span>Faces</h2>
 <p>Play a saved face; select its button again to stop it.</p>
 <div id="playgroundFaces" class="action-grid">Loading faces...</div>
 <p id="faceStatus" class="status" role="status"></p>
-<a class="manage" href="/face-painter">Open Face Painter</a>
+<a class="manage" href="/face-painter"><span data-content-icon="faces"></span>Open Face Painter</a>
 </section></div></div></main>
 <script src="/icons.js"></script>
 <script src="/editor-playback.js"></script>
@@ -135,6 +134,7 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
 <script src="/firebase-config.js"></script>
+<script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
 <script>
 const statusText=document.getElementById("status");
@@ -475,7 +475,10 @@ function renderPlaygroundActs(){
   }
   playgroundActs.forEach((act,index)=>{
     const tile=document.createElement("div");tile.className="action-tile";
-    const name=document.createElement("strong");name.textContent=act.name;
+    const name=document.createElement("strong");
+    const categoryIcon=document.createElement("span");
+    window.ChikoIcons.setContentIcon(categoryIcon,"acts");
+    name.append(categoryIcon,document.createTextNode(act.name));
     const controls=document.createElement("div");controls.className="action-controls";
     const running=index===runningActIndex;
     const run=makeActionIconButton(running?"stop":"run",
@@ -510,7 +513,10 @@ async function loadPlaygroundActions(){
     }else{
       actionResult.actions.forEach((action,index)=>{
         const tile=document.createElement("div");tile.className="action-tile";
-        const name=document.createElement("strong");name.textContent=action.name;
+        const name=document.createElement("strong");
+        const categoryIcon=document.createElement("span");
+        window.ChikoIcons.setContentIcon(categoryIcon,"actions");
+        name.append(categoryIcon,document.createTextNode(action.name));
         const controls=document.createElement("div");controls.className="action-controls";
         const run=makeActionIconButton(index===runningActionIndex?"stop":"run",
           (index===runningActionIndex?"Stop ":"Run ")+action.name,
@@ -816,7 +822,10 @@ async function loadPlaygroundFaces(){
     if(!playgroundFaces.length){list.textContent="No saved faces yet.";return;}
     playgroundFaces.forEach(face=>{
       const tile=document.createElement("div");tile.className="action-tile";
-      const name=document.createElement("strong");name.textContent=face.name;
+      const name=document.createElement("strong");
+      const categoryIcon=document.createElement("span");
+      window.ChikoIcons.setContentIcon(categoryIcon,"faces");
+      name.append(categoryIcon,document.createTextNode(face.name));
       const heading=document.createElement("div");heading.className="action-tile-heading";
       heading.appendChild(name);
       const syncStatus=!faceSyncAvailable?"Sync status unavailable":

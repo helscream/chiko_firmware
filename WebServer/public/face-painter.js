@@ -1103,7 +1103,10 @@
     faces.forEach((saved, index) => {
       const row = document.createElement("li"), name = document.createElement("span");
       name.className = "face-slot-name";
-      name.textContent = `${index + 1}: ${saved ? saved.name : syncAvailable ? "Empty" : "Unavailable"}`;
+      const categoryIcon = document.createElement("span");
+      window.ChikoIcons.setContentIcon(categoryIcon, "faces");
+      name.append(categoryIcon, document.createTextNode(
+        `${index + 1}: ${saved ? saved.name : syncAvailable ? "Empty" : "Unavailable"}`));
       row.appendChild(name);
       if (saved) {
         const state = !syncAvailable ? "Sync status unavailable" : saved.synced ? "Synced" : "Pending sync";

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Discover and share faces, actions and Acts made by the Chikobot community.">
+  <title>Public Store | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    main.store-page{width:min(100%,1080px);margin:auto}
+    .visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .store-intro{max-width:720px}
+    .store-layout{display:grid;grid-template-columns:minmax(240px,.72fr) minmax(0,1.8fr);gap:18px;align-items:start}
+    .store-panel{min-width:0;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+    .store-panel h2{margin:0 0 8px;font-size:1.15rem}
+    .store-panel p,.store-note{color:var(--muted);font-size:.9rem;line-height:1.5}
+    .store-panel label{display:block;margin:14px 0 6px;font-size:.9rem;font-weight:650}
+    .store-panel input,.store-panel select{display:block;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+    .store-panel button,.store-card button{min-height:42px;padding:9px 13px;border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text);font:inherit;font-weight:650;cursor:pointer}
+    .store-panel button[data-intent="positive"],.store-card button[data-intent="positive"]{border-color:var(--intent-positive);background:var(--intent-positive);color:#fff}
+    .store-panel button:disabled,.store-card button:disabled{opacity:.55;cursor:not-allowed}
+    .store-panel form button{width:100%;margin-top:12px}
+    .store-note{margin:14px 0 0}
+    .store-status{min-height:1.5em;margin:10px 0;color:var(--muted);overflow-wrap:anywhere}
+    .store-status[data-state="error"]{color:var(--routine-exit)}
+    .store-status[data-state="success"]{color:var(--intent-positive)}
+    .store-list-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+    .store-list-heading h2{margin:0}
+    .store-list-heading select{width:auto;min-width:140px}
+    .store-items{display:grid;gap:12px}
+    .store-library-items{gap:8px}
+    .store-empty{padding:24px 12px;border:1px dashed var(--border);border-radius:14px;color:var(--muted);text-align:center}
+    .store-card{min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg)}
+    .store-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+    .store-card h3{margin:0;overflow-wrap:anywhere}
+    .store-kind{display:inline-flex;align-items:center;gap:4px;flex:none;padding:4px 8px;border:1px solid var(--border);border-radius:999px;color:var(--link);font-size:.75rem;font-weight:700}
+    .store-kind .chiko-content-icon{width:13px;height:13px;margin:0;color:currentColor;vertical-align:0}
+    .store-kind[data-type="faces"]{border-color:var(--intent-proceed);background:var(--intent-proceed);color:#fff}
+    .store-kind[data-type="actions"]{border-color:var(--intent-positive);background:var(--intent-positive);color:#fff}
+    .store-kind[data-type="acts"]{border-color:var(--battery-yellow-outline);background:var(--battery-yellow);color:#16303d}
+    .store-card p{margin:8px 0;color:var(--muted);font-size:.9rem;line-height:1.45}
+    .store-card-meta{font-size:.8rem!important}
+    .store-card-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    .store-library-card{display:flex;align-items:center;gap:10px;padding:8px 10px}
+    .store-library-card[data-type="faces"]{border-left:3px solid var(--intent-proceed)}
+    .store-library-card[data-type="actions"]{border-left:3px solid var(--intent-positive)}
+    .store-library-card[data-type="acts"]{border-left:3px solid var(--battery-yellow-outline)}
+    .store-library-details{flex:1 1 auto;min-width:0}
+    .store-library-card h3{font-size:.95rem}
+    .store-library-card .store-card-meta{display:block;margin:2px 0 0}
+    .store-library-card button.chiko-icon{width:38px;min-width:38px;height:38px;min-height:38px;padding:7px}
+    .store-card button[aria-pressed="true"]{border-color:var(--battery-yellow-outline);background:var(--battery-yellow);color:#16303d}
+    @media(max-width:760px){.store-layout{grid-template-columns:1fr}}
+    @media(max-width:460px){.store-list-heading{align-items:flex-start;flex-direction:column}.store-list-heading select{width:100%}}
+  </style>
+</head>
+<body>
+  <main class="store-page">
+    <header class="store-intro">
+      <h1><span data-ui-icon="layers"></span>Public Store</h1>
+      <p>Discover community-made faces, actions and Acts. Publishing makes your item visible to every signed-in Chikobot user.</p>
+    </header>
+    <div class="store-layout">
+      <div>
+        <section class="store-panel" aria-labelledby="publish-heading">
+          <h2 id="publish-heading"><span data-ui-icon="publish"></span>Publish from your library</h2>
+          <p>All Faces, Actions, and Acts you created or modified in the selected robot’s library appear here. Actions and Acts include the faces they use; Acts also include their required Actions.</p>
+          <div id="publish-items" class="store-items store-library-items" aria-live="polite"></div>
+          <p id="publish-status" class="store-status" role="status" aria-live="polite"></p>
+          <p class="store-note">Downloads and active-user totals are not collected. Thumbs-up ratings show the number of signed-in users who liked an item.</p>
+        </section>
+      </div>
+      <section class="store-panel" aria-labelledby="store-list-title">
+        <div class="store-list-heading">
+          <h2 id="store-list-title"><span data-ui-icon="image"></span>Community creations</h2>
+          <label class="visually-hidden" for="store-filter">Filter by content type</label>
+          <select id="store-filter" aria-label="Filter by content type">
+            <option value="all">All content</option>
+            <option value="faces">Faces</option>
+            <option value="actions">Actions</option>
+            <option value="acts">Acts</option>
+          </select>
+        </div>
+        <p id="items-status" class="store-status" role="status" aria-live="polite">Loading shared items...</p>
+        <div id="store-items" class="store-items" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <script src="/icons.js"></script>
+  <script src="/editor-separators.js"></script>
+  <script src="/face-codec.js"></script>
+  <script src="/face-layers.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/cloud.js"></script>
+  <script src="/store.js"></script>
+</body>
+</html>
