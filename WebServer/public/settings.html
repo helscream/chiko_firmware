@@ -19,13 +19,19 @@
     .setting-card > p { margin: 6px 0 18px; color: var(--muted); }
     .setting-card > p:last-child { margin-bottom: 0; }
     .setting-kicker { margin: 0 0 6px; color: var(--link); font-size: .73rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
-    .robot-details { display: flex; flex-wrap: wrap; gap: 14px 36px; margin: 18px 0 0; }
+    .robot-details { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 240px),1fr)); gap: 14px 36px; margin: 18px 0 0; }
     .robot-details div { min-width: 0; }
     .robot-details dt { color: var(--muted); font-size: .82rem; }
     .robot-details dd { margin: 4px 0 0; font-weight: 700; overflow-wrap: anywhere; }
+    .robot-name-hint { margin: 8px 0 0; color: var(--muted); font-size: .84rem; font-weight: 400; line-height: 1.45; }
     .member-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
     .member-row span { flex: 1; overflow-wrap: anywhere; }
     .member-row select, #access-form select { min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    #firmware-progress { width: 100%; height: 12px; accent-color: var(--primary); }
+    .firmware-beta { margin: 8px 0; font-size: .86rem; }
+    .firmware-actions { display: flex; align-items: center; gap: 8px; }
+    #firmware-action { min-height: 40px; padding: 8px 12px; }
+    #firmware-update-status { margin: 8px 0 0; font-size: .86rem; }
     #access-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 16px; }
     #access-form label { flex: 1; min-width: 180px; }
     #access-form button, .member-row button { min-width: 48px; padding: 10px; }
@@ -34,32 +40,52 @@
     input { width: 100%; padding: 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
     .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
     .check input { width: 18px; }
-    button { min-height: 48px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-text); font: inherit; font-weight: 750; cursor: pointer; }
-    #settings-status { min-height: 24px; color: var(--muted); }
+    .settings button { min-height: 44px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--control); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+    .settings button:disabled { opacity: .45; cursor: not-allowed; }
+    .settings button[data-intent="danger"] { border-color: var(--intent-danger); background: var(--intent-danger); color: #fff; }
+    #settings-status { min-height: 24px; color: var(--muted); text-align: center; }
     @media (max-width: 420px) { .setting-card { padding: 18px; } }
   </style>
 </head>
 <body>
   <main class="settings">
-    <h1>Robot settings</h1>
+    <h1><span data-ui-icon="settings"></span>Robot settings</h1>
     <p class="settings-intro">Manage your robot, motion, and preferences in one place. Changes synchronize to the robot. Wi-Fi credentials stay on the robot.</p>
     <section class="setting-card">
       <div class="setting-kicker">Device</div>
-      <h2>Robot information</h2>
+      <h2><span data-ui-icon="addRobot"></span>Robot information</h2>
       <dl class="robot-details">
-        <div><dt>Robot</dt><dd id="settings-robot-name">Loading…</dd></div>
-        <div><dt>Firmware version</dt><dd id="settings-firmware">Loading…</dd></div>
+        <div>
+          <dt>Robot</dt>
+          <dd>
+            <label for="settings-robot-name">Robot name</label>
+            <input id="settings-robot-name" name="robotName" form="settings-form" maxlength="32" pattern="[A-Za-z0-9 _\x2D]*[A-Za-z0-9_\x2D][A-Za-z0-9 _\x2D]*" required disabled>
+            <p class="robot-name-hint">Changing the name reconnects Wi-Fi and changes the hotspot name and network hostname.</p>
+          </dd>
+        </div>
+        <div class="firmware-info">
+          <dt>Firmware</dt>
+          <dd>
+            <span id="settings-firmware">Loading…</span>
+            <label class="check firmware-beta"><input id="firmware-channel" type="checkbox" disabled>Allow beta versions</label>
+            <div class="firmware-actions">
+              <button id="firmware-action" type="button" disabled><span data-ui-icon="retry"></span><span id="firmware-action-label">Check for updates</span></button>
+            </div>
+            <progress id="firmware-progress" max="100" value="0" hidden></progress>
+            <p id="firmware-update-status" role="status" aria-live="polite">Loading firmware update status…</p>
+          </dd>
+        </div>
       </dl>
     </section>
     <section class="setting-card">
       <div class="setting-kicker">Motion</div>
-      <h2>Joint calibration</h2>
+      <h2><span data-ui-icon="joint"></span>Joint calibration</h2>
       <p>Adjust and save individual joint offsets.</p>
-      <a id="calibration-link" href="/calibration" hidden>Open joint calibration <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/right.svg#icon"></use></svg></a>
+      <a id="calibration-link" href="/calibration" hidden><span data-ui-icon="joint"></span>Open joint calibration</a>
     </section>
     <section class="setting-card">
       <div class="setting-kicker">Sharing</div>
-      <h2>Robot access</h2>
+      <h2><span data-ui-icon="link"></span>Robot access</h2>
       <p>Admins manage settings and all creations. Members can edit and delete only their own creations.</p>
       <div id="member-list"></div>
       <form id="access-form" hidden>
@@ -69,20 +95,12 @@
       </form>
       <p>Enter the exact email address used by the account. The recipient must verify their email and enter the robot ID under Add robot. No email is sent automatically.</p>
       <p id="access-status" role="status">Loading access…</p>
-      <button id="verify-email" type="button" hidden>Send verification email</button>
+      <button id="verify-email" type="button" hidden><span data-ui-icon="link"></span>Send verification email</button>
     </section>
     <form id="settings-form">
       <section class="setting-card">
-        <div class="setting-kicker">Device</div>
-        <h2>Robot name</h2>
-        <p>Changing the name reconnects Wi-Fi and changes the hotspot name and network hostname.</p>
-        <label>Robot name
-          <input name="robotName" maxlength="32" pattern="[A-Za-z0-9 _\x2D]*[A-Za-z0-9_\x2D][A-Za-z0-9 _\x2D]*" required>
-        </label>
-      </section>
-      <section class="setting-card">
         <div class="setting-kicker">Motion</div>
-        <h2>Motion limits</h2>
+        <h2><span data-ui-icon="scale"></span>Motion limits</h2>
         <p>Set the maximum speed and travel for each joint.</p>
         <div class="fields">
           <label>Servo idle timeout (seconds)
@@ -108,7 +126,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Battery</div>
-        <h2>Low-battery warning</h2>
+        <h2><span data-ui-icon="battery"></span>Low-battery warning</h2>
         <p>Choose the voltage that triggers the robot's low-battery warning.</p>
         <div class="fields">
           <label>Low-battery threshold (volts)
@@ -118,7 +136,7 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Time</div>
-        <h2>Clock</h2>
+        <h2><span data-ui-icon="clock"></span>Clock</h2>
         <p>Adjust the robot's local time.</p>
         <div class="fields">
           <label>UTC offset (minutes)
@@ -131,13 +149,27 @@
       </section>
       <section class="setting-card">
         <div class="setting-kicker">Controls</div>
-        <h2>Power button</h2>
-        <p>Choose what happens when the robot's power button is pressed.</p>
+        <h2><span data-ui-icon="powerOn"></span>Power button</h2>
+        <p>Configure the separate holds for powering off and powering on after deep sleep.</p>
         <label class="check"><input name="powerButtonStopEnabled" type="checkbox"> Stop active routines when pressed</label>
-        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable long-press sleep</label>
-        <label>Hold duration (seconds)
-          <input name="powerButtonHoldSeconds" type="number" min="1" max="30" step="1" required>
+        <label class="check"><input name="powerButtonSleepEnabled" type="checkbox"> Enable power off with the power button</label>
+        <label>Hold to power off (seconds)
+          <input name="powerButtonOffHoldSeconds" type="number" min="1" max="30" step="1" required>
         </label>
+        <label>Hold to power on (seconds)
+          <input name="powerButtonOnHoldSeconds" type="number" min="1" max="30" step="1" required>
+        </label>
+        <p>After the power-off hold, the robot shows a 3-second countdown. Releasing the button cancels it.</p>
+      </section>
+      <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2><span data-ui-icon="powerOff"></span>Power and reset</h2>
+        <p>These controls require an online robot. Hard reset restores settings defaults while preserving saved Wi-Fi credentials, cloud pairing, and saved actions, Acts, and faces.</p>
+        <div class="fields">
+          <button id="power-off" type="button" data-intent="danger"><span data-ui-icon="powerOff"></span>Power off</button>
+          <button id="reboot" type="button"><span data-ui-icon="retry"></span>Reboot</button>
+          <button id="hard-reset" type="button" data-intent="danger"><span data-ui-icon="resetPose"></span>Hard reset settings</button>
+        </div>
       </section>
       <div class="floating-controls">
         <button id="save-settings" data-icon="save" type="submit" disabled>Save settings</button>
@@ -151,18 +183,138 @@
   <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
   <script src="/firebase-config.js"></script>
+  <script src="/avatar.js"></script>
   <script src="/cloud.js"></script>
   <script>
     const form=document.getElementById("settings-form");
     const statusText=document.getElementById("settings-status");
     const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
-      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonHoldSeconds"];
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds"];
     const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
+    let settingsCanManage=false;
+    const firmwareChannel=document.getElementById("firmware-channel");
+    const firmwareActionButton=document.getElementById("firmware-action");
+    const firmwareActionLabel=document.getElementById("firmware-action-label");
+    const firmwareStatusText=document.getElementById("firmware-update-status");
+    const firmwareProgress=document.getElementById("firmware-progress");
+    let firmwareState=null;
+    let firmwareCandidate=null;
+    let firmwareMessage="";
+    let firmwareBusy=false;
+    let firmwareExpectedVersion="";
+    function renderFirmwareUpdate(){
+      if(!firmwareState)return;
+      const update=firmwareState.firmwareUpdate||{};
+      const active=update.active===true;
+      firmwareChannel.disabled=!firmwareState.isAdmin||active||firmwareBusy;
+      firmwareActionLabel.textContent=firmwareCandidate?"Update firmware":"Check for updates";
+      firmwareActionButton.disabled=!firmwareState.isAdmin||!firmwareState.otaSupported||active||
+        firmwareBusy||Boolean(firmwareCandidate&&!firmwareState.online);
+      firmwareProgress.hidden=!active;
+      firmwareProgress.value=Math.max(0,Math.min(100,Number(update.progress)||0));
+      if(active){
+        const phase=update.phase==="downloading"?"Downloading":
+          update.phase==="verifying"?"Verifying":update.phase==="installing"?"Installing":
+          update.phase==="rebooting"?"Restarting":update.phase==="queued"?"Starting update":"Preparing update";
+        firmwareStatusText.textContent=`${phase} ${firmwareProgress.value}%. Keep the robot powered on.`;
+      }else if(update.phase==="failed"&&update.error){
+        firmwareStatusText.textContent="Firmware update failed: "+update.error;
+      }else if(firmwareMessage){
+        firmwareStatusText.textContent=firmwareMessage+
+          (firmwareCandidate&&!firmwareState.online?" Robot is offline; connect it before installing.":"");
+      }else if(!firmwareState.otaSupported){
+        firmwareStatusText.textContent="This firmware does not support OTA updates. Update the robot by USB first.";
+      }else{
+        firmwareStatusText.textContent=`Running firmware ${firmwareState.firmwareVersion}.`+
+          (firmwareState.online?" Robot is connected.":" Robot is offline; installation is unavailable.");
+      }
+    }
+    async function loadFirmwareStatus(){
+      const response=await fetch("/api/firmware",{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Unable to load firmware status.");
+      firmwareState=data;
+      if(!firmwareBusy)firmwareChannel.checked=data.channel==="beta";
+      if(!firmwareState.isAdmin)firmwareCandidate=null;
+      if(firmwareExpectedVersion&&firmwareState.firmwareVersion===firmwareExpectedVersion){
+        firmwareMessage=`Firmware ${firmwareExpectedVersion} installed successfully.`;
+        firmwareExpectedVersion="";
+      }
+      renderFirmwareUpdate();
+    }
+    async function checkFirmwareUpdates(){
+      firmwareBusy=true;
+      firmwareMessage="Checking for updates…";
+      renderFirmwareUpdate();
+      try{
+        const response=await fetch("/api/firmware/check",{method:"POST"});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Unable to check for firmware updates.");
+        firmwareCandidate=result.available?result.manifest:null;
+        firmwareMessage=result.available?
+          `Version ${result.manifest.version} (${result.manifest.channel}) is available. Current version: ${result.currentVersion}.`:
+          `No newer ${result.preferredChannel==="beta"?"release or beta":"release"} firmware is available.`;
+      }catch(error){
+        firmwareCandidate=null;
+        firmwareMessage="Unable to check for updates: "+error.message;
+      }finally{
+        firmwareBusy=false;
+        renderFirmwareUpdate();
+      }
+    }
+    firmwareChannel.addEventListener("change",async()=>{
+      const channel=firmwareChannel.checked?"beta":"release";
+      firmwareBusy=true;
+      firmwareCandidate=null;firmwareMessage="Saving update channel…";
+      renderFirmwareUpdate();
+      try{
+        const response=await fetch("/api/firmware/channel",{method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams({channel})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Unable to save update channel.");
+        firmwareState.channel=result.channel;
+        firmwareMessage=channel==="beta"?"Beta updates are allowed.":"Only release updates are allowed.";
+      }catch(error){
+        firmwareMessage="Unable to save update channel: "+error.message;
+        firmwareChannel.checked=firmwareState.channel==="beta";
+      }finally{
+        firmwareBusy=false;
+      }
+      renderFirmwareUpdate();
+    });
+    firmwareActionButton.addEventListener("click",async()=>{
+      if(!firmwareCandidate){
+        await checkFirmwareUpdates();
+        return;
+      }
+      if(!confirm(`Install firmware ${firmwareCandidate.version} and restart the robot? Keep it powered on during the update.`))return;
+      firmwareBusy=true;
+      firmwareMessage="Sending firmware update request…";
+      renderFirmwareUpdate();
+      try{
+        const response=await fetch("/api/firmware/install",{method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams({channel:firmwareCandidate.channel,version:firmwareCandidate.version})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"The robot rejected the firmware update.");
+        firmwareExpectedVersion=firmwareCandidate.version;
+        firmwareCandidate=null;
+        firmwareMessage="Update accepted. Progress is shown on the robot screen.";
+      }catch(error){
+        firmwareMessage="Unable to start firmware update: "+error.message;
+      }finally{
+        firmwareBusy=false;
+        try{await loadFirmwareStatus();}
+        catch(error){firmwareMessage+=" Status refresh failed: "+error.message;}
+        renderFirmwareUpdate();
+      }
+    });
     async function loadSettings(){
       const response=await fetch("/api/settings",{cache:"no-store"});
       const settings=await response.json();
       if(!response.ok)throw new Error(settings.error||"Unable to load settings.");
-      document.getElementById("settings-robot-name").textContent=settings.robotName;
+      settingsCanManage=settings.isAdmin;
       document.getElementById("settings-firmware").textContent=settings.firmwareVersion;
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
       Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
@@ -174,6 +326,7 @@
       angleFields.forEach((name,index)=>form.elements[name].value=settings.jointMaxAngles[index]);
       form.elements.powerButtonStopEnabled.checked=settings.powerButtonStopEnabled;
       form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
+      form.elements.powerButtonOffHoldSeconds.disabled=!settings.isAdmin||!settings.powerButtonSleepEnabled;
       statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
         settings.servoIdleSupported?"Settings loaded.":"Update the robot firmware to edit its name or servo idle timeout.";
     }
@@ -194,11 +347,43 @@
       }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
       finally{button.disabled=false;}
     });
+    form.elements.powerButtonSleepEnabled.addEventListener("change",()=>{
+      form.elements.powerButtonOffHoldSeconds.disabled=!settingsCanManage||!form.elements.powerButtonSleepEnabled.checked;
+    });
+    async function runDeviceControl(path,confirmation,working,success){
+      if(!settingsCanManage||!confirm(confirmation))return;
+      const buttons=["power-off","reboot","hard-reset"].map(id=>document.getElementById(id));
+      buttons.forEach(button=>button.disabled=true);
+      statusText.textContent=working;
+      try{
+      const response=await fetch(path,{method:"POST"});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"The robot rejected the request.");
+      statusText.textContent=success;
+      }catch(error){statusText.textContent="Unable to complete the request: "+error.message;}
+      finally{buttons.forEach(button=>button.disabled=!settingsCanManage);}
+    }
+    document.getElementById("power-off").addEventListener("click",()=>runDeviceControl(
+      "/api/device/power-off","Power off the robot now? It will enter deep sleep.",
+      "Sending power-off request…","Power-off countdown started on the robot."));
+    document.getElementById("reboot").addEventListener("click",()=>runDeviceControl(
+      "/api/device/reboot","Reboot the robot now?",
+      "Sending reboot request…","The robot is rebooting."));
+    document.getElementById("hard-reset").addEventListener("click",()=>runDeviceControl(
+      "/api/settings/reset","Restore all robot settings to defaults and reboot? Saved creations, Wi-Fi credentials, and cloud pairing will be preserved.",
+      "Restoring defaults and rebooting…","Default settings restored. The robot is rebooting."));
     loadSettings().catch(error=>{
-      document.getElementById("settings-robot-name").textContent="Unavailable";
+      form.elements.robotName.value="";
+      form.elements.robotName.disabled=true;
       document.getElementById("settings-firmware").textContent="Unavailable";
       statusText.textContent="Unable to load settings: "+error.message;
     });
+    loadFirmwareStatus().catch(error=>{
+      firmwareStatusText.textContent="Unable to load firmware status: "+error.message;
+    });
+    setInterval(()=>loadFirmwareStatus().catch(error=>{
+      firmwareStatusText.textContent="Unable to refresh firmware status: "+error.message;
+    }),5000);
     const accessForm=document.getElementById("access-form");
     const accessStatus=document.getElementById("access-status");
     async function updateAccess(email,role,action,uid=""){

@@ -16,10 +16,32 @@ remain available on every dashboard page. Joint calibration is under Settings.
 Admins can use the Playground gear to assign arrows and rename or assign
 shortcuts in place. Save applies the shared settings; Cancel discards edits.
 Stop remains available while editing.
+Playground double-tap assignments route any of the six sensor sides to a saved
+Action, Act, or Face. The built-in defaults are shown for each side and can be
+restored from its selector; assigning Back replaces its default robot-ID view.
+Uncheck an Action's trigger in its editor to remove its double-tap assignments;
+assign it again from Playground to enable it.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
-With compatible firmware, admins can change the robot name and servo idle
-timeout. A name change reconnects Wi-Fi and changes the hotspot and hostname.
+Admins can toggle **Allow beta versions**, check for updates, and install
+compatible updates from the Firmware controls under Robot information in
+Settings. The robot displays download progress on its screen and verifies the
+HTTPS connection and image SHA-256 before installing to the inactive OTA
+partition. Robots without OTA-capable firmware or a compatible partition
+layout need a one-time USB/serial update first.
+Each successful `chiko_main` build publishes a versioned image and manifest
+under `public/firmware/`; deploy Hosting after building to make it available.
+If an installed image fails to boot, this OTA flow does not automatically roll
+back, so retain a wired recovery path.
+With compatible firmware, admins can edit the robot name in Robot information
+and save it with Settings. A name change reconnects Wi-Fi and changes the
+hotspot and hostname; servo idle timeout is configured under Motion limits.
+Power-off and wake hold durations are configured separately. Holding the
+physical power button for the configured off duration starts a cancellable
+three-second countdown; the default wake hold is one second. Settings also
+provide admin-only power-off, reboot, and settings reset controls. Settings
+reset preserves saved Wi-Fi credentials, cloud pairing, actions, Acts, and
+faces.
 Idle servos can release the robot's posture; automatic wake can move the robot.
 The shared joint control waits for the robot to
 confirm a command and for its status to update; check the robot if confirmation
@@ -38,11 +60,13 @@ Editable standalone SVG artwork lives in `public/assets`: `brand.svg` and
 `chikobot-title.svg` are the brand, `chevron.svg` is the disclosure marker,
 and `icons/` contains individual controls and status icons. Reference an
 icon's `#icon` group with `<use>` or `ChikoIcons.svg`; register new dynamic
-icons in `public/icons.js`. The brand and title SVGs contain their own styling;
-other icon colors come from CSS and inherited custom properties. Battery icons
-include empty plus ten 10% levels, with and without charging; the displayed
-icon rounds to the nearest 10%, while the tooltip retains the estimated
-percentage.
+icons in `public/icons.js`. Use `data-ui-icon` for shared decorative page and
+section icons, `data-content-icon` for Faces, Actions and Acts, and
+`button[data-icon]` for accessible icon-only controls. The brand and title
+SVGs contain their own styling; other icon colors come from CSS and inherited
+custom properties. Battery icons include empty plus ten 10% levels, with and
+without charging; the displayed icon rounds to the nearest 10%, while the
+tooltip retains the estimated percentage.
 
 ## Firebase setup
 
@@ -68,9 +92,9 @@ percentage.
    Firebase connection, the ESP32 creates an anonymous Firebase identity and
    stores its UID and refresh token in NVS. The UID is the robot ID and remains
    stable across reboots.
-7. Double-tap the robot's back to show its robot ID. Sign in to the hosted
-   dashboard, choose **Add robot**, and enter that ID. A successfully claimed
-   robot appears in the account's robot selector.
+7. By default, double-tap the robot's back to show its robot ID. Sign in to the
+   hosted dashboard, choose **Add robot**, and enter that ID. A successfully
+   claimed robot appears in the account's robot selector.
 8. Deploy the site and database rules from this folder:
 
    ```sh
@@ -87,6 +111,17 @@ dashboard and try again. A robot belongs to the Firebase account that claimed
 it; switching sign-in methods does not transfer ownership to a different
 account. If Firebase reports that an email is already in use with another
 provider, sign in with the existing method.
+
+## Account profile
+
+The **User** menu in the app header opens profile settings and sign out. A profile
+can have a screen name and a custom illustrated avatar. Use **Create or edit
+avatar** to choose skin tone, hair style and color, eye color, an accessory, and
+a background; the avatar blinks occasionally and respects reduced-motion
+preferences. Password changes are available for email/password accounts and
+require the current password. Google account passwords remain managed by Google.
+Profile and avatar data are private to the Firebase account. The Public Store
+shows the screen name on listings the user publishes.
 
 ## Sharing a robot
 
@@ -106,6 +141,27 @@ access, even if an old index entry remains. Legacy membership records continue
 to work; if an account has both a legacy membership and an invitation, remove
 both entries to revoke all access.
 
+## Public Store
+
+Signed-in users can browse and rate shared Faces, Actions and Acts at `/store`,
+even when they have not linked a robot. Listings use the screen name saved in
+the author's profile and never show email addresses. The selected robot's
+library lists all Faces, Actions and Acts the signed-in user created or last
+modified, with a publish action for each item. Publishing makes a listing
+available to all signed-in users immediately. Authors can remove their own
+listings.
+
+Import copies content into an available slot on the selected robot without
+replacing existing items. Importing an Action also copies its referenced Faces;
+importing an Act includes its required Actions and Faces and remaps those
+references to the new slots. Face copies queue a robot synchronization command.
+An import that fails after copying dependencies reports which content was
+already copied. Ratings are one thumbs-up per signed-in account; the displayed
+total is derived from vote records. Download and active-user totals are not
+collected. The database uses pseudonymous Firebase UIDs for authorship and
+per-account votes, which signed-in users can read. Email addresses are not
+included in public listings.
+
 The dashboard writes directly to Realtime Database. Rules enforce roles,
 creation ownership, action and face limits, and atomic face revision changes.
 The dashboard and firmware validate the compressed face encoding; database
@@ -121,6 +177,8 @@ Disable or delete any previously deployed management endpoint before deploying
 Hosting and database rules together; this causes a brief interruption in
 management operations during the cutover. The dashboard refuses to change
 actions, Acts or faces until the corresponding new firmware is connected.
+Act step faces require firmware that publishes Act-face support to save. The
+selected face must synchronize to the robot before the Act can be run.
 An admin's first action or Act change upgrades that robot's collections;
 members must wait for an admin to make this change. Existing actions, Acts,
 faces and legacy memberships remain in place. Action and Act slots can become
@@ -198,6 +256,8 @@ Firebase SDK from Firebase Hosting.
   robot can be claimed
 - `/users/{userUid}/robotIds/{robotId}`: that user's robot list; invitation
   entries contain the encoded email key and are checked against the live invitation
+- `/users/{userUid}/profile`: private screen name and validated avatar options,
+  readable and writable only by that account
 - `/robots/{robotId}/config`: saved actions, Acts, settings, and Playground
   bindings
 - `/robots/{robotId}/faceMeta` and `/faceData`: atomically updated face
@@ -206,6 +266,10 @@ Firebase SDK from Firebase Hosting.
   consumed by the ESP32
 - `/robots/{robotId}/results`: command acknowledgments
 - `/robots/{robotId}/state`: the latest robot status and heartbeat
+- `/publicStore/profiles` and `/publicStore/handles`: signed-in users' public
+  handles and their uniqueness index
+- `/publicStore/items/{faces,actions,acts}`: public listings and per-account
+  thumbs-up records; reads require sign-in
 
 The ESP32 anonymous UID is the `robotId`; it authenticates using a refresh
 token persisted in NVS, not an owner password. Cloud configuration changes are
@@ -257,14 +321,23 @@ destination routine. Drag timeline frames within or across routines, including
 empty routines; focus a frame header and use the left/right arrow keys to
 reorder it within its routine. A full eight-frame routine cannot accept another frame. Frame
 reordering and routine changes support undo and redo.
-Editor and account icon buttons have accessible names and hover tooltips;
-sign-in controls retain text labels.
+Editor icon buttons have accessible names and hover tooltips; the account menu
+retains text labels and supports keyboard dismissal.
 Brush shapes, fill, line, spline, circle/oval and selection tools are available.
 Shape handles remain editable until Apply (Enter) or Cancel (Esc). Up to six
 layers are shared across frames; visibility controls the flattened bitmap sent
 to the robot. Visible layers are fully opaque in the editor. Layer data is saved in the
 cloud so it can be edited after loading. A tracing image can be added as an
 onion layer; it stays on the device and is not saved.
+Saving or deleting a face also queues a short-lived sync wake-up through the
+robot's existing Firebase command stream. Periodic face-metadata checks remain
+as a fallback if the robot is offline when the wake-up is sent. The robot
+publishes face revisions immediately after storing or removing an offline copy,
+and the live state listener updates the library's sync indicator without waiting
+for its periodic face refresh.
+When changed faces are being downloaded, the robot temporarily shows a
+progress bar on its display; routine checks with no face changes leave the
+display alone.
 Frame overlay number controls independently show up to 23 previous and next frames in
 Enter, Loop, Exit timeline order, without wrapping. Each overlaid frame uses a
 distinct color matching its timeline marker; more distant frames fade. Where

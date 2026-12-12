@@ -58,6 +58,7 @@ struct CustomActStep {
   uint8_t loopCount;
   uint8_t runEnter;
   uint8_t runExit;
+  int8_t faceSlot;
 };
 
 struct CustomActDefinition {

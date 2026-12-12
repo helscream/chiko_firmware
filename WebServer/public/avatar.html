@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Create a custom animated Chikobot avatar.">
+  <title>Avatar creator | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <main class="profile-page avatar-page">
+    <header class="profile-intro">
+      <h1>Create your avatar</h1>
+      <p>Mix colors and styles to make a little character that feels like you.</p>
+    </header>
+    <div class="avatar-editor-layout">
+      <section class="profile-card avatar-preview-card" aria-labelledby="avatar-preview-heading">
+        <h2 id="avatar-preview-heading">Live preview</h2>
+        <div id="avatar-preview" class="avatar-creator-preview" aria-label="Animated avatar preview"></div>
+        <p>Your avatar blinks now and then. Reduced-motion settings are respected.</p>
+        <a class="profile-button profile-secondary" href="/profile">Back to profile</a>
+      </section>
+      <form id="avatar-form" class="profile-card avatar-controls">
+        <h2>Choose your look</h2>
+        <label for="avatar-skin">Skin tone</label>
+        <select id="avatar-skin" name="skinTone">
+          <option value="light">Light</option><option value="warm">Warm</option>
+          <option value="tan">Tan</option><option value="deep">Deep</option>
+        </select>
+        <label for="avatar-hair-style">Hair style</label>
+        <select id="avatar-hair-style" name="hairStyle">
+          <option value="short">Short</option><option value="long">Long</option>
+          <option value="curly">Curly</option><option value="spiky">Spiky</option><option value="bald">No hair</option>
+        </select>
+        <label for="avatar-hair-color">Hair color</label>
+        <select id="avatar-hair-color" name="hairColor">
+          <option value="black">Black</option><option value="brown">Brown</option>
+          <option value="blonde">Blonde</option><option value="red">Red</option><option value="blue">Blue</option>
+        </select>
+        <label for="avatar-eye-color">Eye color</label>
+        <select id="avatar-eye-color" name="eyeColor">
+          <option value="brown">Brown</option><option value="blue">Blue</option>
+          <option value="green">Green</option><option value="violet">Violet</option>
+        </select>
+        <label for="avatar-accessory">Accessory</label>
+        <select id="avatar-accessory" name="accessory">
+          <option value="none">None</option><option value="glasses">Glasses</option>
+          <option value="headphones">Headphones</option><option value="bow">Bow</option>
+        </select>
+        <label for="avatar-background">Background color</label>
+        <select id="avatar-background" name="background">
+          <option value="sky">Sky</option><option value="mint">Mint</option>
+          <option value="sunset">Sunset</option><option value="lavender">Lavender</option><option value="lemon">Lemon</option>
+        </select>
+        <button type="submit" data-intent="positive">Save avatar</button>
+        <p id="avatar-status" class="profile-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/cloud.js"></script>
+  <script src="/avatar-page.js"></script>
+</body>
+</html>

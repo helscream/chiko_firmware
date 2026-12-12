@@ -33,7 +33,7 @@ button{min-height:44px;padding:9px 12px;border:1px solid var(--border);border-ra
 background:var(--control);color:var(--text);font:inherit;font-weight:700;cursor:pointer}
 button:disabled{opacity:.45;cursor:not-allowed}.toolbar{display:flex;gap:8px;flex-wrap:wrap}
 .toolbar button{flex:1}.primary{background:var(--primary);color:var(--primary-text);border-color:var(--primary)}
-.danger{background:var(--danger)}.saved{display:flex;align-items:center;justify-content:space-between;
+.saved{display:flex;align-items:center;justify-content:space-between;
 gap:12px;padding:12px 0;border-bottom:1px solid var(--border-subtle)}.saved strong{overflow-wrap:anywhere}
 .saved small{display:block;color:var(--muted);margin-top:3px}.saved-controls{display:flex;gap:7px;flex:none}
 .icon-button{display:grid;place-items:center;width:42px;height:42px;min-height:42px;padding:8px}
@@ -42,7 +42,7 @@ stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 .icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
 .status{text-align:center;min-height:24px}.hint{font-size:.87rem}
 </style></head><body><main class="acts">
-<h1>Acts</h1>
+<h1><span data-content-icon="acts"></span>Acts</h1>
 <p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
 <section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs">Loading...</div></section>
 <section class="panel" id="actEditor"><div class="section-heading"><h2>Act editor</h2>
@@ -70,6 +70,7 @@ stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
 <script src="/firebase-config.js"></script>
+<script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
 <script>
 const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100;
@@ -171,7 +172,7 @@ function makeStep(step,comment){
     if(index<rows.length-1)stepRoot.insertBefore(rows[index+1],row);updateStepSummaries();
   });down.dataset.move="down";
   const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
-  remove.classList.add("danger");controls.append(up,down,remove);
+  controls.append(up,down,remove);
   content.append(actionLabel,faceLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
   if(!step)window.ChikoSeparators.expandLastGroup(stepRoot);
   row.append(summary,content);stepRoot.appendChild(row);
@@ -241,7 +242,10 @@ function renderActs(){
   if(!acts.length){root.textContent="No Acts yet.";return;}
   acts.forEach((act,index)=>{
     const row=document.createElement("div");row.className="saved";
-    const title=document.createElement("strong");title.textContent=act.name;
+    const title=document.createElement("strong");
+    const categoryIcon=document.createElement("span");
+    window.ChikoIcons.setContentIcon(categoryIcon,"acts");
+    title.append(categoryIcon,document.createTextNode(act.name));
     const detail=document.createElement("small");
     detail.textContent=act.steps.length+" ordered action(s)";
     title.appendChild(detail);

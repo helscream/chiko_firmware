@@ -13,7 +13,7 @@ const device = "(auth != null && auth.uid === $robotId)";
 const read = `(${device} || ${allowed})`;
 const oldAuthor = `(data.child('createdBy').val() === auth.uid || (!data.child('createdBy').exists() && ${owner}))`;
 const itemWrite = `${robot}.child('config').child('collectionsVersion').val() === 1 && (${admin} || (${allowed} && (!data.exists() || ${oldAuthor})))`;
-const itemAuthor = `((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && (data.child('createdBy').exists() ? newData.child('createdBy').val() === data.child('createdBy').val() : newData.child('createdBy').val() === ${robot}.child('ownerUid').val())))`;
+const itemAuthor = `((!newData.child('modifiedBy').exists() || (auth != null && newData.child('modifiedBy').val() === auth.uid)) && ((!data.exists() && newData.child('createdBy').val() === auth.uid) || (data.exists() && (data.child('createdBy').exists() ? newData.child('createdBy').val() === data.child('createdBy').val() : newData.child('createdBy').val() === ${robot}.child('ownerUid').val()))))`;
 const commonName = "$slot.matches(/^[0-5]$/) && newData.child('name').isString() && newData.child('name').val().matches(/^[A-Za-z0-9 _-]{1,24}$/)";
 const number = (path, min, max) => `newData.child('${path}').isNumber() && newData.child('${path}').val() >= ${min} && newData.child('${path}').val() <= ${max} && newData.child('${path}').val() % 1 === 0`;
 const idx12 = "$n.matches(/^([0-9]|1[01])$/)";
@@ -27,10 +27,12 @@ const noActReferences = Array.from({length: 6}, (_, i) =>
 const noActionBindings = [
   ...Array.from({length: 3}, (_, i) => `(${itemRobot}.child('config/playground/buttons/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/buttons/${i}/actionName').val() !== data.child('name').val())`),
   ...Array.from({length: 4}, (_, i) => `(${itemRobot}.child('config/playground/dpadBindings/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/dpadBindings/${i}/actionName').val() !== data.child('name').val())`),
+  ...Array.from({length: 6}, (_, i) => `(${itemRobot}.child('config/playground/doubleTapBindings/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/doubleTapBindings/${i}/target').val() !== data.child('name').val())`),
 ].join(" && ");
 const noPlaygroundReferences = [
   ...Array.from({length: 3}, (_, i) => `(${itemRobot}.child('config/playground/buttons/${i}/type').val() !== 3 || ${itemRobot}.child('config/playground/buttons/${i}/actName').val() !== data.child('name').val())`),
   ...Array.from({length: 4}, (_, i) => `(${itemRobot}.child('config/playground/dpadBindings/${i}/type').val() !== 3 || ${itemRobot}.child('config/playground/dpadBindings/${i}/actionName').val() !== data.child('name').val())`),
+  ...Array.from({length: 6}, (_, i) => `(${itemRobot}.child('config/playground/doubleTapBindings/${i}/type').val() !== 2 || ${itemRobot}.child('config/playground/doubleTapBindings/${i}/target').val() !== data.child('name').val())`),
 ].join(" && ");
 const action = {
   ".write": `${itemWrite} && (newData.exists() || (${noActReferences} && ${noActionBindings}))`,
@@ -70,8 +72,11 @@ const noFaceReferences = Array.from({length: 6}, (_, i) => ["enter", "loop", "ex
   }).join(" && ")).join(" && ")).join(" && ") + " && " +
   Array.from({length: 6}, (_, i) => Array.from({length: 12}, (_, j) =>
     `(!newData.parent().parent().child('config/acts/${i}/steps/${j}/faceSlot').exists() || 'slot' + newData.parent().parent().child('config/acts/${i}/steps/${j}/faceSlot').val() !== $slot)`
-  ).join(" && ")).join(" && ");
-const faceMetaRule = `${slotName} && newData.hasChildren(['revision','createdBy']) && newData.child('revision').isString() && newData.child('revision').val().matches(/^[A-Za-z0-9_-]{1,63}$/) && newData.child('revision').val() !== data.child('revision').val() && newData.child('previousRevision').val() === data.child('revision').val() && newData.parent().parent().child('faceData').child($slot).child('revision').val() === newData.child('revision').val() && ${faceCreated} && (newData.child('deleted').val() === true ? (${noFaceReferences}) : (newData.hasChildren(['name','counts','durations']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && ${counts} && (newData.child('counts/0').val() + newData.child('counts/1').val() > 0) && ${durations}))`;
+  ).join(" && ")).join(" && ") + " && " +
+  Array.from({length: 6}, (_, i) =>
+    `(!newData.parent().parent().child('config/playground/doubleTapBindings/${i}').exists() || newData.parent().parent().child('config/playground/doubleTapBindings/${i}/type').val() !== 3 || 'slot' + newData.parent().parent().child('config/playground/doubleTapBindings/${i}/target').val() !== $slot)`
+  ).join(" && ");
+const faceMetaRule = `${slotName} && newData.hasChildren(['revision','createdBy']) && (!newData.child('modifiedBy').exists() || (auth != null && newData.child('modifiedBy').val() === auth.uid)) && newData.child('revision').isString() && newData.child('revision').val().matches(/^[A-Za-z0-9_-]{1,63}$/) && newData.child('revision').val() !== data.child('revision').val() && newData.child('previousRevision').val() === data.child('revision').val() && newData.parent().parent().child('faceData').child($slot).child('revision').val() === newData.child('revision').val() && ${faceCreated} && (newData.child('deleted').val() === true ? (${noFaceReferences}) : (newData.hasChildren(['name','counts','durations']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && ${counts} && (newData.child('counts/0').val() + newData.child('counts/1').val() > 0) && ${durations}))`;
 const faceNewMeta = "newData.parent().parent().child('faceMeta').child($slot)";
 const faceTotal = `(${faceNewMeta}.child('counts/0').val() + ${faceNewMeta}.child('counts/1').val() + ${faceNewMeta}.child('counts/2').val())`;
 const frames = Array.from({length: 24}, (_, i) =>
@@ -85,7 +90,7 @@ const settings = [
   number("daylightOffsetMinutes", -120, 120),
   `newData.child('batteryMinVoltage').isNumber() && newData.child('batteryMinVoltage').val() >= 2.5 && newData.child('batteryMinVoltage').val() <= 4.2`,
   number("maxJointSpeedDegreesPerSecond", 100, 720),
-  number("powerButtonHoldSeconds", 1, 30),
+  `((${number("powerButtonOffHoldSeconds", 1, 30)} && ${number("powerButtonOnHoldSeconds", 1, 30)}) || (${number("powerButtonHoldSeconds", 1, 30)}))`,
   "newData.child('powerButtonStopEnabled').isBoolean()",
   "newData.child('powerButtonSleepEnabled').isBoolean()",
   ...[0, 1, 2, 3].map((n) => number(`jointMaxAngles/${n}`, 0, 90)),
@@ -101,10 +106,135 @@ const bindings = {
   ".validate": "newData.hasChildren(['0','1','2','3']) && !newData.child('4').exists()",
   "$n": {".validate": `$n.matches(/^[0-3]$/) && ${number("type", 0, 3)} && newData.child('type').val() !== 2 && (newData.child('type').val() !== 1 || ${namedTarget("actions", "actionName")}) && (newData.child('type').val() !== 3 || ${namedTarget("acts", "actionName")})`},
 };
-const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'previewRoutine' || newData.child('type').val() === 'previewAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'resetPose' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
+const doubleTapActionExists = `(${[0, 1, 2, 3, 4, 5].map((n) =>
+  `${robot}.child('config/actions/${n}/name').val() === newData.child('target').val()`).join(" || ")})`;
+const doubleTapActExists = `(${[0, 1, 2, 3, 4, 5].map((n) =>
+  `${robot}.child('config/acts/${n}/name').val() === newData.child('target').val()`).join(" || ")})`;
+const doubleTapFaceExists = `(${robot}.child('faceMeta').child('slot' + newData.child('target').val()).exists() && ${robot}.child('faceMeta').child('slot' + newData.child('target').val()).child('deleted').val() !== true)`;
+const doubleTapBindings = {
+  ".write": allowed,
+  ".validate": "newData.hasChildren(['0','1','2','3','4','5']) && !newData.child('6').exists()",
+  "$face": {
+    ".validate": `$face.matches(/^[0-5]$/) && newData.hasChildren(['type']) && ${number("type", 0, 3)} && ((newData.child('type').val() === 0 && (!newData.child('target').exists() || newData.child('target').val() === '')) || (newData.child('type').val() === 1 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActionExists}) || (newData.child('type').val() === 2 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActExists}) || (newData.child('type').val() === 3 && ${number("target", 0, 5)} && ${doubleTapFaceExists}))`,
+    "$other": {".validate": "false"},
+  },
+};
+const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'previewRoutine' || newData.child('type').val() === 'previewAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'resetPose' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace' || newData.child('type').val() === 'syncFaces')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
+const storeUser = "(auth != null && auth.token.firebase.sign_in_provider !== 'anonymous')";
+const storeAuthor = `${storeUser} && newData.child('authorUid').val() === auth.uid && newData.child('authorHandle').val() === root.child('users').child(auth.uid).child('profile').child('screenName').val()`;
+const storeCreateDelete = `${storeUser} && ((!data.exists() && ${storeAuthor}) || (data.child('authorUid').val() === auth.uid && !newData.exists()))`;
+const storeItemBase = `$id.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.hasChildren(['name','authorUid','authorHandle','createdAt','content']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && newData.child('authorUid').isString() && newData.child('authorHandle').isString() && newData.child('authorHandle').val().length > 0 && newData.child('authorHandle').val().length <= 32 && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && (!data.exists() ? ${storeAuthor} : true)`;
+const storeFaceValid = (path) => {
+  const counts = [0, 1, 2].map((n) =>
+    `newData.child('${path}/counts/${n}').isNumber() && newData.child('${path}/counts/${n}').val() >= 0 && newData.child('${path}/counts/${n}').val() <= 8 && newData.child('${path}/counts/${n}').val() % 1 === 0`).join(" && ");
+  const total = `(${[0, 1, 2].map((n) => `newData.child('${path}/counts/${n}').val()`).join(" + ")})`;
+  const frames = Array.from({length: 24}, (_, n) =>
+    `(${total} <= ${n} ? (!newData.child('${path}/frames/${n}').exists() && !newData.child('${path}/durations/${n}').exists()) : (newData.child('${path}/frames/${n}').isString() && newData.child('${path}/frames/${n}').val().length > 0 && newData.child('${path}/frames/${n}').val().length <= 1376 && newData.child('${path}/frames/${n}').val().matches(/^[A-Za-z0-9+\\\\/=]+$/) && newData.child('${path}/durations/${n}').isNumber() && newData.child('${path}/durations/${n}').val() >= 20 && newData.child('${path}/durations/${n}').val() <= 60000))`).join(" && ");
+  const totalFrames = `newData.child('${path}/frames').hasChildren(['0']) && (${total} > 1 ? newData.child('${path}/frames').hasChildren(['1']) : !newData.child('${path}/frames/1').exists())`;
+  return `newData.child('${path}').hasChildren(['name','counts','durations','frames']) && newData.child('${path}/name').isString() && newData.child('${path}/name').val().length > 0 && newData.child('${path}/name').val().length <= 24 && ${counts} && (newData.child('${path}/counts/0').val() + newData.child('${path}/counts/1').val() > 0) && ${totalFrames} && ${frames}`;
+};
+const storeVoteRules = {
+  "$uid": {
+    ".write": `${storeUser} && auth.uid === $uid && auth.uid !== data.parent().parent().child('authorUid').val() && (newData.val() === true || !newData.exists())`,
+    ".validate": `${storeUser} && auth.uid === $uid && auth.uid !== newData.parent().parent().child('authorUid').val() && newData.isBoolean() && newData.val() === true`,
+  },
+};
+const storeItems = {};
+for (const type of ["faces", "actions", "acts"]) {
+  const itemRules = {
+    ".write": storeCreateDelete,
+    ".validate": storeItemBase,
+    "$field": {".validate": "$field === 'name' || $field === 'authorUid' || $field === 'authorHandle' || $field === 'createdAt' || $field === 'content' || $field === 'votes'"},
+    votes: storeVoteRules,
+  };
+  if (type === "faces") {
+    itemRules[".validate"] += ` && ${storeFaceValid("content/item")} && newData.child('content/sourceSlot').isNumber() && newData.child('content/sourceSlot').val() >= 0 && newData.child('content/sourceSlot').val() < 6`;
+    itemRules.content = {
+      "$field": {".validate": "$field === 'item' || $field === 'sourceSlot' || $field === 'dependencies'"},
+      item: {
+        "$field": {".validate": "$field === 'name' || $field === 'counts' || $field === 'durations' || $field === 'frames' || $field === 'layerMeta' || $field === 'layerFrames'"},
+        counts: {"$n": {".validate": "$n.matches(/^[0-2]$/)"}},
+        durations: {"$n": {".validate": "$n.matches(/^([0-9]|1[0-9]|2[0-3])$/)"}},
+        frames: {"$n": {".validate": "$n.matches(/^([0-9]|1[0-9]|2[0-3])$/)"}},
+        layerFrames: {"$n": {".validate": "$n.matches(/^([0-9]|1[0-9]|2[0-3])$/) && newData.isString() && newData.val().length <= 9000"}},
+        layerMeta: {".validate": "newData.isString() && newData.val().length <= 1200"},
+      },
+    };
+  } else if (type === "actions") {
+    itemRules[".validate"] += ` && newData.child('content/item').hasChildren(['name','gestureFace']) && newData.child('content/item/name').isString() && newData.child('content/item/name').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && newData.child('content/item/gestureFace').isNumber() && newData.child('content/item/gestureFace').val() >= -1 && newData.child('content/item/gestureFace').val() <= 5 && newData.child('content/item/gestureFace').val() !== 4`;
+    itemRules.content = {
+      "$field": {".validate": "$field === 'item' || $field === 'dependencies'"},
+      item: {
+        "$field": {".validate": "$field === 'name' || $field === 'gestureFace' || $field === 'enter' || $field === 'loop' || $field === 'exit' || $field === 'editorNotes'"},
+      },
+    };
+    for (const phase of ["enter", "loop", "exit"]) {
+      itemRules.content.item[phase] = {
+        "$n": {".validate": "$n.matches(/^([0-9]|1[01])$/)"},
+      };
+    }
+    itemRules.content.item.editorNotes = {
+      ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 512",
+    };
+  } else {
+    itemRules[".validate"] += ` && newData.child('content/item/name').isString() && newData.child('content/item/name').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && newData.child('content/item/steps').hasChildren(['0'])`;
+    itemRules.content = {
+      "$field": {".validate": "$field === 'item' || $field === 'dependencies'"},
+      item: {
+        "$field": {".validate": "$field === 'name' || $field === 'steps' || $field === 'editorNotes'"},
+        steps: {"$n": {".validate": "$n.matches(/^([0-9]|1[01])$/)"}},
+        editorNotes: {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 512",
+        },
+      },
+    };
+  }
+  storeItems[type] = {"$id": itemRules};
+}
+const publicStoreRules = {
+  ".read": storeUser,
+  profiles: {"$uid": {
+    ".write": `${storeUser} && auth.uid === $uid && (!newData.exists() || newData.child('screenName').val() === root.child('users').child(auth.uid).child('profile').child('screenName').val())`,
+    ".validate": "newData.hasChildren(['screenName']) && newData.child('screenName').isString() && newData.child('screenName').val().length > 0 && newData.child('screenName').val().length <= 32",
+    "$field": {".validate": "$field === 'screenName'"},
+  }},
+  items: storeItems,
+};
+const profileAvatarOptions = {
+  skinTone: ["light", "warm", "tan", "deep"],
+  hairStyle: ["short", "long", "curly", "spiky", "bald"],
+  hairColor: ["black", "brown", "blonde", "red", "blue"],
+  eyeColor: ["brown", "blue", "green", "violet"],
+  accessory: ["none", "glasses", "headphones", "bow"],
+  background: ["sky", "mint", "sunset", "lavender", "lemon"],
+};
+const enumValidation = (field, values, child = true) => {
+  const target = child ? `newData.child('${field}')` : "newData";
+  return `${target}.isString() && (${values.map((value) =>
+    `${target}.val() === '${value}'`).join(" || ")})`;
+};
+const profileAvatar = {
+  ".validate": `newData.hasChildren([${Object.keys(profileAvatarOptions).map((field) => `'${field}'`).join(",")}]) && ${Object.entries(profileAvatarOptions)
+    .map(([field, values]) => enumValidation(field, values)).join(" && ")}`,
+  "$field": {".validate": Object.keys(profileAvatarOptions).map((field) => `$field === '${field}'`).join(" || ")},
+};
+for (const [field, values] of Object.entries(profileAvatarOptions))
+  profileAvatar[field] = {".validate": enumValidation(field, values, false)};
+const profile = {
+  ".read": "auth != null && auth.uid === $uid",
+  ".write": "auth != null && auth.uid === $uid && newData.exists()",
+  ".validate": "newData.hasChildren(['screenName','avatar'])",
+  "$field": {".validate": "$field === 'screenName' || $field === 'avatar'"},
+  screenName: {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 32"},
+  avatar: profileAvatar,
+};
 const rules = {rules: {
   ".read": false, ".write": false,
-  users: {"$uid": {robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}}}},
+  publicStore: publicStoreRules,
+  users: {"$uid": {
+    profile,
+    robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}},
+  }},
   robots: {"$robotId": {
     ownerUid: {".read": `auth != null && (!data.exists() || ${read})`, ".write": `auth != null && !data.exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId && newData.val() === auth.uid`},
     deviceUid: {".read": read, ".write": `${device} && newData.val() === $robotId`},
@@ -117,8 +247,13 @@ const rules = {rules: {
     config: {".read": read, ".write": `${device} && !data.exists()`,
       collectionsVersion: {".write": `${admin} && newData.val() === 1 && ${robot}.child('state').child('collectionsVersion').val() === 1`},
       settings: {".write": admin, ".validate": settings},
-      playground: {".write": admin, buttons, dpadBindings: bindings},
+      playground: {".write": admin, buttons, dpadBindings: bindings,
+        doubleTapBindings},
       actions: {".validate": uniqueItems(true), "$slot": action}, acts: {".validate": uniqueItems(false), "$slot": act},
+    },
+    firmware: {".read": read,
+      channel: {".write": admin, ".validate": "newData.isString() && (newData.val() === 'release' || newData.val() === 'beta')"},
+      "$field": {".validate": "$field === 'channel'"},
     },
     faceMeta: {".read": read, "$slot": {".write": `${faceWrite} && newData.exists()`, ".validate": faceMetaRule}},
     faceData: {".read": read, "$slot": {".write": `${faceWrite} && newData.exists()`, ".validate": faceDataRule,

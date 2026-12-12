@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Manage your Chikobot screen name, password and avatar.">
+  <title>Your profile | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+</head>
+<body>
+  <main class="profile-page">
+    <header class="profile-intro">
+      <p class="profile-kicker">Your account</p>
+      <h1>Your profile</h1>
+      <p>Manage your screen name, avatar, and sign-in security.</p>
+    </header>
+    <div class="profile-layout">
+      <section class="profile-card" aria-labelledby="profile-details-title">
+        <form id="profile-form" class="profile-form">
+          <div class="profile-avatar-row">
+            <div class="profile-avatar-control">
+              <div id="profile-avatar-preview" class="profile-avatar-preview" aria-label="Avatar preview"></div>
+              <a class="avatar-edit-overlay" href="/avatar" aria-label="Edit avatar" title="Edit avatar">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m14 5 5 5M4 20l4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"></path>
+                </svg>
+              </a>
+            </div>
+            <div class="profile-name-field">
+              <p class="profile-section-kicker">Identity</p>
+              <h2 id="profile-details-title">Profile details</h2>
+              <label for="profile-screen-name">Screen name</label>
+              <input id="profile-screen-name" name="screenName" minlength="1" maxlength="32"
+                autocomplete="nickname" required>
+            </div>
+          </div>
+          <div class="profile-actions">
+            <button type="submit" data-intent="positive">Save profile</button>
+          </div>
+        </form>
+        <p id="profile-status" class="profile-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="profile-card" aria-labelledby="password-title">
+        <p class="profile-section-kicker">Account security</p>
+        <h2 id="password-title">Change password</h2>
+        <p class="profile-card-intro">Keep your account secure with a strong password.</p>
+        <p id="password-provider-note" hidden>Your password is managed by your sign-in provider.</p>
+        <form id="password-form">
+          <label for="current-password">Current password</label>
+          <input id="current-password" name="currentPassword" type="password"
+            autocomplete="current-password" required>
+          <label for="new-password">New password</label>
+          <input id="new-password" name="newPassword" type="password" minlength="6"
+            autocomplete="new-password" required>
+          <label for="confirm-password">Confirm new password</label>
+          <input id="confirm-password" name="confirmPassword" type="password" minlength="6"
+            autocomplete="new-password" required>
+          <button type="submit" data-intent="proceed">Update password</button>
+        </form>
+        <p id="password-status" class="profile-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/cloud.js"></script>
+  <script src="/profile.js"></script>
+</body>
+</html>

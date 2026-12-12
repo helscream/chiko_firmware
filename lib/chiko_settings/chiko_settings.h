@@ -22,12 +22,14 @@ struct ChikoSettings {
   uint8_t captivePortalEnabled;
   uint8_t powerButtonStopEnabled;
   uint8_t powerButtonSleepEnabled;
-  uint8_t powerButtonHoldSeconds;
+  uint8_t powerButtonOffHoldSeconds;
+  uint8_t powerButtonOnHoldSeconds;
   uint16_t servoIdleSeconds;
 };
 
 bool initializeChikoSettings(void);
 bool getChikoSettings(ChikoSettings* settings);
 bool saveChikoSettings(const ChikoSettings* settings);
+bool resetChikoSettings(void);
 
 #endif

@@ -1,10 +1,11 @@
 #ifndef _CHIKOBOT_H_
 #define _CHIKOBOT_H_
 
-
+#include <stdint.h>
 
 void initilize_chikobot(void);
 void pollChikoPowerButton(void);
+void setChikoFaceSyncProgress(bool active, uint8_t percent);
 
 
 #endif // _CHIKOBOT_H_

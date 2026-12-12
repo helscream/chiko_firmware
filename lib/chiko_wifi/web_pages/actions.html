@@ -67,7 +67,7 @@ border-radius:14px;background:#8c3342;color:#fff;font:inherit;font-weight:700}
 .power-button.enabled{background:#1a2e47}
 </style></head><body><main>
 <a class="back" href="/">&#8592; Home</a><h1>Actions</h1>
-<p>Run or edit saved actions, or create a new routine for the Playground and double-tap triggers.</p>
+<p>Run or edit saved actions, or create a new routine for the Playground. Assign double-tap faces in Playground.</p>
 <button id="jointPowerButton" class="power-button" type="button" disabled>Checking joints...</button>
 <p id="jointPowerStatus" class="status" role="status">Checking servo power...</p>
 <section class="creator"><h2>Saved actions</h2>
@@ -80,10 +80,7 @@ border-radius:14px;background:#8c3342;color:#fff;font:inherit;font-weight:700}
 pattern="[A-Za-z0-9 _\-]{1,24}" autocomplete="off">
 <label class="check"><input id="doubleTapEnabled" type="checkbox">
 Enable double-tap trigger</label>
-<label for="actionFace">Double-tap face</label>
-<select id="actionFace" disabled><option value="0">Top</option>
-<option value="1">Bottom</option><option value="2">Left</option><option value="3">Right</option>
-<option value="4" disabled>Back (robot ID)</option><option value="5">Front</option></select>
+<p class="hint">Assign this Action to a sensor face in Playground. Uncheck and save to clear its assignments.</p>
 <div class="editor-tools">
 <button id="expandAllCommands" class="small" type="button">Expand all</button>
 <button id="collapseAllCommands" class="small" type="button">Collapse all</button>
@@ -105,6 +102,7 @@ const routineNames=["enter","loop","exit"];
 const jointNames=["Left foot","Right foot","Left leg","Right leg"];
 const MAX_ACTIONS=6;
 let editingIndex=-1;
+let editingGestureEnabled=false;
 let runningActionIndex=-1;
 let runningActIndex=-1;
 let jointsEnabled=true;
@@ -334,8 +332,7 @@ async function loadActions(){
   result.actions.forEach((action,index)=>{
     const item=document.createElement("div");item.className="saved";
     const title=document.createElement("strong");
-    const face=action.gestureFace<0?"":(" · Double tap "+["top","bottom","left","right","back (robot ID reserved)","front"][action.gestureFace]);
-    title.textContent=action.name+face;item.appendChild(title);
+    title.textContent=action.name;item.appendChild(title);
     const controls=document.createElement("div");controls.className="action-controls";
     const running=runningActionIndex===index;
     const run=makeActionIconButton(running?"stop":"run",
@@ -353,17 +350,14 @@ async function loadActions(){
 }
 function editAction(index,action){
   editingIndex=index;document.getElementById("actionName").value=action.name;
-  const hasAvailableGesture=action.gestureFace>=0&&action.gestureFace!==4;
-  document.getElementById("actionFace").value=
-    hasAvailableGesture?String(action.gestureFace):"0";
-  setDoubleTapEnabled(hasAvailableGesture);
+  editingGestureEnabled=action.gestureEnabled===true||
+    (action.gestureEnabled===undefined&&action.gestureFace>=0);
+  setDoubleTapEnabled(editingGestureEnabled);
   initializeRoutines();
   routineNames.forEach(name=>(action[name]||[]).forEach(command=>
     addCommand(name,command.type,command)));
   document.getElementById("cancelEdit").hidden=false;
-  actionStatus.textContent=action.gestureFace===4
-    ?"Back is reserved for displaying the robot ID. Save to remove this old trigger."
-    :"Editing "+action.name;
+  actionStatus.textContent="Editing "+action.name;
   document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
 }
 function makeCopyName(name,names){
@@ -380,19 +374,19 @@ function copyAction(action){
     return;
   }
   const copy={...action,name:makeCopyName(
-    action.name,savedActions.map(saved=>saved.name)),gestureFace:-1};
+    action.name,savedActions.map(saved=>saved.name)),
+    gestureFace:-1,gestureEnabled:false};
   editAction(-1,copy);
   actionStatus.textContent="Copy ready to save as "+copy.name+". Double-tap is disabled for the copy.";
 }
 function clearEditor(){
   editingIndex=-1;document.getElementById("actionName").value="";
-  document.getElementById("actionFace").value="0";setDoubleTapEnabled(false);
+  editingGestureEnabled=false;setDoubleTapEnabled(false);
   initializeRoutines();
   document.getElementById("cancelEdit").hidden=true;
 }
 function setDoubleTapEnabled(enabled){
   document.getElementById("doubleTapEnabled").checked=enabled;
-  document.getElementById("actionFace").disabled=!enabled;
 }
 async function postAction(path,values){
   const body=new URLSearchParams(values);
@@ -408,8 +402,7 @@ document.getElementById("saveAction").addEventListener("click",async()=>{
   try{
     actionStatus.textContent="Saving action...";
     await postAction("/api/actions",{index:String(editingIndex),name,
-      gesture:document.getElementById("doubleTapEnabled").checked?
-        document.getElementById("actionFace").value:"-1",
+      gestureEnabled:document.getElementById("doubleTapEnabled").checked?"1":"0",
       enter:routinePayload("enter"),loop:routinePayload("loop"),exit:routinePayload("exit")});
     clearEditor();await loadActions();actionStatus.textContent="Action saved.";
   }catch(error){actionStatus.textContent="Action not saved: "+error.message;}
@@ -456,7 +449,10 @@ async function deleteAction(index){
 }
 initializeRoutines();
 document.getElementById("doubleTapEnabled").addEventListener("change",event=>{
-  document.getElementById("actionFace").disabled=!event.target.checked;
+  if(event.target.checked&&!editingGestureEnabled){
+    event.target.checked=false;
+    actionStatus.textContent="Assign this Action to a double-tap face in Playground before enabling its trigger.";
+  }
 });
 document.getElementById("expandAllCommands").addEventListener("click",()=>{
   document.querySelectorAll(".command").forEach(command=>command.open=true);

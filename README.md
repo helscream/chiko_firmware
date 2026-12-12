@@ -39,9 +39,13 @@ behavior. Wi-Fi credentials are configured only from the robot's local
 access-point setup page. The power button can stop actions on press and use a
 configurable hold duration for deep sleep and wake.
 Existing settings are migrated automatically when the stored format is upgraded.
-Actions and Acts can be copied; new actions have double-tap triggers disabled
-until explicitly enabled. The Actions editor can expand or collapse all
-commands and proportionally scale joint-command speeds across its routines.
+Playground can route each of the six double-tap sensor sides to any saved
+Action, Act, or Face, or restore its built-in default. The defaults are Top:
+look up, Bottom: look down, Left: clock, Right: Wi-Fi, Back: robot ID, and
+Front: built-in dance. The Actions editor retains a per-action trigger toggle;
+new Actions are disabled until assigned in Playground. The Actions editor can
+expand or collapse all commands and proportionally scale joint-command speeds
+across its routines.
 
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)
@@ -111,6 +115,17 @@ cd chiko_firmware
 1. [How to setup the development envoirnment](https://github.com/helscream/chiko_firmware/wiki/Setup-Development-Environment).
 2. [Tutorails](https://github.com/helscream/chiko_firmware/wiki/Firmware-Tutorial)
 3. All more in the [Wiki](https://github.com/helscream/chiko_firmware/wiki) of the Repo.
+
+## OTA firmware updates
+
+Successful non-clean `chiko_main` builds publish a versioned image and SHA-256
+manifest under `WebServer/public/firmware/` for the channel selected by
+`custom_release_channel`. Deploy the Firebase Hosting site after building.
+Robot admins can check and install updates from Settings, choosing release-only
+or allowing beta builds. OTA requires a robot already running compatible
+firmware and a dual-app partition layout; older robots need a one-time wired
+flash. Keep the robot powered on and connected during installation. A newly
+installed image that fails to boot may require wired recovery.
 
 ## Contributing
 Contributions are welcome! Please fork the repo and submit a merge request.

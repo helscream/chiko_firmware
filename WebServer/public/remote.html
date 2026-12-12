@@ -51,8 +51,20 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
 .custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
+.gesture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+.gesture-row{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:.85rem}
+.gesture-row select{width:100%;min-width:0;min-height:42px;padding:8px;border:1px solid var(--border);
+border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.gesture-default{font-size:.78rem;color:var(--muted)}
+.gesture-save{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
+margin-top:12px;padding:8px 16px;border-radius:12px;font-size:.9rem}
+.gesture-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
+.gesture-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.gesture-status:empty{display:none}
 .action-tile{min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .action-tile strong{display:block;overflow-wrap:anywhere}
+.action-tile-heading{display:flex;align-items:center;gap:8px}
+.action-tile-heading strong{flex:1}
 .action-controls{display:flex;gap:8px;margin-top:10px}
 .icon-button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;padding:9px;
 border:1px solid var(--border);border-radius:12px;background:var(--control);color:var(--text)}
@@ -60,18 +72,24 @@ border:1px solid var(--border);border-radius:12px;background:var(--control);colo
 stroke-linecap:round;stroke-linejoin:round}
 .icon-button[data-action="run"] svg{fill:currentColor;stroke:none}
 .icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
-.icon-button.delete{background:var(--danger)}
+.playground-spinner{display:block;width:20px;height:20px;border:2px solid currentColor;
+border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
+@keyframes playground-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}}
+.face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
+.face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.face-sync-icon.synced{color:var(--primary)}
 .manage{display:block;text-align:center;margin:10px 0}
 .power-button{display:block;width:min(100%,380px);min-height:54px;margin:10px auto;
 border-radius:14px;background:var(--danger);font-size:1rem}
 .power-button.enabled{background:var(--control)}
 </style></head><body><main class="playground">
-<h1>Playground</h1>
+<h1><span data-ui-icon="play"></span>Playground</h1>
 <p>Run your robot's actions, Acts and faces from one place.</p>
 <div class="playground-layout"><div class="playground-controls">
-<div class="controls-heading"><div><h2>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
-<button id="editControls" class="icon-button" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden>
-<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/settings.svg#icon"></use></svg></button></div>
+<div class="controls-heading"><div><h2><span data-ui-icon="settings"></span>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
+<button id="editControls" class="icon-button" data-icon="edit" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden></button></div>
 <form id="playgroundControlsSettings">
 <p id="settingsHint" class="settings-hint" hidden>Choose what each button does. Stop remains available while editing.</p>
 <div class="pad">
@@ -95,37 +113,46 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <div id="playgroundShortcuts" class="shortcut-grid" aria-label="Custom buttons">
 <button class="shortcut-button" type="button" disabled>Loading...</button></div>
 <div id="settingsActions" class="settings-actions" hidden>
-<button class="save-settings" type="submit" disabled>Save controls</button>
-<button id="cancelControls" type="button">Cancel</button></div>
+<button class="save-settings" data-icon="save" type="submit" disabled>Save controls</button>
+<button id="cancelControls" data-icon="cancel" type="button">Cancel</button></div>
 </form><p id="controlSettingsStatus" class="status" role="status"></p>
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
+<form id="gestureAssignmentForm" class="custom">
+<h2>Double-tap assignments</h2>
+<p>Choose an Action, Act, or saved Face for each sensor side. “Built-in default” shows and restores the robot’s original double-tap behavior.</p>
+<div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
+<button id="saveGestureAssignments" class="gesture-save" type="submit" disabled>
+<span data-ui-icon="save" aria-hidden="true"></span>Save assignments</button>
+<p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
+</form>
 </div><div class="playground-library">
-<section class="custom"><h2>Actions</h2>
-<p>Play an action; tap Stop to run its Exit routine.</p>
+<section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
+<p>Play an action; select its button again to stop it.</p>
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
-<a class="manage" href="/actions">Manage actions</a>
+<a class="manage" href="/actions"><span data-content-icon="actions"></span>Manage actions</a>
 </section>
-<section class="custom"><h2>Acts</h2>
-<p>Play a saved sequence of actions.</p>
+<section class="custom"><h2><span data-content-icon="acts"></span>Acts</h2>
+<p>Play an Act; select its button again to stop it.</p>
 <div id="playgroundActs" class="action-grid">Loading Acts...</div>
 <p id="actStatus" class="status" role="status"></p>
-<a class="manage" href="/acts">Manage Acts</a>
+<a class="manage" href="/acts"><span data-content-icon="acts"></span>Manage Acts</a>
 </section>
-<section class="custom"><h2>Faces</h2>
-<p>Play a saved face on the robot. Stop plays its Exit routine.</p>
+<section class="custom"><h2><span data-content-icon="faces"></span>Faces</h2>
+<p>Play a saved face; select its button again to stop it.</p>
 <div id="playgroundFaces" class="action-grid">Loading faces...</div>
-<div class="action-controls"><button id="stopPlaygroundFace" class="small" data-icon="stop" type="button" style="min-height:44px;padding:8px 12px;border-radius:12px">Stop face</button></div>
 <p id="faceStatus" class="status" role="status"></p>
-<a class="manage" href="/face-painter">Open Face Painter</a>
+<a class="manage" href="/face-painter"><span data-content-icon="faces"></span>Open Face Painter</a>
 </section></div></div></main>
 <script src="/icons.js"></script>
+<script src="/editor-playback.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
 <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
 <script src="/firebase-config.js"></script>
+<script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
 <script>
 const statusText=document.getElementById("status");
@@ -139,12 +166,31 @@ const controlSettingsStatus=document.getElementById("controlSettingsStatus");
 const editControls=document.getElementById("editControls");
 const cancelControls=document.getElementById("cancelControls");
 const shortcutStatus=document.getElementById("shortcutStatus");
+const gestureAssignmentForm=document.getElementById("gestureAssignmentForm");
+const gestureAssignments=document.getElementById("gestureAssignments");
+const gestureAssignmentStatus=document.getElementById("gestureAssignmentStatus");
+const saveGestureAssignments=document.getElementById("saveGestureAssignments");
 let runningActionIndex=-1;
 let runningActIndex=-1;
+let runningFaceIndex=-1;
+let pendingFaceIndex=-1;
+let faceStatusFresh=false;
+let faceStatusChecked=false;
+let faceStatusLastSeen=0;
+let faceSyncAvailable=false;
+let faceRefreshSequence=0;
 let actionStopRequested=false;
 let stopRequestedType="";
+let pendingRoutine=null;
+let pendingFaceCommand=null;
+let actionStatusLastSeen=0;
 let playgroundActions=[];
+let gestureData=null;
+let gestureBindings=[];
+let gestureAssignmentsReady=false;
 let playgroundActs=[];
+let playgroundFaces=[];
+const facePlayback=new window.ChikoEditorPlayback();
 let controlSettingsReady=false;
 let editingControls=false;
 let directionPadBindings={
@@ -161,12 +207,22 @@ const eyeTargets=[
 function makeActionIconButton(action,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
-  if(action==="delete")button.classList.add("delete");
   button.dataset.action=action;
   button.setAttribute("aria-label",label);button.title=label;
   button.innerHTML=window.ChikoIcons.svg(action);
   button.addEventListener("click",handler);
   return button;
+}
+function showPlaygroundButtonWaiting(button,label){
+  button.dataset.action="waiting";
+  button.setAttribute("aria-label",label);
+  button.title=label;
+  button.innerHTML='<span class="playground-spinner" aria-hidden="true"></span>';
+  button.disabled=true;
+}
+function canStartPlaygroundFace(face){
+  return faceStatusFresh&&!facePlayback.uncertain()&&runningFaceIndex<0&&
+    pendingFaceIndex<0&&!pendingFaceCommand&&Boolean(face&&face.synced);
 }
 async function move(direction){
   statusText.textContent="Sending command...";
@@ -365,6 +421,149 @@ async function loadPlaygroundButtonSettings(actions,acts){
     playgroundShortcuts.appendChild(cell);
   });
 }
+const gestureInputValues=gestureData=>gestureData?.inputs||[
+  {name:"Top",defaultBehavior:"Look up"},
+  {name:"Bottom",defaultBehavior:"Look down"},
+  {name:"Left",defaultBehavior:"Show clock"},
+  {name:"Right",defaultBehavior:"Show Wi-Fi"},
+  {name:"Back",defaultBehavior:"Show robot ID"},
+  {name:"Front",defaultBehavior:"Start built-in dance"}
+];
+function gestureBindingValue(binding){
+  return binding.type===1?`1:${binding.target}`:
+    binding.type===2?`2:${binding.target}`:
+    binding.type===3?`3:${binding.target}`:"0:";
+}
+function renderGestureAssignments(){
+  gestureAssignmentsReady=Boolean(gestureData);
+  gestureAssignments.replaceChildren();
+  if(!gestureData){
+    gestureAssignments.textContent="Unable to load double-tap assignments.";
+    saveGestureAssignments.disabled=true;
+    return;
+  }
+  if(!gestureData.supported){
+    gestureAssignments.textContent="Update the robot firmware to configure double-tap targets.";
+    saveGestureAssignments.disabled=true;
+    return;
+  }
+  gestureInputValues(gestureData).forEach((input,index)=>{
+    const row=document.createElement("label");
+    row.className="gesture-row";
+    row.appendChild(document.createTextNode(input.name));
+    const fallback=document.createElement("small");
+    fallback.className="gesture-default";
+    fallback.textContent="Default: "+input.defaultBehavior;
+    row.appendChild(fallback);
+    const select=document.createElement("select");
+    select.dataset.gestureIndex=String(index);
+    select.setAttribute("aria-label",`Double-tap ${input.name} target`);
+    select.add(new Option("Built-in default — "+input.defaultBehavior,"0:"));
+    const actionGroup=document.createElement("optgroup");
+    actionGroup.label="Actions";
+    (gestureData.actions||[]).forEach(action=>{
+      const option=new Option(action.name,`1:${action.name}`);
+      option.disabled=!action.canModify;
+      actionGroup.appendChild(option);
+    });
+    select.appendChild(actionGroup);
+    const actGroup=document.createElement("optgroup");
+    actGroup.label="Acts";
+    (gestureData.acts||[]).forEach(act=>{
+      const option=new Option(act.name,`2:${act.name}`);
+      option.disabled=!act.canModify;
+      actGroup.appendChild(option);
+    });
+    select.appendChild(actGroup);
+    const faceGroup=document.createElement("optgroup");
+    faceGroup.label="Faces";
+    (gestureData.faces||[]).forEach(face=>{
+      const option=new Option(face.name,`3:${face.slot}`);
+      option.disabled=!face.canModify||!face.synced;
+      if(!face.synced)option.textContent+=" (not synced)";
+      faceGroup.appendChild(option);
+    });
+    select.appendChild(faceGroup);
+    const current=gestureBindings[index]||{type:0,target:""};
+    const currentValue=gestureBindingValue(current);
+    if(current.type!==0&&![...select.options].some(option=>option.value===currentValue)){
+      const unavailable=new Option("Unavailable target",currentValue);
+      unavailable.disabled=true;
+      select.add(unavailable);
+    }
+    select.value=currentValue;
+    row.appendChild(select);
+    gestureAssignments.appendChild(row);
+  });
+  saveGestureAssignments.disabled=!gestureData.online;
+  if(!gestureData.online){
+    gestureAssignmentStatus.textContent="Connect the robot to edit double-tap assignments.";
+  }
+}
+function markGestureAssignmentsUnavailable(message){
+  gestureAssignmentsReady=false;
+  gestureData=null;
+  gestureBindings=[];
+  gestureAssignments.replaceChildren();
+  gestureAssignments.textContent=message;
+  saveGestureAssignments.disabled=true;
+}
+async function reloadGestureAssignments(){
+  const response=await fetch("/api/playground/gestures",{cache:"no-store"});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  if(!Array.isArray(result.bindings)||result.bindings.length!==6||
+      !Array.isArray(result.inputs)||result.inputs.length!==6||
+      !Array.isArray(result.actions)||!Array.isArray(result.acts)||
+      !Array.isArray(result.faces)){
+    throw new Error("invalid double-tap assignments response");
+  }
+  gestureData=result;
+  gestureBindings=result.bindings.map(binding=>({...binding}));
+  renderGestureAssignments();
+}
+gestureAssignmentForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!gestureAssignmentsReady||!gestureData?.supported||!gestureData.online)return;
+  const desired=[...gestureAssignments.querySelectorAll("select[data-gesture-index]")]
+    .map(select=>{
+      const [type,target]=select.value.split(":",2);
+      return {type:Number(type),target:type==="3"?Number(target):target||""};
+    });
+  if(desired.length!==6){
+    gestureAssignmentStatus.textContent="Choose a target for each double-tap face.";
+    return;
+  }
+  if(desired.every((binding,index)=>gestureBindingValue(binding)===
+      gestureBindingValue(gestureBindings[index]))){
+    gestureAssignmentStatus.textContent="No assignment changes to save.";
+    return;
+  }
+  gestureAssignmentForm.inert=true;
+  saveGestureAssignments.disabled=true;
+  gestureAssignmentStatus.textContent="Saving double-tap assignments...";
+  try{
+    const response=await fetch("/api/playground/gestures",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({bindings:JSON.stringify(desired)})});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    await reloadGestureAssignments();
+    gestureAssignmentStatus.textContent="Double-tap assignments saved.";
+  }catch(error){
+    gestureAssignmentStatus.textContent="Assignments not saved: "+error.message;
+    try{
+      await reloadGestureAssignments();
+    }catch(reloadError){
+      markGestureAssignmentsUnavailable("Refresh Playground before changing assignments.");
+      gestureAssignmentStatus.textContent+=" Current assignments could not be reloaded: "+reloadError.message;
+    }
+  }finally{
+    gestureAssignmentForm.inert=false;
+    saveGestureAssignments.disabled=!gestureAssignmentsReady||
+      !gestureData?.online||!gestureData?.supported;
+  }
+});
 async function runPlaygroundShortcut(index){
   shortcutStatus.textContent="Sending custom command...";
   try{
@@ -444,7 +643,10 @@ function renderPlaygroundActs(){
   }
   playgroundActs.forEach((act,index)=>{
     const tile=document.createElement("div");tile.className="action-tile";
-    const name=document.createElement("strong");name.textContent=act.name;
+    const name=document.createElement("strong");
+    const categoryIcon=document.createElement("span");
+    window.ChikoIcons.setContentIcon(categoryIcon,"acts");
+    name.append(categoryIcon,document.createTextNode(act.name));
     const controls=document.createElement("div");controls.className="action-controls";
     const running=index===runningActIndex;
     const run=makeActionIconButton(running?"stop":"run",
@@ -473,26 +675,23 @@ async function loadPlaygroundActions(){
       throw new Error("invalid saved actions or Acts response");
     playgroundActions=actionResult.actions;
     playgroundActs=actResult.acts;
+    await reloadGestureAssignments();
     actionButtons.replaceChildren();
     if(actionResult.actions.length===0){
       actionButtons.textContent="No saved actions yet.";
     }else{
       actionResult.actions.forEach((action,index)=>{
         const tile=document.createElement("div");tile.className="action-tile";
-        const name=document.createElement("strong");name.textContent=action.name;
+        const name=document.createElement("strong");
+        const categoryIcon=document.createElement("span");
+        window.ChikoIcons.setContentIcon(categoryIcon,"actions");
+        name.append(categoryIcon,document.createTextNode(action.name));
         const controls=document.createElement("div");controls.className="action-controls";
         const run=makeActionIconButton(index===runningActionIndex?"stop":"run",
           (index===runningActionIndex?"Stop ":"Run ")+action.name,
           ()=>runPlaygroundAction(index));
         run.dataset.runIndex=String(index);run.dataset.actionName=action.name;
-        const edit=makeActionIconButton("edit","Edit "+action.name,()=>{
-          location.href="/actions?edit="+index;
-        });
-        const remove=makeActionIconButton("delete","Delete "+action.name,()=>{
-          deletePlaygroundAction(index,action.name);
-        });
-        edit.disabled=remove.disabled=!action.canModify;
-        controls.append(run,edit,remove);tile.append(name,controls);
+        controls.appendChild(run);tile.append(name,controls);
         actionButtons.appendChild(tile);
       });
       updatePlaygroundActionButtons();
@@ -519,6 +718,7 @@ async function loadPlaygroundActions(){
       !controlSettingsReady;
   }catch(error){
     actionButtons.textContent="Unable to load actions: "+error.message;
+    markGestureAssignmentsUnavailable("Unable to load double-tap assignments: "+error.message);
     playgroundShortcuts.textContent="Unable to load custom buttons: "+error.message;
     controlSettingsStatus.textContent="Unable to load button settings: "+error.message;
     controlSettingsReady=false;
@@ -527,7 +727,16 @@ async function loadPlaygroundActions(){
   }
 }
 async function runPlaygroundAction(index){
+  if(pendingRoutine)return;
   if(index===runningActionIndex)return stopActivePlaygroundAction();
+  if(runningActionIndex>=0||runningActIndex>=0){
+    actionStatus.textContent="Stop the active routine before starting another.";
+    return;
+  }
+  pendingRoutine={type:"action",index,phase:"start",startedAt:Date.now(),
+    lastSeen:actionStatusLastSeen};
+  updatePlaygroundActionButtons();
+  updatePlaygroundActButtons();
   try{
     const response=await fetch("/api/actions/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -538,10 +747,24 @@ async function runPlaygroundAction(index){
     actionStopRequested=Boolean(result.stopping);
     stopRequestedType=result.stopping?"action":"";
     await refreshPlaygroundActionStatus();
-  }catch(error){actionStatus.textContent="Action failed: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actionStatus.textContent="Action failed: "+error.message;
+  }
 }
 async function runPlaygroundAct(index){
+  if(pendingRoutine)return;
   if(index===runningActIndex)return stopActivePlaygroundAction();
+  if(runningActionIndex>=0||runningActIndex>=0){
+    actStatus.textContent="Stop the active routine before starting another.";
+    return;
+  }
+  pendingRoutine={type:"act",index,phase:"start",startedAt:Date.now(),
+    lastSeen:actionStatusLastSeen};
+  updatePlaygroundActionButtons();
+  updatePlaygroundActButtons();
   try{
     const response=await fetch("/api/acts/run",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
@@ -552,9 +775,22 @@ async function runPlaygroundAct(index){
     actionStopRequested=Boolean(result.stopping);
     stopRequestedType=result.stopping?"act":"";
     await refreshPlaygroundActionStatus();
-  }catch(error){actStatus.textContent="Act failed: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actStatus.textContent="Act failed: "+error.message;
+  }
 }
 async function stopActivePlaygroundAction(){
+  const activeType=runningActIndex>=0?"act":"action";
+  const activeIndex=activeType==="act"?runningActIndex:runningActionIndex;
+  if(activeIndex>=0){
+    pendingRoutine={type:activeType,index:activeIndex,phase:"stop",startedAt:Date.now(),
+      lastSeen:actionStatusLastSeen};
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+  }
   try{
     const response=await fetch("/api/actions/stop",{method:"POST"});
     const result=await response.json().catch(()=>({}));
@@ -566,35 +802,40 @@ async function stopActivePlaygroundAction(){
       else actionStatus.textContent="Stopping active action...";
       await refreshPlaygroundActionStatus();
     }else{
+      pendingRoutine=null;
+      updatePlaygroundActionButtons();
+      updatePlaygroundActButtons();
       actionStopRequested=false;
       stopRequestedType="";
       actionStatus.textContent="No active action; stopping movement.";
       await move("stop");
     }
-  }catch(error){actionStatus.textContent="Unable to stop action: "+error.message;}
-}
-async function deletePlaygroundAction(index,name){
-  if(!confirm("Delete action \""+name+"\"?"))return;
-  try{
-    const response=await fetch("/api/actions/delete",{method:"POST",
-      headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({index:String(index)})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    actionStatus.textContent="Action deleted.";
-    await loadPlaygroundActions();
-  }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
+  }catch(error){
+    pendingRoutine=null;
+    updatePlaygroundActionButtons();
+    updatePlaygroundActButtons();
+    actionStatus.textContent="Unable to stop action: "+error.message;
+  }
 }
 function updatePlaygroundActionButtons(){
   actionButtons.querySelectorAll("[data-run-index]").forEach(button=>{
     const index=Number(button.dataset.runIndex);
     const name=button.dataset.actionName;
     const running=index===runningActionIndex;
+    const waiting=pendingRoutine&&pendingRoutine.type==="action"&&
+      pendingRoutine.index===index;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingRoutine.phase==="stop"?"Stopping ":"Starting ")+name+"...");
+      return;
+    }
     const type=running?"stop":"run";
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
     button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=pendingRoutine!==null||(!running&&
+      (runningActionIndex>=0||runningActIndex>=0));
   });
 }
 function updatePlaygroundActButtons(){
@@ -602,11 +843,42 @@ function updatePlaygroundActButtons(){
     const index=Number(button.dataset.runActIndex);
     const name=button.dataset.actName;
     const running=index===runningActIndex;
+    const waiting=pendingRoutine&&pendingRoutine.type==="act"&&
+      pendingRoutine.index===index;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingRoutine.phase==="stop"?"Stopping ":"Starting ")+name+"...");
+      return;
+    }
     const type=running?"stop":"run";
     button.dataset.action=type;
     button.setAttribute("aria-label",(running?"Stop ":"Run ")+name);
     button.title=(running?"Stop ":"Run ")+name;
     button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=pendingRoutine!==null||(!running&&
+      (runningActionIndex>=0||runningActIndex>=0));
+  });
+}
+function updatePlaygroundFaceButtons(){
+  const list=document.getElementById("playgroundFaces");
+  list.querySelectorAll("[data-face-slot]").forEach(button=>{
+    const slot=Number(button.dataset.faceSlot);
+    const face=playgroundFaces.find(item=>item.slot===slot);
+    const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
+    const waiting=pendingFaceCommand&&pendingFaceCommand.slot===slot;
+    if(waiting){
+      showPlaygroundButtonWaiting(button,
+        (pendingFaceCommand.phase==="stop"?"Stopping ":"Starting ")+
+        (face?face.name:"face")+"...");
+      return;
+    }
+    const type=running?"stop":"run";
+    const label=(running?"Stop ":"Play ")+(face?face.name:"face");
+    button.dataset.action=type;
+    button.setAttribute("aria-label",label);
+    button.title=label;
+    button.innerHTML=window.ChikoIcons.svg(type);
+    button.disabled=!running&&!canStartPlaygroundFace(face);
   });
 }
 async function refreshPlaygroundActionStatus(){
@@ -616,8 +888,29 @@ async function refreshPlaygroundActionStatus(){
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     runningActionIndex=result.runningIndex;
     runningActIndex=result.runningActIndex;
+    const lastSeen=Number(result.lastSeen)||0;
+    let routineTransitionTimedOut=false;
+    let timedOutRoutineType="";
+    if(pendingRoutine){
+      const activeIndex=pendingRoutine.type==="action"?
+        runningActionIndex:runningActIndex;
+      const idle=runningActionIndex<0&&runningActIndex<0;
+      const updatedAfterCommand=lastSeen>=pendingRoutine.startedAt&&
+        lastSeen>pendingRoutine.lastSeen;
+      const settled=pendingRoutine.phase==="start"?
+        activeIndex===pendingRoutine.index||(idle&&updatedAfterCommand):
+        idle&&lastSeen>=pendingRoutine.startedAt;
+      if(settled)pendingRoutine=null;
+      else if(Date.now()-pendingRoutine.startedAt>=15000){
+        timedOutRoutineType=pendingRoutine.type;
+        pendingRoutine=null;
+        routineTransitionTimedOut=true;
+      }
+    }
+    actionStatusLastSeen=lastSeen;
     updatePlaygroundActionButtons();
     updatePlaygroundActButtons();
+    updatePlaygroundFaceButtons();
     if(runningActionIndex>=0){
       actionStatus.textContent=actionStopRequested&&stopRequestedType==="action"?"Stopping active action.":
         "Action running. Select its button again to stop.";
@@ -636,46 +929,161 @@ async function refreshPlaygroundActionStatus(){
       actionStopRequested=false;
       stopRequestedType="";
     }
+    if(routineTransitionTimedOut){
+      const status=timedOutRoutineType==="act"?actStatus:actionStatus;
+      status.textContent="Playback status did not update. Check the robot.";
+    }
     return runningActionIndex;
   }catch(error){
     actionStatus.textContent="Unable to check action status: "+error.message;
+    if(pendingRoutine&&Date.now()-pendingRoutine.startedAt>=15000){
+      const type=pendingRoutine.type;
+      pendingRoutine=null;
+      updatePlaygroundActionButtons();
+      updatePlaygroundActButtons();
+      (type==="act"?actStatus:actionStatus).textContent=
+        "Playback status is unavailable. Check the robot.";
+    }
     return null;
   }
 }
 async function loadPlaygroundFaces(){
   const list=document.getElementById("playgroundFaces");
+  const sequence=++faceRefreshSequence;
   try{
     const response=await fetch("/api/faces",{cache:"no-store"});
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    if(sequence!==faceRefreshSequence)return;
+    const wasFresh=faceStatusFresh;
+    playgroundFaces=result.faces.filter(Boolean);
+    faceSyncAvailable=true;
+    faceStatusLastSeen=Number(result.lastSeen)||0;
+    const hasFaceStatus=Number.isInteger(result.runningFaceIndex)&&
+      Number.isInteger(result.pendingFaceIndex);
+    faceStatusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000&&
+      hasFaceStatus;
+    if(hasFaceStatus){
+      runningFaceIndex=result.runningFaceIndex;
+      pendingFaceIndex=result.pendingFaceIndex;
+    }
+    let faceTransitionTimedOut=false;
+    if(pendingFaceCommand){
+      const {slot,phase,startedAt}=pendingFaceCommand;
+      const updatedAfterCommand=faceStatusLastSeen>=startedAt&&
+        faceStatusLastSeen>pendingFaceCommand.lastSeen;
+      const idle=runningFaceIndex<0&&pendingFaceIndex<0;
+      const settled=faceStatusFresh&&(phase==="start"?
+        runningFaceIndex===slot||(idle&&updatedAfterCommand):
+        idle&&faceStatusLastSeen>=startedAt);
+      const otherFaceRunning=faceStatusFresh&&phase==="start"&&runningFaceIndex>=0&&
+        runningFaceIndex!==slot;
+      if(settled||otherFaceRunning)pendingFaceCommand=null;
+      else if(Date.now()-startedAt>=15000){
+        pendingFaceCommand=null;
+        faceTransitionTimedOut=true;
+      }
+    }
+    if(faceStatusFresh)
+      facePlayback.observe(Number(result.lastSeen),runningFaceIndex,pendingFaceIndex);
+    const focusedSlot=document.activeElement&&document.activeElement.dataset?
+      document.activeElement.dataset.faceSlot:null;
     list.replaceChildren();
-    const faces=result.faces.filter(Boolean);
-    if(!faces.length){list.textContent="No saved faces yet.";return;}
-    faces.forEach(face=>{
+    if(!playgroundFaces.length){list.textContent="No saved faces yet.";return;}
+    playgroundFaces.forEach(face=>{
       const tile=document.createElement("div");tile.className="action-tile";
-      const name=document.createElement("strong");name.textContent=face.name;
-      const details=document.createElement("p");details.textContent=face.synced?"Ready offline":"Sync pending";
+      const name=document.createElement("strong");
+      const categoryIcon=document.createElement("span");
+      window.ChikoIcons.setContentIcon(categoryIcon,"faces");
+      name.append(categoryIcon,document.createTextNode(face.name));
+      const heading=document.createElement("div");heading.className="action-tile-heading";
+      heading.appendChild(name);
+      const syncStatus=!faceSyncAvailable?"Sync status unavailable":
+        face.synced?"Synced":"Pending sync";
+      const syncIcon=document.createElement("span");
+      syncIcon.className="face-sync-icon"+(faceSyncAvailable&&face.synced?" synced":"");
+      syncIcon.setAttribute("role","img");
+      syncIcon.setAttribute("aria-label",syncStatus);
+      syncIcon.title=syncStatus;
+      syncIcon.innerHTML=window.ChikoIcons.svg(!faceSyncAvailable?"syncUnknown":
+        face.synced?"syncSynced":"syncPending");
+      heading.appendChild(syncIcon);
       const controls=document.createElement("div");controls.className="action-controls";
-      const run=makeActionIconButton("run","Play "+face.name,async()=>{
-        await sendPlaygroundFace("/api/faces/run",{slot:String(face.slot)});
-      });
-      controls.appendChild(run);tile.append(name,details,controls);list.appendChild(tile);
+      const run=makeActionIconButton("run","Play "+face.name,()=>runPlaygroundFace(face.slot));
+      run.dataset.faceSlot=String(face.slot);
+      controls.appendChild(run);tile.append(heading,controls);list.appendChild(tile);
     });
-  }catch(error){list.textContent="Unable to load faces: "+error.message;}
+    updatePlaygroundFaceButtons();
+    if(!faceStatusFresh&&(wasFresh||!faceStatusChecked))
+      document.getElementById("faceStatus").textContent=
+        "Robot face status is unavailable or stale. Connect a robot with updated firmware to play faces.";
+    else if(facePlayback.message)
+      document.getElementById("faceStatus").textContent=facePlayback.message;
+    else if(faceStatusFresh&&document.getElementById("faceStatus").textContent.startsWith(
+        "Robot face status is unavailable or stale."))
+      document.getElementById("faceStatus").textContent="";
+    if(faceTransitionTimedOut)
+      document.getElementById("faceStatus").textContent=
+        "Face playback status did not update. Check the robot.";
+    faceStatusChecked=true;
+    const focusedButton=focusedSlot===undefined?null:
+      list.querySelector('[data-face-slot="'+focusedSlot+'"]');
+    if(focusedButton&&!focusedButton.disabled)focusedButton.focus();
+  }catch(error){
+    if(sequence!==faceRefreshSequence)return;
+    faceSyncAvailable=false;
+    faceStatusFresh=false;
+    if(pendingFaceCommand&&Date.now()-pendingFaceCommand.startedAt>=15000){
+      pendingFaceCommand=null;
+      updatePlaygroundFaceButtons();
+    }
+    if(!playgroundFaces.length)list.textContent="Unable to load faces: "+error.message;
+    list.querySelectorAll(".face-sync-icon").forEach(icon=>{
+      icon.classList.remove("synced");
+      icon.setAttribute("aria-label","Sync status unavailable");
+      icon.title="Sync status unavailable";
+      icon.innerHTML=window.ChikoIcons.svg("syncUnknown");
+    });
+    updatePlaygroundFaceButtons();
+    document.getElementById("faceStatus").textContent="Unable to load faces: "+error.message;
+  }
 }
 async function sendPlaygroundFace(path,values){
-  const status=document.getElementById("faceStatus");
-  try{
-    const response=await fetch(path,{method:"POST",body:new URLSearchParams(values)});
-    const result=await response.json();
-    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    status.textContent=path.endsWith("/stop")?"Playing face exit.":"Face started.";
-  }catch(error){status.textContent="Face command failed: "+error.message;}
+  const response=await fetch(path,{method:"POST",body:new URLSearchParams(values)});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+  return result;
 }
-document.getElementById("stopPlaygroundFace").addEventListener("click",()=>
-  sendPlaygroundFace("/api/faces/stop",{}));
+async function runPlaygroundFace(slot){
+  const status=document.getElementById("faceStatus");
+  const running=facePlayback.active(slot,runningFaceIndex)||slot===pendingFaceIndex;
+  const face=playgroundFaces.find(item=>item.slot===slot);
+  if(!running&&!canStartPlaygroundFace(face)){
+    status.textContent="Check robot status and face synchronization before starting.";
+    return;
+  }
+  pendingFaceCommand={slot,phase:running?"stop":"start",startedAt:Date.now(),
+    lastSeen:faceStatusLastSeen};
+  updatePlaygroundFaceButtons();
+  const generation=running?facePlayback.stop():facePlayback.start(slot);
+  status.textContent=facePlayback.message;
+  updatePlaygroundFaceButtons();
+  try{
+    const result=await sendPlaygroundFace(running?"/api/faces/stop":"/api/faces/run",
+      running?{}:{slot:String(slot)});
+    if(running)facePlayback.stopped(generation,result);
+    else facePlayback.started(generation,result);
+  }catch(error){
+    pendingFaceCommand=null;
+    if(running)facePlayback.stopFailed(generation,error.message);
+    else facePlayback.startFailed(generation,error.message);
+  }
+  status.textContent=facePlayback.message||"";
+  updatePlaygroundFaceButtons();
+  await loadPlaygroundFaces();
+}
 loadPlaygroundFaces();
-setInterval(loadPlaygroundFaces,15000);
+setInterval(loadPlaygroundFaces,5000);
 loadPlaygroundActions();
 refreshPlaygroundActionStatus();
 setInterval(refreshPlaygroundActionStatus,2000);

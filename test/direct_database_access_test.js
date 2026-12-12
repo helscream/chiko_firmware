@@ -40,11 +40,44 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
       state: {collectionsVersion: 1, faceStorageVersion: 1},
       faceMeta: {slot2: {name: "Legacy", revision: "legacy", counts: [1, 0, 0], durations: [100]}},
       faceData: {slot2: {frame0: "gAA="}},
-      config: {collectionsVersion: 1, actions: [{name: "Old", gestureFace: -1}]} }),
+      config: {collectionsVersion: 1, actions: [{name: "Old", gestureFace: -1}],
+        acts: [{name: "Celebrate", steps: [
+          {actionName: "Old", loopCount: 1, runEnter: true, runExit: false},
+        ]}] } }),
   });
   assert.equal(seed.status, 200);
   assert.equal((await request(`${p}/config`, other)).status, 401);
   assert.equal((await request(`${p}/config`, token("legacy"))).status, 200);
+  const tapBindings = [
+    {type: 1, target: "Old"}, {type: 2, target: "Celebrate"},
+    {type: 3, target: 2}, {type: 0, target: ""},
+    {type: 0, target: ""}, {type: 0, target: ""},
+  ];
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", tapBindings)).status, 200);
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    other, "PUT", tapBindings)).status, 401);
+  const missingTarget = tapBindings.map((binding) => ({...binding}));
+  missingTarget[0] = {type: 1, target: "Missing"};
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", missingTarget)).status, 401);
+  const invalidFace = tapBindings.map((binding) => ({...binding}));
+  invalidFace[2] = {type: 3, target: 6};
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("legacy"), "PUT", invalidFace)).status, 401);
+  assert.equal((await request(`${p}/firmware/channel`, owner)).body, null);
+  assert.equal((await request(`${p}/firmware/channel`, owner, "PUT", "release")).status, 200);
+  assert.equal((await request(`${p}/firmware/channel`, token("legacy"), "PUT", "beta")).status, 401);
+  assert.equal((await request(`${p}/firmware/channel`, owner, "PUT", "alpha")).status, 401);
+  assert.equal((await request(`${p}/commands/firmware-member`, token("legacy"), "PUT", {
+    type: "updateFirmware", channel: "release", version: "r202612100001",
+    createdBy: "legacy",
+  })).status, 401);
+  assert.equal((await request(`${p}/commands/firmware-owner`, owner, "PUT", {
+    type: "updateFirmware", channel: "release", version: "r202612100001",
+    createdBy: "owner",
+  })).status, 200);
+  assert.equal((await request(`${p}/commands/firmware-owner`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
     {email: "member@example.test", role: "member"})).status, 200);
   assert.equal((await request(`${p}/invitations/${key}`, unverified)).status, 401);
@@ -56,6 +89,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     ["previewRoutine", {commands: [{type: "eyes", target: 1}]}],
     ["previewAct", {steps: [{actionName: "Old", loopCount: 1, runEnter: true, runExit: false}]}],
     ["resetPose", {}],
+    ["syncFaces", {}],
   ]) {
     const command = {type, ...payload, createdBy: "member", createdAt: Date.now(), expiresAt: Date.now() + 30000};
     assert.equal((await request(`${p}/commands/${type}`, member, "PUT", command)).status, 200);
@@ -90,7 +124,8 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     {...action, name: "Bad", loop: [{type: "joint", target: 0, angle: 91, speed: 20, blocking: true}]})).status, 401);
   const updatedSettings = {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
     maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [30, 90, 90, 90],
-    powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8};
+    powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
+    powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
   const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
@@ -98,6 +133,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   for (const invalid of [
     {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
     {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
+    {powerButtonOffHoldSeconds: 0}, {powerButtonOnHoldSeconds: 31},
   ]) {
     assert.equal((await request(`${p}/config/settings`, owner, "PUT",
       {...newSettings, ...invalid})).status, 401);
@@ -185,6 +221,14 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal((await request(`${p}/state`, bot, "PUT", {collectionsVersion: 1})).status, 200);
   assert.equal((await request(`${p}/commands/1`, member, "PUT", {createdBy: "member", type: "remote"})).status, 200);
+  assert.equal((await request(`${p}/commands/power-off`, member, "PUT",
+    {createdBy: "member", type: "powerOff"})).status, 401);
+  assert.equal((await request(`${p}/commands/reboot`, owner, "PUT",
+    {createdBy: "owner", type: "reboot"})).status, 200);
+  assert.equal((await request(`${p}/commands/reboot`, owner, "DELETE")).status, 200);
+  assert.equal((await request(`${p}/commands/settings-reset`, owner, "PUT",
+    {createdBy: "owner", type: "resetSettings"})).status, 200);
+  assert.equal((await request(`${p}/commands/settings-reset`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/commands/2`, member, "PUT", {createdBy: "member", type: "offset"})).status, 401);
   assert.equal((await request(`${p}/invitations/${key}`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 401);
@@ -204,7 +248,8 @@ test("a new robot can initialize existing local actions and Acts", {skip: !host}
   const config = {
     settings: {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
       maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [90, 90, 90, 90],
-      powerButtonStopEnabled: true, powerButtonSleepEnabled: true, powerButtonHoldSeconds: 8},
+      powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
+      powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1},
     actions: [{name: "Wave", gestureFace: -1}],
     acts: [{name: "Show", steps: [{actionName: "Wave", loopCount: 1, runEnter: true, runExit: true}]}],
     playground: {
@@ -261,4 +306,75 @@ test("collection migration requires compatible firmware", {skip: !host}, async (
     "faceMeta/slot0": {name: "New", revision: "r1", createdBy: "owner", counts: [1, 0, 0], durations: [100]},
     "faceData/slot0": {revision: "r1", frame0: "gAA="},
   })).status, 200);
+});
+
+test("public store uses profile screen names and enforces authorship and account-owned ratings", {skip: !host}, async () => {
+  await loadDatabaseRules(host, namespace);
+  const ownerId = "storeowner";
+  const otherId = "storeother";
+  const owner = token(ownerId), other = token(otherId);
+  const robot = token("storebot", undefined, true, "anonymous");
+  const screenName = "Chiko Maker";
+  const itemId = `face${Date.now()}`;
+  const avatar = {
+    skinTone: "warm", hairStyle: "curly", hairColor: "blue",
+    eyeColor: "green", accessory: "glasses", background: "mint",
+  };
+  assert.equal((await request(`users/${ownerId}/profile`, owner, "PUT",
+    {screenName, avatar})).status, 200);
+  assert.equal((await request(`users/${otherId}/profile`, other, "PUT",
+    {screenName: "Other Maker", avatar})).status, 200);
+  assert.equal((await request(`publicStore/profiles/${ownerId}`, owner, "PUT",
+    {screenName})).status, 200);
+  assert.equal((await request(`publicStore/profiles/${ownerId}`, owner, "PUT",
+    {screenName: "Impersonated Name"})).status, 401);
+
+  const item = {
+    name: "Community smile", authorUid: ownerId, authorHandle: screenName,
+    createdAt: Date.now(),
+    content: {sourceSlot: 0, item: {name: "Smile", counts: [1, 0, 0],
+      durations: [100], frames: ["gAA="]}},
+  };
+  const itemPath = `publicStore/items/faces/${itemId}`;
+  assert.equal((await request(itemPath, owner, "PUT", item)).status, 200);
+  assert.equal((await request(`${itemPath}-mismatch`, owner, "PUT",
+    {...item, authorHandle: "Different Name"})).status, 401);
+  assert.equal((await request(itemPath, other)).status, 200);
+  assert.equal((await request(itemPath, null)).status, 401);
+  assert.equal((await request(itemPath, robot)).status, 401);
+  assert.equal((await request(`${itemPath}/content/item/name`, other, "PUT", "Replaced")).status, 401);
+  assert.equal((await request(itemPath, other, "DELETE")).status, 401);
+
+  assert.equal((await request(`${itemPath}/votes/${ownerId}`, owner, "PUT", true)).status, 401);
+  assert.equal((await request(`${itemPath}/votes/${otherId}`, other, "PUT", true)).status, 200);
+  assert.equal((await request(`${itemPath}/votes/${ownerId}`, other, "PUT", true)).status, 401);
+  assert.equal((await request(`${itemPath}/votes/${otherId}`, other, "DELETE")).status, 200);
+  assert.equal((await request(itemPath, owner, "DELETE")).status, 200);
+});
+
+test("user profiles are private and validate avatar options", {skip: !host}, async () => {
+  await loadDatabaseRules(host, namespace);
+  const uid = `profile${Date.now()}`;
+  const owner = token(uid), other = token(`${uid}other`);
+  const path = `users/${uid}/profile`;
+  const profile = {
+    screenName: "Chiko Maker",
+    avatar: {
+      skinTone: "warm", hairStyle: "curly", hairColor: "blue",
+      eyeColor: "green", accessory: "glasses", background: "mint",
+    },
+  };
+  assert.equal((await request(path, owner, "PUT", profile)).status, 200);
+  assert.equal((await request(path, owner)).status, 200);
+  assert.equal((await request(path, other)).status, 401);
+  assert.equal((await request(path, other, "PUT", profile)).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, avatar: {...profile.avatar, hairStyle: "script"},
+  })).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, avatar: {...profile.avatar, privateField: "unexpected"},
+  })).status, 401);
+  assert.equal((await request(path, owner, "PUT", {
+    ...profile, screenName: "x".repeat(33),
+  })).status, 401);
 });
