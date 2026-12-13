@@ -79,7 +79,7 @@ tooltip retains the estimated percentage.
    Email/Password sign-in is enabled; configure Firebase's abuse protections
    and password policy for your deployment.
 4. Create a Realtime Database. A signed-in user can claim an unclaimed robot
-   once; admins can invite accounts by their verified email address.
+   once; admins create dashboard invitation codes for existing accounts.
 5. In the repository root, copy
    `include/chiko_firebase_config.local.example.h` to
    `include/chiko_firebase_config.local.h`. Fill in the Web API key and
@@ -98,6 +98,20 @@ tooltip retains the estimated percentage.
    ```sh
    firebase deploy --only hosting,database
    ```
+
+### Local Hosting test environment
+
+From this folder, start the Hosting, Authentication, and Realtime Database
+emulators together:
+
+```powershell
+npx -y firebase-tools@latest emulators:start --only hosting,auth,database --project demo-chikobot
+```
+
+Open `http://127.0.0.1:5000`. The browser configuration automatically uses the
+demo project and local Auth/Database emulators on `localhost` or `127.0.0.1`;
+production Firebase is not contacted from that local origin. The Emulator UI
+is available at `http://127.0.0.1:4000`. Stop the emulators with `Ctrl+C`.
 
 **ID-only claiming is a bearer-credential flow:** anyone who sees an
 unclaimed robot's ID can claim it first. Only show or share the ID with the
@@ -124,20 +138,17 @@ shows the screen name on listings the user publishes.
 ## Sharing a robot
 
 The original owner is an admin and cannot be removed or demoted. In Settings,
-admins enter the exact email address used by the recipient's account and choose
-member or admin. The recipient verifies that email, signs in again and enters the
-robot ID using **Add robot**. No email is sent automatically; share the robot ID
-with the intended recipient separately. Email addresses must match exactly.
+admins create a time-limited invitation code and choose member or admin. Share
+that code with the intended account. The recipient signs in, chooses
+**Accept invitation** in the dashboard, enters the code, and the robot appears
+automatically. No email address is used for sharing.
 
 Admins can change settings and edit or delete everyone's creations. Members can
 play content and create their own actions, Acts and faces, but can edit or delete
 only their own. Existing creations without an author belong to the original
-owner. Removing access does not delete the person's creations. A member can
-also use Add robot with the robot ID to repair a missing robot-list entry after
-the admin has granted access. Revoking an invitation immediately removes its
-access, even if an old index entry remains. Legacy membership records continue
-to work; if an account has both a legacy membership and an invitation, remove
-both entries to revoke all access.
+owner. Removing access does not delete the person's creations. Revoking an
+invitation immediately removes its access. Legacy membership records continue
+to work; remove legacy entries separately when revoking access.
 
 ## Public Store
 
@@ -200,9 +211,9 @@ node --test --test-concurrency=1 test\auth_flow_test.js test\database_access_tes
 ```
 
 The tests load the local database rules and replace their named test robots in
-the emulator. Never point them at a production service. They exercise email
-sign-up, verification, invitation linking and revocation; they do not verify a
-real Google consent pop-up or the production provider configuration.
+the emulator. Never point them at a production service. They exercise account
+creation, invitation-code acceptance and revocation; they do not verify a real
+Google consent pop-up or the production provider configuration.
 
 Rules are generated from `generate-database-rules.js`; run
 `node WebServer\generate-database-rules.js` from the repository root after
@@ -249,11 +260,12 @@ Firebase SDK from Firebase Hosting.
 
 - `/robots/{robotId}/ownerUid`: set once when a signed-in user claims the robot
 - `/robots/{robotId}/members/{userUid}`: legacy account roles managed by admins
-- `/robots/{robotId}/invitations/{encodedEmail}`: admin-managed email invitations
+- `/robots/{robotId}/inviteCodes/{code}`: pending dashboard invitation metadata
+- `/invitationsByCode/{code}`: code-to-robot mapping with role and expiry
 - `/robots/{robotId}/deviceUid`: ESP32 registration marker required before a
   robot can be claimed
-- `/users/{userUid}/robotIds/{robotId}`: that user's robot list; invitation
-  entries contain the encoded email key and are checked against the live invitation
+- `/users/{userUid}/robotIds/{robotId}`: that user's robot list; accepted
+  invitation entries contain the code and are checked against the live mapping
 - `/users/{userUid}/profile`: private screen name and validated avatar options,
   readable and writable only by that account
 - `/robots/{robotId}/config`: saved actions, Acts, settings, and Playground

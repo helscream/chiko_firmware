@@ -110,6 +110,7 @@ async function main() {
     }
     async set(value) {
       command = value;
+      values[this.name] = structuredClone(value);
       if (this.name.endsWith("/config/settings")) values[this.name] = structuredClone(value);
       if (uniqueCommands && this.name.includes("/commands/")) {
         queuedCommands.push(value.type);
@@ -210,7 +211,8 @@ async function main() {
   };
   const context = {
     window, document, firebase, URL, URLSearchParams, Response, FormData,
-    setTimeout, clearTimeout, setInterval() {}, MutationObserver, ResizeObserver, console,
+    setTimeout, clearTimeout, setInterval() {}, MutationObserver, ResizeObserver,
+    TextEncoder, btoa, console,
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8"), context);
   assert.match(gate.html, /<form id="chiko-login" hidden aria-labelledby="chiko-login-intro">/);
@@ -306,6 +308,7 @@ async function main() {
   assert.equal(initialSettings.servoIdleSeconds, 30);
   assert.equal(initialSettings.powerButtonOffHoldSeconds, 3);
   assert.equal(initialSettings.powerButtonOnHoldSeconds, 1);
+  assert.equal(initialSettings.settingsSync, "pending");
   const settingsForm = new URLSearchParams({
     robotName: "Ada 2", servoIdleSeconds: "60", timezoneOffsetMinutes: "0",
     daylightOffsetMinutes: "0", batteryMinVoltage: "3.3",
@@ -320,6 +323,18 @@ async function main() {
   assert.equal(command.servoIdleSeconds, 60);
   assert.equal(command.powerButtonOffHoldSeconds, 3);
   assert.equal(command.powerButtonOnHoldSeconds, 1);
+  assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
+    "pending");
+  values["robots/first/config"] = {settings: structuredClone(command)};
+  state.settings = structuredClone(command);
+  state.robotName = command.robotName;
+  assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
+    "synchronized");
+  state.lastSeen = Date.now() - 60000;
+  assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
+    "unavailable");
+  state.lastSeen = Date.now();
+  values["robots/first/config"] = {};
   settingsForm.set("robotName", "   ");
   settingsResponse = await window.fetch("/api/settings", {method: "POST", body: settingsForm});
   assert.equal(settingsResponse.status, 400);

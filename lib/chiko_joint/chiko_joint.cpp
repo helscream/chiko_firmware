@@ -264,26 +264,38 @@ void static processJointMovement(void *param) {
     obj = (Joint *)param;
     float JA = obj->JointAngle;
     float JASP = obj->JointAngleSetPoint;
-    float JASPEED = obj->JointSpeed;
-
     if (JA != JASP) {
       obj->isJointBusy = true;
     } else {
       obj->isJointBusy = false;
     }
 
-    if (JASP > JA) {
-      JA = JA + JASPEED * JOINT_UPDATE_RATE / (float)1000;
-      if (JA > JASP) {
-        JA = JASP;
-      }
+    if (obj->JointMovementDuration <= 0) {
+      JA = JASP;
     } else {
-      JA = JA - JASPEED * JOINT_UPDATE_RATE / (float)1000;
-      if (JA < JASP) {
+      obj->JointMovementElapsed += JOINT_UPDATE_RATE / 1000.0f;
+      float progress =
+          obj->JointMovementElapsed / obj->JointMovementDuration;
+      if (progress >= 1.0f) {
+        progress = 1.0f;
         JA = JASP;
+      } else {
+        const float easeIn =
+            obj->JointEaseInPercent / 100.0f;
+        const float easeOut =
+            obj->JointEaseOutPercent / 100.0f;
+        const float startControl = (1.0f - easeIn) / 3.0f;
+        const float endControl = 1.0f - (1.0f - easeOut) / 3.0f;
+        const float inverse = 1.0f - progress;
+        const float easedProgress =
+            3.0f * inverse * inverse * progress * startControl +
+            3.0f * inverse * progress * progress * endControl +
+            progress * progress * progress;
+        JA = obj->JointMovementStartAngle +
+             obj->JointMovementDistance * easedProgress;
       }
     }
-    // Serial.printf("SP: %.2f,\t CA: %.2f,\t S: %.2f\n",JASP,JA,JASPEED);
+    // Serial.printf("SP: %.2f,\t CA: %.2f\n",JASP,JA);
     obj->ServoWrite(JA);
     delay(JOINT_UPDATE_RATE);
   }
@@ -425,7 +437,8 @@ void Joint::startJointSweep(bool bindKey) {
 /*
     Move joint to the given angle at a given speed
     */
-void Joint::setAngle(float angle, int percentageSpeed, bool enable) {
+void Joint::setAngle(float angle, int percentageSpeed, bool enable,
+                     uint8_t easeInPercent, uint8_t easeOutPercent) {
   if (enable) {
     if (angle > maxAngleDegrees) {
       angle = maxAngleDegrees;
@@ -444,6 +457,13 @@ void Joint::setAngle(float angle, int percentageSpeed, bool enable) {
             ? baseSpeed
             : static_cast<float>(maxSpeedDegreesPerSecond);
     JointSpeed = static_cast<float>(percentageSpeed) * maximumSpeed / 100.0f;
+    JointMovementStartAngle = JointAngle;
+    JointMovementDistance = angle - JointAngle;
+    JointMovementElapsed = 0;
+    JointMovementDuration =
+        JointSpeed > 0 ? abs(JointMovementDistance) / JointSpeed : 0;
+    JointEaseInPercent = easeInPercent > 100 ? 100 : easeInPercent;
+    JointEaseOutPercent = easeOutPercent > 100 ? 100 : easeOutPercent;
     isJointBusy = true ;
   }
 }

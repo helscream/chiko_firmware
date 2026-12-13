@@ -97,6 +97,12 @@ class Joint{
         float JointAngleSetPoint = 0; // Target angle for the joint
         float JointSpeed = DEFAULT_JOINT_SPEED; // Current speed of the joint
         float JointBaseSpeed = DEFAULT_JOINT_SPEED; // Base speed for the joint
+        float JointMovementStartAngle = 0;
+        float JointMovementDistance = 0;
+        float JointMovementElapsed = 0;
+        float JointMovementDuration = 0;
+        uint8_t JointEaseInPercent = 0;
+        uint8_t JointEaseOutPercent = 0;
         uint8_t maxAngleDegrees = 90;
         uint16_t maxSpeedDegreesPerSecond =
             DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND;
@@ -154,7 +160,9 @@ class Joint{
          * @param percentageSpeed Speed as a percentage of max (default: 20).
          * @param enable If true, enable movement (default: true).
          */
-        void setAngle(float angle,int percentageSpeed=20, bool enable=true);
+        void setAngle(float angle, int percentageSpeed = 20,
+                      bool enable = true, uint8_t easeInPercent = 0,
+                      uint8_t easeOutPercent = 0);
 
         void setMotionLimits(uint8_t maxAngle,
                              uint16_t speedLimitDegreesPerSecond);

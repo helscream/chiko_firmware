@@ -12,7 +12,9 @@
 namespace {
 
 const char LOG_TAG[] = "CUSTOM_ACTIONS";
-const uint8_t CUSTOM_ACTIONS_VERSION = 1;
+const uint8_t CUSTOM_ACTIONS_VERSION = 3;
+const uint8_t LEGACY_SMOOTH_CUSTOM_ACTIONS_VERSION = 2;
+const uint8_t LEGACY_CUSTOM_ACTIONS_VERSION = 1;
 const char CUSTOM_ACTIONS_NAMESPACE[] = "chiko_actions";
 const char CUSTOM_ACTIONS_KEY[] = "actions";
 const uint8_t CUSTOM_ACTS_VERSION = 2;
@@ -29,6 +31,69 @@ bool actsInitialized = false;
 struct StoredCustomActions {
   uint8_t version;
   CustomActionCollection actions;
+};
+
+struct LegacyCustomActionCommand {
+  uint8_t type;
+  uint8_t target;
+  int8_t angleDegrees;
+  uint8_t speedPercent;
+  uint8_t blocking;
+};
+
+struct LegacyCustomActionRoutine {
+  uint8_t commandCount;
+  LegacyCustomActionCommand commands[CUSTOM_ACTION_MAX_COMMANDS];
+};
+
+struct LegacyCustomActionDefinition {
+  char name[CUSTOM_ACTION_NAME_CAPACITY];
+  int8_t gestureFace;
+  LegacyCustomActionRoutine enterRoutine;
+  LegacyCustomActionRoutine loopRoutine;
+  LegacyCustomActionRoutine exitRoutine;
+};
+
+struct LegacyCustomActionCollection {
+  uint8_t count;
+  LegacyCustomActionDefinition actions[CUSTOM_ACTION_MAX_ACTIONS];
+};
+
+struct LegacyStoredCustomActions {
+  uint8_t version;
+  LegacyCustomActionCollection actions;
+};
+
+struct LegacySmoothCustomActionCommand {
+  uint8_t type;
+  uint8_t target;
+  int8_t angleDegrees;
+  uint8_t speedPercent;
+  uint8_t smoothnessPercent;
+  uint8_t blocking;
+};
+
+struct LegacySmoothCustomActionRoutine {
+  uint8_t commandCount;
+  LegacySmoothCustomActionCommand commands[CUSTOM_ACTION_MAX_COMMANDS];
+};
+
+struct LegacySmoothCustomActionDefinition {
+  char name[CUSTOM_ACTION_NAME_CAPACITY];
+  int8_t gestureFace;
+  LegacySmoothCustomActionRoutine enterRoutine;
+  LegacySmoothCustomActionRoutine loopRoutine;
+  LegacySmoothCustomActionRoutine exitRoutine;
+};
+
+struct LegacySmoothCustomActionCollection {
+  uint8_t count;
+  LegacySmoothCustomActionDefinition actions[CUSTOM_ACTION_MAX_ACTIONS];
+};
+
+struct LegacySmoothStoredCustomActions {
+  uint8_t version;
+  LegacySmoothCustomActionCollection actions;
 };
 
 struct StoredCustomActs {
@@ -93,7 +158,9 @@ bool isValidRoutine(const CustomActionRoutine& routine) {
     if (command.type == CUSTOM_ACTION_JOINT_COMMAND) {
       if (command.target > RIGHTLEG || command.angleDegrees < -90 ||
           command.angleDegrees > 90 || command.speedPercent == 0 ||
-          command.speedPercent > 100 || command.blocking > 1) {
+          command.speedPercent > 100 ||
+          command.easeInPercent > 100 || command.easeOutPercent > 100 ||
+          command.blocking > 1) {
         return false;
       }
     } else if (command.type == CUSTOM_ACTION_EYES_COMMAND) {
@@ -109,6 +176,95 @@ bool isValidRoutine(const CustomActionRoutine& routine) {
     }
   }
   return true;
+}
+
+bool migrateLegacyActions(const LegacyCustomActionCollection& legacy,
+                          CustomActionCollection* converted) {
+  if (converted == nullptr || legacy.count > CUSTOM_ACTION_MAX_ACTIONS) {
+    return false;
+  }
+  *converted = {};
+  converted->count = legacy.count;
+  for (uint8_t actionIndex = 0; actionIndex < legacy.count; ++actionIndex) {
+    const LegacyCustomActionDefinition& legacyAction =
+        legacy.actions[actionIndex];
+    CustomActionDefinition& action = converted->actions[actionIndex];
+    memcpy(action.name, legacyAction.name, sizeof(action.name));
+    action.gestureFace = legacyAction.gestureFace;
+    const LegacyCustomActionRoutine* legacyRoutines[] = {
+        &legacyAction.enterRoutine, &legacyAction.loopRoutine,
+        &legacyAction.exitRoutine};
+    CustomActionRoutine* routines[] = {
+        &action.enterRoutine, &action.loopRoutine, &action.exitRoutine};
+    for (uint8_t routineIndex = 0; routineIndex < 3; ++routineIndex) {
+      const LegacyCustomActionRoutine& legacyRoutine =
+          *legacyRoutines[routineIndex];
+      CustomActionRoutine& routine = *routines[routineIndex];
+      if (legacyRoutine.commandCount > CUSTOM_ACTION_MAX_COMMANDS) {
+        return false;
+      }
+      routine.commandCount = legacyRoutine.commandCount;
+      for (uint8_t commandIndex = 0;
+           commandIndex < legacyRoutine.commandCount; ++commandIndex) {
+        const LegacyCustomActionCommand& legacyCommand =
+            legacyRoutine.commands[commandIndex];
+        CustomActionCommand& command = routine.commands[commandIndex];
+        command.type = legacyCommand.type;
+        command.target = legacyCommand.target;
+        command.angleDegrees = legacyCommand.angleDegrees;
+        command.speedPercent = legacyCommand.speedPercent;
+        command.easeInPercent = 0;
+        command.easeOutPercent = 0;
+        command.blocking = legacyCommand.blocking;
+      }
+    }
+  }
+  return isValidCustomActionCollection(*converted);
+}
+
+bool migrateSmoothLegacyActions(
+    const LegacySmoothCustomActionCollection& legacy,
+    CustomActionCollection* converted) {
+  if (converted == nullptr || legacy.count > CUSTOM_ACTION_MAX_ACTIONS) {
+    return false;
+  }
+  *converted = {};
+  converted->count = legacy.count;
+  for (uint8_t actionIndex = 0; actionIndex < legacy.count; ++actionIndex) {
+    const LegacySmoothCustomActionDefinition& legacyAction =
+        legacy.actions[actionIndex];
+    CustomActionDefinition& action = converted->actions[actionIndex];
+    memcpy(action.name, legacyAction.name, sizeof(action.name));
+    action.gestureFace = legacyAction.gestureFace;
+    const LegacySmoothCustomActionRoutine* legacyRoutines[] = {
+        &legacyAction.enterRoutine, &legacyAction.loopRoutine,
+        &legacyAction.exitRoutine};
+    CustomActionRoutine* routines[] = {
+        &action.enterRoutine, &action.loopRoutine, &action.exitRoutine};
+    for (uint8_t routineIndex = 0; routineIndex < 3; ++routineIndex) {
+      const LegacySmoothCustomActionRoutine& legacyRoutine =
+          *legacyRoutines[routineIndex];
+      CustomActionRoutine& routine = *routines[routineIndex];
+      if (legacyRoutine.commandCount > CUSTOM_ACTION_MAX_COMMANDS) {
+        return false;
+      }
+      routine.commandCount = legacyRoutine.commandCount;
+      for (uint8_t commandIndex = 0;
+           commandIndex < legacyRoutine.commandCount; ++commandIndex) {
+        const LegacySmoothCustomActionCommand& legacyCommand =
+            legacyRoutine.commands[commandIndex];
+        CustomActionCommand& command = routine.commands[commandIndex];
+        command.type = legacyCommand.type;
+        command.target = legacyCommand.target;
+        command.angleDegrees = legacyCommand.angleDegrees;
+        command.speedPercent = legacyCommand.speedPercent;
+        command.easeInPercent = legacyCommand.smoothnessPercent;
+        command.easeOutPercent = legacyCommand.smoothnessPercent;
+        command.blocking = legacyCommand.blocking;
+      }
+    }
+  }
+  return isValidCustomActionCollection(*converted);
 }
 
 }  // namespace
@@ -151,6 +307,7 @@ bool initializeCustomActions(void) {
 
   bool loaded = false;
   StoredCustomActions* stored = nullptr;
+  CustomActionCollection migratedActions = {};
   const size_t storedSize = preferences.getBytesLength(CUSTOM_ACTIONS_KEY);
   if (storedSize == sizeof(StoredCustomActions)) {
     stored = static_cast<StoredCustomActions*>(
@@ -169,15 +326,56 @@ bool initializeCustomActions(void) {
     } else {
       chikoLog(LOG_TAG, "Stored custom actions are invalid; using an empty list.");
     }
+  } else if (storedSize == sizeof(LegacySmoothStoredCustomActions)) {
+    LegacySmoothStoredCustomActions* legacy =
+        static_cast<LegacySmoothStoredCustomActions*>(
+            malloc(sizeof(LegacySmoothStoredCustomActions)));
+    if (legacy == nullptr) {
+      chikoLog(LOG_TAG, "Not enough memory to migrate custom actions.");
+      preferences.end();
+      return false;
+    }
+    memset(legacy, 0, sizeof(*legacy));
+    if (preferences.getBytes(CUSTOM_ACTIONS_KEY, legacy, sizeof(*legacy)) ==
+            sizeof(*legacy) &&
+        legacy->version == LEGACY_SMOOTH_CUSTOM_ACTIONS_VERSION &&
+        migrateSmoothLegacyActions(legacy->actions, &migratedActions)) {
+      loaded = true;
+    } else {
+      chikoLog(LOG_TAG,
+               "Smooth custom actions are invalid; using an empty list.");
+    }
+    free(legacy);
+  } else if (storedSize == sizeof(LegacyStoredCustomActions)) {
+    LegacyStoredCustomActions* legacy =
+        static_cast<LegacyStoredCustomActions*>(
+            malloc(sizeof(LegacyStoredCustomActions)));
+    if (legacy == nullptr) {
+      chikoLog(LOG_TAG, "Not enough memory to migrate custom actions.");
+      preferences.end();
+      return false;
+    }
+    memset(legacy, 0, sizeof(*legacy));
+    if (preferences.getBytes(CUSTOM_ACTIONS_KEY, legacy, sizeof(*legacy)) ==
+            sizeof(*legacy) &&
+        legacy->version == LEGACY_CUSTOM_ACTIONS_VERSION &&
+        migrateLegacyActions(legacy->actions, &migratedActions)) {
+      loaded = true;
+    } else {
+      chikoLog(LOG_TAG, "Legacy custom actions are invalid; using an empty list.");
+    }
+    free(legacy);
   } else if (storedSize != 0) {
     chikoLog(LOG_TAG, "Stored custom actions have an unsupported size.");
   }
   preferences.end();
 
   portENTER_CRITICAL(&actionsMux);
-  if (loaded) {
+  if (loaded && stored != nullptr) {
     currentActions = stored->actions;
-  } else {
+  } else if (loaded) {
+    currentActions = migratedActions;
+  } else if (!loaded) {
     memset(&currentActions, 0, sizeof(currentActions));
   }
   actionsInitialized = true;

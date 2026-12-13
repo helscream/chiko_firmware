@@ -11,7 +11,12 @@ const cloud = fs.readFileSync(path.join(publicDir, "cloud.js"), "utf8");
 const defaultBindings = Array.from({length: 6}, () => ({type: 0, target: ""}));
 
 test("Playground exposes Actions, Acts, Faces, and built-in defaults for all sensor sides", () => {
-  assert.match(remotePage, /Choose an Action, Act, or saved Face for each sensor side/);
+  assert.match(remotePage, /Choose what happens when you double-tap each sensor side/);
+  assert.match(remotePage, /\.gesture-grid\{[^}]*grid-template-columns:1fr/);
+  assert.match(remotePage, /\.gesture-row\{[^}]*grid-template-columns:minmax\(0,.8fr\)/);
+  assert.match(remotePage, /info\.className="gesture-info"/);
+  assert.match(remotePage, /new Option\(input\.defaultBehavior,"0:"\)/);
+  assert.doesNotMatch(remotePage, /new Option\("Built-in default/);
   for (const [sensor, behavior] of [
     ["Top", "Look up"], ["Bottom", "Look down"], ["Left", "Show clock"],
     ["Right", "Show Wi-Fi"], ["Back", "Show robot ID"],

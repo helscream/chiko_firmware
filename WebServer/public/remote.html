@@ -51,11 +51,15 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
 .custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
-.gesture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
-.gesture-row{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:.85rem}
+.gesture-grid{display:grid;grid-template-columns:1fr;gap:8px}
+.gesture-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(160px,1.2fr);
+align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border-subtle);
+border-radius:12px;background:var(--bg);color:var(--muted);font-size:.82rem}
+.gesture-info{display:grid;gap:2px}
+.gesture-side{color:var(--text);font-size:.82rem;font-weight:650}
 .gesture-row select{width:100%;min-width:0;min-height:42px;padding:8px;border:1px solid var(--border);
 border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
-.gesture-default{font-size:.78rem;color:var(--muted)}
+.gesture-default{font-size:.72rem;color:var(--muted)}
 .gesture-save{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
 margin-top:12px;padding:8px 16px;border-radius:12px;font-size:.9rem}
 .gesture-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
@@ -76,6 +80,7 @@ stroke-linecap:round;stroke-linejoin:round}
 border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
 @keyframes playground-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}}
+@media(max-width:420px){.gesture-row{grid-template-columns:1fr;gap:6px}}
 .face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
 .face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
 stroke-linecap:round;stroke-linejoin:round}
@@ -120,7 +125,7 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <p id="status" class="status" role="status"></p>
 <form id="gestureAssignmentForm" class="custom">
 <h2>Double-tap assignments</h2>
-<p>Choose an Action, Act, or saved Face for each sensor side. “Built-in default” shows and restores the robot’s original double-tap behavior.</p>
+<p>Choose what happens when you double-tap each sensor side. Built-in default keeps the robot’s original behavior.</p>
 <div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
 <button id="saveGestureAssignments" class="gesture-save" type="submit" disabled>
 <span data-ui-icon="save" aria-hidden="true"></span>Save assignments</button>
@@ -450,15 +455,20 @@ function renderGestureAssignments(){
   gestureInputValues(gestureData).forEach((input,index)=>{
     const row=document.createElement("label");
     row.className="gesture-row";
-    row.appendChild(document.createTextNode(input.name));
+    const info=document.createElement("span");
+    info.className="gesture-info";
+    const side=document.createElement("span");
+    side.className="gesture-side";
+    side.textContent=input.name;
     const fallback=document.createElement("small");
     fallback.className="gesture-default";
     fallback.textContent="Default: "+input.defaultBehavior;
-    row.appendChild(fallback);
+    info.append(side,fallback);
+    row.appendChild(info);
     const select=document.createElement("select");
     select.dataset.gestureIndex=String(index);
     select.setAttribute("aria-label",`Double-tap ${input.name} target`);
-    select.add(new Option("Built-in default — "+input.defaultBehavior,"0:"));
+    select.add(new Option(input.defaultBehavior,"0:"));
     const actionGroup=document.createElement("optgroup");
     actionGroup.label="Actions";
     (gestureData.actions||[]).forEach(action=>{

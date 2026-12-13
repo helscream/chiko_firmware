@@ -89,13 +89,11 @@
       <p>Admins manage settings and all creations. Members can edit and delete only their own creations.</p>
       <div id="member-list"></div>
       <form id="access-form" hidden>
-        <label>Account email<input name="email" type="email" required></label>
         <label>Role<select name="role"><option value="member">Member</option><option value="admin">Admin</option></select></label>
-        <button data-icon="add" data-intent="positive" type="submit">Add user</button>
+        <button data-icon="add" data-intent="positive" type="submit">Create invitation</button>
       </form>
-      <p>Enter the exact email address used by the account. The recipient must verify their email and enter the robot ID under Add robot. No email is sent automatically.</p>
+      <p>Create an invitation code, then share it with the intended account. The recipient enters it under Accept invitation in the dashboard.</p>
       <p id="access-status" role="status">Loading access…</p>
-      <button id="verify-email" type="button" hidden><span data-ui-icon="link"></span>Send verification email</button>
     </section>
     <form id="settings-form">
       <section class="setting-card">
@@ -328,7 +326,10 @@
       form.elements.powerButtonSleepEnabled.checked=settings.powerButtonSleepEnabled;
       form.elements.powerButtonOffHoldSeconds.disabled=!settings.isAdmin||!settings.powerButtonSleepEnabled;
       statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
-        settings.servoIdleSupported?"Settings loaded.":"Update the robot firmware to edit its name or servo idle timeout.";
+        settings.settingsSync==="synchronized"?"Settings loaded and synchronized with the robot.":
+        settings.settingsSync==="unavailable"?"Settings loaded. Robot status unavailable.":
+        settings.servoIdleSupported?"Settings loaded. Robot synchronization pending.":
+        "Update the robot firmware to edit its name or servo idle timeout.";
     }
     form.addEventListener("submit",async event=>{
       event.preventDefault();
@@ -343,10 +344,35 @@
           headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||"Settings were rejected.");
-        statusText.textContent="Settings saved. The robot will synchronize them shortly.";
+        statusText.textContent="Settings saved. Waiting for robot synchronization…";
+        const syncGeneration=++settingsSyncGeneration;
+        waitForSettingsSync(syncGeneration);
       }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
       finally{button.disabled=false;}
     });
+    let settingsSyncGeneration=0;
+    async function waitForSettingsSync(generation){
+      const deadline=Date.now()+45000;
+      while(generation===settingsSyncGeneration&&Date.now()<deadline){
+        try{
+          const response=await fetch("/api/settings",{cache:"no-store"});
+          const result=await response.json();
+          if(!response.ok)throw new Error(result.error||"Unable to check synchronization.");
+          if(result.settingsSync==="synchronized"){
+            statusText.textContent="Settings synchronized with the robot.";
+            return;
+          }
+          statusText.textContent=result.settingsSync==="unavailable"
+            ? "Settings saved. Robot status unavailable; waiting for synchronization…"
+            : "Settings saved. Synchronizing with the robot…";
+        }catch(error){
+          statusText.textContent="Settings saved. Synchronization check failed: "+error.message;
+        }
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
+      if(generation===settingsSyncGeneration)
+        statusText.textContent="Settings saved, but synchronization could not be confirmed. Check the robot and retry.";
+    }
     form.elements.powerButtonSleepEnabled.addEventListener("change",()=>{
       form.elements.powerButtonOffHoldSeconds.disabled=!settingsCanManage||!form.elements.powerButtonSleepEnabled.checked;
     });
@@ -386,12 +412,13 @@
     }),5000);
     const accessForm=document.getElementById("access-form");
     const accessStatus=document.getElementById("access-status");
-    async function updateAccess(email,role,action,uid=""){
+    async function updateAccess(role,action,code="",uid=""){
       const response=await fetch("/api/access",{method:"POST",
         headers:{"Content-Type":"application/x-www-form-urlencoded"},
-        body:new URLSearchParams({email,role,action,uid})});
+        body:new URLSearchParams({role,action,code,uid})});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error||"Unable to update access.");
+      return result;
     }
     async function loadAccess(){
       const response=await fetch("/api/access",{cache:"no-store"});
@@ -418,26 +445,46 @@
         role.disabled=remove.disabled=uid===data.uid || (uid.startsWith("invitation:") && member.email===data.email);
         async function change(action){
           role.disabled=remove.disabled=true;accessStatus.textContent="Updating access…";
-          try{await updateAccess(member.email,role.value,action,uid);await loadAccess();accessStatus.textContent="Access updated.";}
+          try{await updateAccess(role.value,action,"",uid);await loadAccess();accessStatus.textContent="Access updated.";}
           catch(error){accessStatus.textContent="Unable to complete access update: "+error.message;role.value=member.role;role.disabled=remove.disabled=false;}
         }
         role.addEventListener("change",()=>change("set"));
         remove.addEventListener("click",()=>change("remove"));
         row.append(email,role,remove);list.appendChild(row);
       });
+      if(data.role==="admin")Object.entries(data.invites).forEach(([code,invite])=>{
+        const row=document.createElement("div");row.className="member-row";
+        const codeText=document.createElement("span");codeText.textContent=code;
+        const role=document.createElement("span");role.textContent=invite.role;
+        const copy=document.createElement("button");copy.type="button";
+        ChikoIcons.set(copy,"copy","Copy invitation code "+code);
+        copy.dataset.intent="positive";
+        copy.addEventListener("click",async()=>{
+          try{await navigator.clipboard.writeText(code);accessStatus.textContent="Invitation code copied.";}
+          catch(error){accessStatus.textContent="Unable to copy invitation code: "+error.message;}
+        });
+        const remove=document.createElement("button");remove.type="button";
+        ChikoIcons.set(remove,"delete","Remove invitation "+code);
+        remove.dataset.intent="negative";
+        remove.addEventListener("click",async()=>{
+          remove.disabled=true;accessStatus.textContent="Removing invitation…";
+          try{await updateAccess("", "remove", code);await loadAccess();accessStatus.textContent="Invitation removed.";}
+          catch(error){accessStatus.textContent="Unable to remove invitation: "+error.message;remove.disabled=false;}
+        });
+        row.append(codeText,role,copy,remove);list.appendChild(row);
+      });
       accessStatus.textContent="Your role: "+data.role+".";
-      document.getElementById("verify-email").hidden=data.emailVerified;
     }
     accessForm.addEventListener("submit",async event=>{
       event.preventDefault();
-      const button=accessForm.querySelector("button");button.disabled=true;accessStatus.textContent="Adding account…";
-      try{await updateAccess(accessForm.elements.email.value,accessForm.elements.role.value,"set");accessForm.reset();await loadAccess();accessStatus.textContent="Access updated. Let the user know separately.";}
+      const button=accessForm.querySelector("button");button.disabled=true;accessStatus.textContent="Creating invitation…";
+      try{
+        const result=await updateAccess(accessForm.elements.role.value,"create");
+        accessForm.reset();await loadAccess();
+        accessStatus.textContent="Invitation code: "+result.code;
+      }
       catch(error){accessStatus.textContent="Unable to complete access update: "+error.message;}
       finally{button.disabled=false;}
-    });
-    document.getElementById("verify-email").addEventListener("click",async()=>{
-      try{await firebase.auth().currentUser.sendEmailVerification();accessStatus.textContent="Verification email sent. Open it, then sign in again.";}
-      catch(error){accessStatus.textContent="Unable to send verification email: "+error.message;}
     });
     loadAccess().catch(error=>{accessStatus.textContent="Unable to load access: "+error.message;});
   </script>
