@@ -73,6 +73,10 @@ assert.match(context.window.ChikoIcons.battery(100, true), /\/battery-100-chargi
 assert.throws(() => context.window.ChikoIcons.battery(101, false), /Invalid battery/);
 
 const publicDir = path.join(__dirname, "..", "WebServer", "public");
+const settingsIcon = fs.readFileSync(path.join(publicDir, "assets", "icons", "settings.svg"), "utf8");
+assert.match(settingsIcon, /<path d="M9\.6 2\.4h4\.8/);
+assert.match(settingsIcon, /<circle cx="12" cy="12" r="3\.2"/);
+assert.doesNotMatch(settingsIcon, /M12 1\.6v3\.1/);
 for (const [file, type] of [
   ["actions.html", "actions"],
   ["acts.html", "acts"],

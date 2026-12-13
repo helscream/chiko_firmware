@@ -32,6 +32,8 @@ struct CustomActionCommand {
   uint8_t target;
   int8_t angleDegrees;
   uint8_t speedPercent;
+  uint8_t easeInPercent;
+  uint8_t easeOutPercent;
   uint8_t blocking;
 };
 

@@ -45,6 +45,50 @@ background:rgba(167,139,250,.13);color:var(--badge-loop);font-size:.72rem;line-h
 .blocking-state.is-blocking{border-color:var(--badge-blocking-border);background:rgba(52,211,153,.13);color:var(--badge-blocking)}
 .command-content{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
 gap:8px;padding:0 12px 12px}
+.motion-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;
+align-items:center;gap:6px 8px;grid-column:1/-1;padding:0;
+border:0;background:transparent}
+.motion-speed-row,.motion-dynamics-row{display:flex;align-items:center;
+gap:8px;grid-column:1/-1;min-width:0}
+.motion-speed-label{flex:none;color:var(--muted);font-size:.8rem;font-weight:500}
+.motion-speed-range{flex:1 1 90px;width:0;min-width:72px;min-height:24px;
+height:24px;padding:0;border:0;background:transparent;accent-color:var(--link)}
+.motion-speed-range::-webkit-slider-runnable-track{height:4px;border-radius:999px;background:var(--border)}
+.motion-speed-range::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;
+border:2px solid var(--surface);border-radius:50%;background:var(--link);box-shadow:0 0 0 1px var(--link)}
+.motion-speed-range::-moz-range-track{height:4px;border-radius:999px;background:var(--border)}
+.motion-speed-range::-moz-range-thumb{width:14px;height:14px;border:2px solid var(--surface);
+border-radius:50%;background:var(--link);box-shadow:0 0 0 1px var(--link)}
+.motion-editor-title{flex:none;margin:0;color:var(--muted);font-size:.8rem;font-weight:500}
+.motion-editor svg{display:block;width:100%;height:auto;aspect-ratio:4/1;
+grid-column:1/-1;width:calc(100% - 12px);margin:6px 6px 0;
+padding:6px 8px;border:1px solid var(--border);
+border-radius:10px;background:var(--bg);touch-action:none;overflow:visible}
+.motion-editor[data-expanded="false"] svg{display:none}
+.motion-grid{stroke:var(--border-subtle);stroke-width:.45;
+vector-effect:non-scaling-stroke}
+.motion-axis{stroke:var(--border);stroke-width:.7;
+vector-effect:non-scaling-stroke}
+.motion-curve{fill:none;stroke:var(--link);stroke-width:1.8;
+stroke-linecap:round;vector-effect:non-scaling-stroke}
+.motion-ruler{stroke:var(--muted);stroke-width:.55;stroke-dasharray:2 2;
+vector-effect:non-scaling-stroke}
+.motion-handle{fill:var(--link);stroke:var(--surface);stroke-width:1.2;
+cursor:grab;vector-effect:non-scaling-stroke}.motion-handle:focus{outline:none;stroke:var(--intent-positive)}
+.motion-label{fill:var(--muted);font-size:1.8px;pointer-events:none}
+.motion-readout{flex:1;min-width:0;margin:0;color:var(--muted);font-size:.68rem;
+text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.motion-editor[data-expanded="false"] .motion-readout{display:none}
+.motion-stepper{display:flex;align-items:center;flex:none}
+.motion-stepper button{font-size:1.1rem;line-height:1}
+.motion-stepper .command-icon-button{
+width:30px;height:30px;min-height:30px;padding:6px}
+.motion-editor .separator-toggle{
+position:relative;display:grid;place-items:center;width:30px;height:30px;
+min-height:30px;padding:0;border-radius:8px;font-size:1.1rem;line-height:1}
+.motion-editor .separator-toggle::before{
+content:attr(data-motion-sign);position:absolute;inset:0;
+display:grid;place-items:center;line-height:1}
 input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--border);
 border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
 label{display:block;margin:10px 0 5px}.check{display:flex;align-items:center;gap:10px;
@@ -132,6 +176,7 @@ let runningActionIndex=-1;
 let runningActIndex=-1;
 let statusFresh=false;
 let jointMaxAngles=[90,90,90,90];
+let jointMaxSpeedDegreesPerSecond=180;
 let savedActions=[];
 let savedFaces=Array(6).fill(null);
 function makeActionIconButton(action,label,handler){
@@ -153,6 +198,214 @@ function makeCommandIconButton(icon,label,handler){
   button.addEventListener("click",handler);
   if(icon==="remove")button.classList.add("command-remove");
   return button;
+}
+
+function motionControlValues(easeIn,easeOut){
+  const safeEaseIn=Math.max(0,Math.min(100,Number(easeIn)||0))/100;
+  const safeEaseOut=Math.max(0,Math.min(100,Number(easeOut)||0))/100;
+  return {start:(1-safeEaseIn)/3,end:1-(1-safeEaseOut)/3};
+}
+function motionProgress(time,easeIn,easeOut){
+  const progress=Math.max(0,Math.min(1,Number(time)||0));
+  const inverse=1-progress;
+  const control=motionControlValues(easeIn,easeOut);
+  return 3*inverse*inverse*progress*control.start+
+    3*inverse*progress*progress*control.end+progress*progress*progress;
+}
+function motionDerivative(time,easeIn,easeOut){
+  const progress=Math.max(0,Math.min(1,Number(time)||0));
+  const inverse=1-progress;
+  const control=motionControlValues(easeIn,easeOut);
+  return 3*inverse*inverse*control.start+
+    6*inverse*progress*(control.end-control.start)+
+    3*progress*progress*(1-control.end);
+}
+function motionPeakDerivative(easeIn,easeOut){
+  let peak=0;
+  for(let step=0;step<=100;step++){
+    peak=Math.max(peak,motionDerivative(step/100,easeIn,easeOut));
+  }
+  return peak;
+}
+function motionPeakRate(speed,easeIn,easeOut,maxSpeed){
+  const speedDegreesPerSecond=
+    Math.max(1,Math.min(100,Number(speed)||1))*Math.max(1,Number(maxSpeed)||1)/100;
+  return speedDegreesPerSecond*motionPeakDerivative(easeIn,easeOut);
+}
+function makeMotionEditor(command,onChange){
+  const editor=document.createElement("div");
+  editor.className="motion-editor wide";
+  const title=document.createElement("span");
+  title.className="motion-editor-title";
+  title.textContent="Motion dynamics";
+  editor.dataset.expanded="false";
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 100 10");
+  svg.setAttribute("preserveAspectRatio","xMidYMid meet");
+  svg.setAttribute("role","img");
+  svg.setAttribute("aria-label","Joint motion curve. Drag ease-in, ease-out, and speed.");
+  const createSvg=(name,attributes={})=>{
+    const element=document.createElementNS("http://www.w3.org/2000/svg",name);
+    Object.entries(attributes).forEach(([key,value])=>element.setAttribute(key,String(value)));
+    return element;
+  };
+  [25,50,75].forEach(value=>{
+    svg.appendChild(createSvg("line",{x1:value,y1:0,x2:value,y2:16,class:"motion-grid motion-ease"}));
+    svg.appendChild(createSvg("line",{x1:0,y1:value*16/100,x2:100,y2:value*16/100,class:"motion-grid motion-ease"}));
+  });
+  svg.appendChild(createSvg("line",{x1:0,y1:16,x2:100,y2:16,class:"motion-axis motion-ease"}));
+  svg.appendChild(createSvg("line",{x1:0,y1:0,x2:0,y2:16,class:"motion-axis motion-ease"}));
+  svg.appendChild(createSvg("line",{x1:0,y1:8,x2:100,y2:8,class:"motion-ruler"}));
+  const curve=createSvg("path",{class:"motion-curve motion-ease"});
+  const easeInHandle=createSvg("circle",{r:1.1,class:"motion-handle motion-ease",
+    tabindex:0,role:"slider","aria-label":"Ease in","aria-valuemin":0,
+    "aria-valuemax":100,"data-motion-handle":"easeIn"});
+  const easeOutHandle=createSvg("circle",{r:1.1,class:"motion-handle motion-ease",
+    tabindex:0,role:"slider","aria-label":"Ease out","aria-valuemin":0,
+    "aria-valuemax":100,"data-motion-handle":"easeOut"});
+  const easeInLabel=createSvg("text",{class:"motion-label motion-ease","text-anchor":"middle"});
+  easeInLabel.textContent="Ease in";
+  const easeOutLabel=createSvg("text",{class:"motion-label motion-ease","text-anchor":"middle"});
+  easeOutLabel.textContent="Ease out";
+  svg.append(curve,easeInHandle,easeOutHandle,easeInLabel,easeOutLabel);
+  const speedRow=document.createElement("div");
+  speedRow.className="motion-speed-row";
+  const speedText=document.createElement("span");
+  speedText.className="motion-speed-label";
+  speedText.textContent="Speed 50%";
+  const speedSlider=document.createElement("input");
+  speedSlider.type="range";speedSlider.className="motion-speed-range";
+  speedSlider.min="1";speedSlider.max="100";speedSlider.step="1";
+  speedSlider.value="50";
+  speedSlider.setAttribute("aria-label","Joint speed");
+  const readout=document.createElement("span");
+  readout.className="motion-readout";
+  readout.setAttribute("aria-live","polite");
+  const speedInput=document.createElement("input");
+  speedInput.type="number";speedInput.hidden=true;speedInput.min="1";speedInput.max="100";
+  speedInput.value=String(command?.speed ?? 50);
+  const easeInInput=document.createElement("input");
+  easeInInput.type="number";easeInInput.hidden=true;easeInInput.min="0";easeInInput.max="100";
+  easeInInput.value=String(command?.easeIn ?? command?.smoothness ?? 50);
+  const easeOutInput=document.createElement("input");
+  easeOutInput.type="number";easeOutInput.hidden=true;easeOutInput.min="0";easeOutInput.max="100";
+  easeOutInput.value=String(command?.easeOut ?? command?.smoothness ?? 50);
+  const stepper=document.createElement("div");
+  stepper.className="motion-stepper";
+  const decrease=document.createElement("button");
+  decrease.type="button";decrease.className="icon-button command-icon-button";
+  decrease.textContent="−";
+  decrease.setAttribute("aria-label","Decrease speed by 5%");
+  decrease.addEventListener("click",()=>setValue("speed",
+    Math.max(1,Number(speedInput.value)-5)));
+  const increase=document.createElement("button");
+  increase.type="button";increase.className="icon-button command-icon-button";
+  increase.textContent="+";
+  increase.setAttribute("aria-label","Increase speed by 5%");
+  increase.addEventListener("click",()=>setValue("speed",
+    Math.min(100,Number(speedInput.value)+5)));
+  stepper.append(decrease,increase);
+  speedRow.append(speedText,speedSlider,stepper);
+  const dynamicsRow=document.createElement("div");
+  dynamicsRow.className="motion-dynamics-row";
+  const toggle=makeCommandIconButton("expand","Show ease-in and ease-out",
+    ()=>{editor.dataset.expanded=editor.dataset.expanded==="true"?"false":"true";
+      const expanded=editor.dataset.expanded==="true";
+      toggle.dataset.action=expanded?"collapse":"expand";
+      toggle.setAttribute("aria-expanded",String(expanded));
+      toggle.setAttribute("aria-label",expanded?"Hide ease-in and ease-out":
+        "Show ease-in and ease-out");
+      toggle.title=expanded?"Hide ease-in and ease-out":"Show ease-in and ease-out";
+      toggle.dataset.motionSign=expanded?"−":"+";
+      svg.setAttribute("viewBox",expanded?"0 0 100 25":"0 0 100 10");
+      update();
+    });
+  toggle.className="icon-button separator-toggle";
+  toggle.setAttribute("aria-expanded","false");
+  toggle.replaceChildren();
+  toggle.dataset.motionSign="+";
+  dynamicsRow.append(toggle,title,readout);
+  let dragging=null;
+  const update=()=>{
+    const speed=Math.max(1,Math.min(100,Number(speedInput.value)||1));
+    const easeIn=Math.max(0,Math.min(100,Number(easeInInput.value)||0));
+    const easeOut=Math.max(0,Math.min(100,Number(easeOutInput.value)||0));
+    speedSlider.value=String(speed);
+    speedText.textContent=`Speed ${speed}%`;
+    const easeInY=16-(1-easeIn/100)*16/3;
+    const easeOutY=(1-easeOut/100)*16/3;
+    curve.setAttribute("d",
+      `M0 16 C33.333 ${easeInY} 66.667 ${easeOutY} 100 0`);
+    easeInHandle.setAttribute("cx","33.333");
+    easeInHandle.setAttribute("cy",String(easeInY));
+    easeInHandle.setAttribute("aria-valuenow",String(easeIn));
+    easeOutHandle.setAttribute("cx","66.667");
+    easeOutHandle.setAttribute("cy",String(easeOutY));
+    easeOutHandle.setAttribute("aria-valuenow",String(easeOut));
+    easeInLabel.setAttribute("x","29.333");
+    easeInLabel.setAttribute("y",String(easeInY-3.2));
+    easeInLabel.setAttribute("text-anchor","end");
+    easeOutLabel.setAttribute("x","70.667");
+    easeOutLabel.setAttribute("y",String(easeOutY+6.2));
+    easeOutLabel.setAttribute("text-anchor","start");
+    const peakRate=motionPeakRate(speed,easeIn,easeOut,jointMaxSpeedDegreesPerSecond);
+    readout.textContent=`${easeIn}/${easeOut} ease · ${peakRate.toFixed(1)}°/s peak`;
+  };
+  speedSlider.addEventListener("input",()=>{
+    speedInput.value=speedSlider.value;
+    update();onChange();
+  });
+  speedInput.addEventListener("input",update);
+  easeInInput.addEventListener("input",update);
+  easeOutInput.addEventListener("input",update);
+  const setValue=(kind,value)=>{
+    const input=kind==="speed"?speedInput:kind==="easeIn"?easeInInput:easeOutInput;
+    input.value=String(value);
+    update();onChange();
+  };
+  const pointerPosition=event=>{
+    const bounds=svg.getBoundingClientRect();
+    return {x:(event.clientX-bounds.left)*100/bounds.width,
+      y:(event.clientY-bounds.top)*(editor.dataset.expanded==="true"?25:10)/bounds.height};
+  };
+  svg.addEventListener("pointerdown",event=>{
+    const kind=event.target.dataset.motionHandle;
+    if(!kind)return;
+    event.preventDefault();event.stopPropagation();
+    dragging=kind;svg.setPointerCapture(event.pointerId);
+  });
+  svg.addEventListener("pointermove",event=>{
+    if(!dragging)return;
+    const position=pointerPosition(event);
+    if(dragging==="easeIn")
+      setValue("easeIn",Math.round(Math.max(0,Math.min(100,
+        (position.y-(16-16/3))/(16/3)*100))));
+    else
+      setValue("easeOut",Math.round(Math.max(0,Math.min(100,
+        (16/3-position.y)/(16/3)*100))));
+  });
+  const finishDrag=event=>{
+    if(!dragging)return;
+    dragging=null;
+    if(svg.hasPointerCapture(event.pointerId))svg.releasePointerCapture(event.pointerId);
+  };
+  svg.addEventListener("pointerup",finishDrag);
+  svg.addEventListener("pointercancel",finishDrag);
+  [easeInHandle,easeOutHandle].forEach(handle=>{
+    handle.addEventListener("keydown",event=>{
+      if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))return;
+      event.preventDefault();
+      const kind=handle.dataset.motionHandle;
+      const input=kind==="speed"?speedInput:kind==="easeIn"?easeInInput:easeOutInput;
+      const direction=["ArrowRight","ArrowUp"].includes(event.key)?1:-1;
+      const step=event.shiftKey?10:1;
+      const minimum=kind==="speed"?1:0;
+      setValue(kind,Math.max(minimum,Math.min(100,Number(input.value)+direction*step)));
+    });
+  });
+  editor.append(speedRow,dynamicsRow,svg,speedInput,easeInInput,easeOutInput);
+  update();
+  return {editor,speedInput,easeInInput,easeOutInput};
 }
 
 function makeCommandRow(routine,type,command,comment){
@@ -193,20 +446,18 @@ function makeCommandRow(routine,type,command,comment){
     const angleInput=document.createElement("input");
     angleInput.type="number";angleInput.step="1";
     angleInput.value="0";angle.appendChild(angleInput);
-    const speed=document.createElement("label");
-    speed.textContent="Speed (1 to 100%)";
-    const speedInput=document.createElement("input");
-    speedInput.type="number";speedInput.min="1";speedInput.max="100";speedInput.value="50";
-    speed.appendChild(speedInput);
+    const motion=makeMotionEditor(command,()=>{
+      content.dispatchEvent(new Event("input",{bubbles:true}));
+    });
     const blocking=document.createElement("label");
     blocking.className="check wide";
     const blockingInput=document.createElement("input");
     blockingInput.type="checkbox";
     blocking.append(blockingInput,document.createTextNode(" Wait until movement completes"));
-    content.append(joint,angle,speed,blocking);
+    content.append(joint,angle,motion.editor,blocking);
     if(command){
       jointSelect.value=String(command.target);angleInput.value=String(command.angle);
-      speedInput.value=String(command.speed);blockingInput.checked=command.blocking;
+      blockingInput.checked=command.blocking;
     }
     const updateAngleBounds=()=>{
       const limit=jointMaxAngles[Number(jointSelect.value)]??90;
@@ -267,8 +518,12 @@ function commandDescription(row){
   }
   const fields=row.querySelectorAll(".command-content select,.command-content input[type=number]");
   const joint=fields[0].selectedOptions[0].textContent;
-  const angle=fields[1].value,speed=fields[2].value;
-  return joint+" · "+(angle===""?"unset":angle+"°")+" · Speed "+(speed===""?"unset":speed+"%");
+  const angle=fields[1].value,speed=fields[2].value,
+    easeIn=fields[3].value,easeOut=fields[4].value;
+  return joint+" · "+(angle===""?"unset":angle+"°")+" · Speed "+
+    (speed===""?"unset":speed+"%")+" · Ease "+
+    (easeIn===""?"unset":easeIn+"%")+" / "+
+    (easeOut===""?"unset":easeOut+"%");
 }
 function updateRoutineNumbers(routine){
   const root=document.querySelector('[data-routine="'+routine+'"] .commands');
@@ -385,13 +640,19 @@ function routinePayload(name,selected){
       return "f:"+target;
     }
     const fields=row.querySelectorAll(".command-content select,.command-content input[type=number],.command-content input[type=checkbox]");
-    const target=fields[0].value,angle=Number(fields[1].value),speed=Number(fields[2].value);
+    const target=fields[0].value,angle=Number(fields[1].value),
+      speed=Number(fields[2].value),easeIn=Number(fields[3].value),
+      easeOut=Number(fields[4].value);
     const angleLimit=jointMaxAngles[Number(target)]??90;
-    if(fields[1].value===""||fields[2].value===""||
+    if(fields[1].value===""||fields[2].value===""||fields[3].value===""||
+       fields[4].value===""||
        !Number.isInteger(angle)||angle < -angleLimit||angle > angleLimit||
-       !Number.isInteger(speed)||speed < 1||speed > 100)
-      throw new Error("Joint angles must be within their configured limits and speeds 1 to 100.");
-    return "j:"+target+":"+angle+":"+speed+":"+(fields[3].checked?1:0);
+       !Number.isInteger(speed)||speed < 1||speed > 100||
+       !Number.isInteger(easeIn)||easeIn < 0||easeIn > 100||
+       !Number.isInteger(easeOut)||easeOut < 0||easeOut > 100)
+      throw new Error("Joint angles must be within their configured limits; speed 1 to 100; ease 0 to 100.");
+    return "j:"+target+":"+angle+":"+speed+":"+easeIn+":"+easeOut+":"+
+      (fields[5].checked?1:0);
   }).join(";");
 }
 async function loadActions(){
@@ -685,6 +946,7 @@ document.getElementById("applyGlobalSpeedScale").addEventListener("click",()=>{
     const speedInput=command.querySelectorAll('.command-content input[type="number"]')[1];
     speedInput.value=String(Math.max(1,Math.min(100,
       Math.round(Number(speedInput.value)*scale/100))));
+    speedInput.dispatchEvent(new Event("input",{bubbles:true}));
   });
   routineNames.forEach(updateRoutineNumbers);
   actionStatus.textContent="Scaled "+jointCommands.length+" joint command(s) by "+scale+"%.";
@@ -696,12 +958,18 @@ async function loadJointAngleLimits(){
   if(!Array.isArray(result.jointMaxAngles)||result.jointMaxAngles.length!==4||
      result.jointMaxAngles.some(limit=>!Number.isInteger(limit)||limit<0||limit>90))
     throw new Error("invalid joint angle limits from robot");
+  if(!Number.isInteger(result.maxJointSpeedDegreesPerSecond)||
+     result.maxJointSpeedDegreesPerSecond<1||
+     result.maxJointSpeedDegreesPerSecond>1000)
+    throw new Error("invalid joint speed limit from robot");
   jointMaxAngles=result.jointMaxAngles;
+  jointMaxSpeedDegreesPerSecond=result.maxJointSpeedDegreesPerSecond;
   document.querySelectorAll('.command[data-type="joint"]').forEach(command=>{
     const fields=command.querySelectorAll(".command-content select,.command-content input[type=number]");
     const limit=jointMaxAngles[Number(fields[0].value)]??90;
     fields[1].min=String(-limit);fields[1].max=String(limit);
     fields[1].parentElement.firstChild.textContent="Angle (-"+limit+" to "+limit+")";
+    fields[2].dispatchEvent(new Event("input",{bubbles:true}));
   });
 }
 async function initializeActionsPage(){

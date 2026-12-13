@@ -56,12 +56,18 @@
     <form id="chiko-claim-robot" hidden>
       <div class="chiko-auth-brand">${brandMarkup}</div>
       <h1>Add a robot</h1>
+      <h2>Accept invitation</h2>
+      <p>Enter the invitation code created by the robot admin.</p>
+      <label>Invitation code<input name="inviteCode" autocomplete="off"
+        autocapitalize="characters" spellcheck="false"
+        pattern="[A-Z2-9]{10}" maxlength="10"></label>
+      <button id="chiko-accept-invitation" data-intent="positive" type="button">Accept invitation</button>
+      <h2>Link robot by ID</h2>
       <p>Double-tap the robot’s back to display its robot ID, then enter it below.</p>
       <p class="chiko-claim-warning">Anyone who sees the ID can claim an unlinked robot. Only share it with the person who should own it.</p>
       <label>Robot ID<input name="robotId" autocomplete="off" autocapitalize="none"
         spellcheck="false" pattern="[A-Za-z0-9_\\-]{20,128}" required></label>
       <button data-icon="link" data-intent="positive" type="submit">Link robot</button>
-      <button id="chiko-verify-email" class="chiko-secondary" type="button" hidden>Send verification email</button>
       <button id="chiko-claim-back" class="chiko-secondary" data-icon="signOut" type="button">Sign out</button>
       <p id="chiko-claim-error" role="status"></p>
     </form>
@@ -79,6 +85,9 @@
     #chiko-auth-gate[hidden]{display:none}
     #chiko-login,#chiko-claim-robot,#chiko-loading{width:min(100%,420px);margin:auto;padding:24px;border:1px solid var(--border);
       border-radius:20px;background:var(--surface);box-shadow:var(--shadow)}
+    #chiko-claim-robot h2{margin:20px 0 6px;font-size:1rem}
+    #chiko-claim-robot h2 + p{margin-top:0}
+    #chiko-claim-robot #chiko-accept-invitation{margin-bottom:18px}
     #chiko-claim-robot h1,#chiko-loading h1{margin-top:0}
     .chiko-auth-brand{margin-bottom:20px}
     #chiko-login .chiko-auth-brand{display:flex;justify-content:center;margin:6px 0 16px}
@@ -119,6 +128,7 @@
           <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
           <a href="/profile" role="menuitem">Modify profile</a>
           <button id="chiko-add-robot" role="menuitem" type="button">Add robot</button>
+          <button id="chiko-remove-robot" role="menuitem" type="button" hidden>Remove current robot</button>
           <button id="chiko-sign-out" role="menuitem" type="button">Log out</button>
         </div>
       </div>
@@ -424,6 +434,32 @@
     };
   }
 
+  function settingsSyncStatus(settings, state) {
+    const lastSeen = Number(state.lastSeen || 0);
+    if (!lastSeen || Date.now() - lastSeen >= 45000)
+      return "unavailable";
+    const current = state.settings;
+    if (!current || typeof current !== "object") return "pending";
+    const scalarFields = [
+      "timezoneOffsetMinutes", "daylightOffsetMinutes", "batteryMinVoltage",
+      "maxJointSpeedDegreesPerSecond", "powerButtonStopEnabled",
+      "powerButtonSleepEnabled", "powerButtonOffHoldSeconds",
+      "powerButtonOnHoldSeconds",
+    ];
+    if (state.servoIdleVersion === 1 &&
+        current.servoIdleSeconds !== settings.servoIdleSeconds)
+      return "pending";
+    if (state.robotName !== settings.robotName) return "pending";
+    if (scalarFields.some((field) => current[field] !== settings[field]))
+      return "pending";
+    if (!Array.isArray(current.jointMaxAngles) ||
+        current.jointMaxAngles.length !== 4 ||
+        current.jointMaxAngles.some((angle, index) =>
+          angle !== settings.jointMaxAngles[index]))
+      return "pending";
+    return "synchronized";
+  }
+
   async function getConfig() {
     const snapshot = await root.child("config").once("value");
     const config = snapshot.val() || {};
@@ -566,9 +602,11 @@
     let role = owner === user.uid ? "admin" : member?.role;
     if (!role) {
       const key = (await firebase.database().ref(`users/${user.uid}/robotIds/${root.key}`).once("value")).val();
-      if (typeof key === "string" && user.emailVerified) {
-        const invitation = (await root.child(`invitations/${key}`).once("value")).val();
-        if (invitation?.email === user.email) role = invitation.role;
+      if (typeof key === "string") {
+        const invitation = (await firebase.database().ref(`invitationsByCode/${key}`).once("value")).val();
+        if (invitation?.robotId === root.key &&
+            ["admin", "member"].includes(invitation.role) &&
+            Number(invitation.expiresAt) > Date.now()) role = invitation.role;
       }
     }
     if (role !== "admin" && role !== "member") throw new Error("Robot access is unavailable.");
@@ -579,10 +617,11 @@
     return access.role === "admin" || (item.createdBy || access.owner) === user.uid;
   }
 
-  function invitationKey(email) {
-    const bytes = new TextEncoder().encode(email);
-    return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
-      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  function createInvitationCode() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const bytes = new Uint8Array(10);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
   }
 
   async function transact(ref, update) {
@@ -674,17 +713,49 @@
         },
       });
       return {ok: true, revision};
-    } else if (operation === "setMember" || operation === "removeMember") {
+    } else if (operation === "setMember" ||
+               operation === "removeMember") {
       if (access.role !== "admin") throw new Error("Administrator access is required.");
-      const email = String(payload.email || "").trim();
-      if (!email || email.length > 254) throw new Error("Enter a valid account email.");
-      const isInvitation = String(payload.uid || "").startsWith("invitation:");
-      const target = payload.uid && !isInvitation ? `members/${payload.uid}` :
-        `invitations/${isInvitation ? payload.uid.slice(11) : invitationKey(email)}`;
-      if (operation === "removeMember") await root.child(target).remove();
-      else {
-        if (!["admin", "member"].includes(payload.role)) throw new Error("Invalid role.");
-        await root.child(target).set({email, role: payload.role});
+      const uid = String(payload.uid || "");
+      if (!uid || uid === user.uid || uid === access.owner)
+        throw new Error("Invalid member account.");
+      if (operation === "removeMember") {
+        await root.child(`members/${uid}`).remove();
+      } else {
+        const existing = (await root.child(`members/${uid}`).once("value")).val();
+        if (!existing?.email) throw new Error("Member account not found.");
+        if (!["admin", "member"].includes(payload.role))
+          throw new Error("Invalid role.");
+        await root.child(`members/${uid}`).set({email: existing.email,
+          role: payload.role});
+      }
+    } else if (operation === "createInvitation" ||
+               operation === "removeInvitation") {
+      if (access.role !== "admin") throw new Error("Administrator access is required.");
+      if (operation === "removeInvitation") {
+        const code = String(payload.code || "");
+        if (!/^[A-Z2-9]{10}$/.test(code))
+          throw new Error("Invalid invitation code.");
+        await firebase.database().ref().update({
+          [`robots/${root.key}/inviteCodes/${code}`]: null,
+          [`invitationsByCode/${code}`]: null,
+        });
+      } else {
+        if (!["admin", "member"].includes(payload.role))
+          throw new Error("Invalid role.");
+        const code = createInvitationCode();
+        const createdAt = Date.now();
+        const expiresAt = createdAt + 7 * 24 * 60 * 60 * 1000;
+        await firebase.database().ref().update({
+          [`robots/${root.key}/inviteCodes/${code}`]: {
+            role: payload.role, createdAt, expiresAt,
+          },
+          [`invitationsByCode/${code}`]: {
+            robotId: root.key, role: payload.role, createdAt, expiresAt,
+            createdBy: user.uid,
+          },
+        });
+        return {ok: true, code};
       }
     } else {
       throw new Error("Unknown robot operation.");
@@ -700,17 +771,25 @@
     if (!value) return [];
     return value.split(";").map((source) => {
       const fields = source.split(":");
-      if (fields[0] === "j" && fields.length === 5) {
+      if (fields[0] === "j" &&
+          (fields.length === 5 || fields.length === 6 || fields.length === 7)) {
         const target = Number(fields[1]);
         const angle = Number(fields[2]);
         const speed = Number(fields[3]);
-        const blocking = Number(fields[4]);
-        if (![target, angle, speed, blocking].every(Number.isInteger) ||
+        const easeIn = fields.length === 7 ? Number(fields[4]) :
+          fields.length === 6 ? Number(fields[4]) : 0;
+        const easeOut = fields.length === 7 ? Number(fields[5]) :
+          fields.length === 6 ? Number(fields[4]) : 0;
+        const blocking = Number(fields[fields.length - 1]);
+        if (![target, angle, speed, easeIn, easeOut, blocking].every(Number.isInteger) ||
             target < 0 || target > 3 || angle < -90 || angle > 90 ||
-            speed < 1 || speed > 100 || (blocking !== 0 && blocking !== 1)) {
+            speed < 1 || speed > 100 || easeIn < 0 || easeIn > 100 ||
+            easeOut < 0 || easeOut > 100 ||
+            (blocking !== 0 && blocking !== 1)) {
           throw new Error("Invalid joint command in action routine.");
         }
-        return { type: "joint", target, angle, speed, blocking: blocking === 1 };
+        return { type: "joint", target, angle, speed, easeIn, easeOut,
+          blocking: blocking === 1 };
       }
       if (fields[0] === "e" && fields.length === 2) {
         const target = Number(fields[1]);
@@ -1378,15 +1457,21 @@
       result[phase] = action[phase].map((command) => {
         if (!command || typeof command !== "object")
           throw new Error("A bundled routine command is invalid.");
+        const easeIn = command.easeIn ?? command.smoothness ?? 0;
+        const easeOut = command.easeOut ?? command.smoothness ?? 0;
         if (command.type === "joint" &&
-            [command.target, command.angle, command.speed].every(Number.isInteger) &&
+            [command.target, command.angle, command.speed,
+              easeIn, easeOut].every(Number.isInteger) &&
             command.target >= 0 && command.target < 4 &&
             command.angle >= -90 && command.angle <= 90 &&
             command.speed >= 1 && command.speed <= 100 &&
+            easeIn >= 0 && easeIn <= 100 &&
+            easeOut >= 0 && easeOut <= 100 &&
             typeof command.blocking === "boolean") {
           return {
             type: "joint", target: command.target, angle: command.angle,
-            speed: command.speed, blocking: command.blocking,
+            speed: command.speed, easeIn, easeOut,
+            blocking: command.blocking,
           };
         }
         if (command.type === "eyes" && Number.isInteger(command.target) &&
@@ -2088,6 +2173,7 @@
         const access = await getAccess();
         return jsonResponse({
           ...settings,
+          settingsSync: settingsSyncStatus(settings, state),
           isAdmin: access.role === "admin",
           robotName: settings.robotName || state.robotName || "CHIKO_AP",
           servoIdleSupported: state.servoIdleVersion === 1,
@@ -2101,17 +2187,17 @@
       if (path === "/api/access" && method === "GET") {
         const access = await getAccess();
         const members = access.role === "admin" ? (await root.child("members").once("value")).val() || {} : {};
-        if (access.role === "admin") {
-          const invitations = (await root.child("invitations").once("value")).val() || {};
-          for (const [key, invitation] of Object.entries(invitations))
-            members[`invitation:${key}`] = invitation;
-        }
-        return jsonResponse({role: access.role, owner: access.owner, members, uid: user.uid,
-          email: user.email, emailVerified: user.emailVerified});
+        const invites = access.role === "admin"
+          ? (await root.child("inviteCodes").once("value")).val() || {} : {};
+        return jsonResponse({role: access.role, owner: access.owner, members,
+          invites, uid: user.uid});
       }
       if (path === "/api/access" && method === "POST") {
-        return jsonResponse(await updateRobotData(form.action === "remove" ? "removeMember" : "setMember",
-          {email: form.email, uid: form.uid, role: form.role}));
+        const operation = form.action === "create" ? "createInvitation" :
+          form.action === "remove" && form.code ? "removeInvitation" :
+          form.action === "remove" ? "removeMember" : "setMember";
+        return jsonResponse(await updateRobotData(operation,
+          {code: form.code, uid: form.uid, role: form.role}));
       }
       if (path === "/api/settings" && method === "POST") {
         const jointMaxAngles = [
@@ -2167,7 +2253,10 @@
           return errorResponse("One or more settings are invalid.", 400);
         }
         await saveConfigPart("settings", nextSettings);
-        return jsonResponse({ ok: true });
+        return jsonResponse({
+          ok: true,
+          settingsSync: settingsSyncStatus(nextSettings, state),
+        });
       }
       if (path === "/api/offsets" && method === "GET") {
         return jsonResponse(state.offsets || {
@@ -2229,8 +2318,10 @@
   async function accessibleRobotIds(uid) {
     const database = firebase.database();
     const snapshot = await database.ref(`users/${uid}/robotIds`).once("value");
-    const candidates = Object.keys(snapshot.val() || {});
+    const linked = snapshot.val() || {};
+    const candidates = Object.keys(linked);
     const permitted = await Promise.all(candidates.map(async (robotId) => {
+      if (linked[robotId] === false) return false;
       const robot = database.ref(`robots/${robotId}`);
       let owner;
       try {
@@ -2243,11 +2334,14 @@
       if (!owner) return false;
       const member = (await robot.child(`members/${uid}`).once("value")).val();
       if (member?.role === "admin" || member?.role === "member") return true;
-      const key = snapshot.val()?.[robotId];
-      if (typeof key !== "string" || !user.emailVerified) return false;
+      const key = linked[robotId];
+      if (typeof key !== "string") return false;
       try {
-        const invitation = (await robot.child(`invitations/${key}`).once("value")).val();
-        return invitation?.email === user.email && ["admin", "member"].includes(invitation.role);
+        const invitation = (await database.ref(`invitationsByCode/${key}`).once("value")).val();
+        if (invitation?.robotId !== robotId ||
+            !["admin", "member"].includes(invitation.role) ||
+            Number(invitation.expiresAt) <= Date.now()) return false;
+        return true;
       } catch (error) {
         if (error.code === "PERMISSION_DENIED") return false;
         throw error;
@@ -2273,6 +2367,8 @@
       accountBar.hidden = true;
       document.body.classList.add("cloud-locked");
     } else {
+      if (!user.emailVerified && typeof user.reload === "function")
+        await user.reload();
       loginForm.hidden = true;
       claimForm.hidden = true;
       loading.hidden = false;
@@ -2333,9 +2429,9 @@
           watchRobotStates(generation);
         }
         selector.disabled = robotIds.length < 2;
+        accountBar.querySelector("#chiko-remove-robot").hidden = robotIds.length === 0;
         loading.hidden = true;
         claimForm.hidden = Boolean(selectedRobotId);
-        gate.querySelector("#chiko-verify-email").hidden = user.emailVerified || !user.email;
         window.ChikoIcons.set(gate.querySelector("#chiko-claim-back"),
           selectedRobotId ? "cancel" : "signOut", selectedRobotId ? "Cancel" : "Sign out");
         gate.hidden = Boolean(selectedRobotId) || pageWithoutRobot;
@@ -2461,6 +2557,35 @@
     }
   });
 
+  gate.querySelector("#chiko-accept-invitation").addEventListener("click", async () => {
+    const error = gate.querySelector("#chiko-claim-error");
+    const form = new FormData(gate.querySelector("#chiko-claim-robot"));
+    const code = String(form.get("inviteCode") || "").trim().toUpperCase();
+    if (!user) {
+      error.textContent = "Sign in before accepting an invitation.";
+      return;
+    }
+    if (!/^[A-Z2-9]{10}$/.test(code)) {
+      error.textContent = "Enter the 10-character invitation code.";
+      return;
+    }
+    error.textContent = "Checking invitation...";
+    try {
+      const database = firebase.database();
+      const invitation = (await database.ref(`invitationsByCode/${code}`).once("value")).val();
+      if (!invitation?.robotId ||
+          !["admin", "member"].includes(invitation.role) ||
+          Number(invitation.expiresAt) <= Date.now()) {
+        throw new Error("This invitation is invalid or has expired.");
+      }
+      await database.ref(`users/${user.uid}/robotIds/${invitation.robotId}`).set(code);
+      window.localStorage.setItem(`chikoRobot:${user.uid}`, invitation.robotId);
+      window.location.reload();
+    } catch (acceptError) {
+      error.textContent = publicError(acceptError, "Unable to accept this invitation.");
+    }
+  });
+
   gate.querySelector("#chiko-claim-robot").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -2477,21 +2602,7 @@
     error.textContent = "Checking robot ID...";
     try {
       const indexRef = firebase.database().ref(`users/${user.uid}/robotIds/${robotId}`);
-      const robotRef = firebase.database().ref(`robots/${robotId}`);
-      let linkedByInvitation = false;
-      if (user.email && user.emailVerified) {
-        const key = invitationKey(user.email);
-        try {
-          const invitation = (await robotRef.child(`invitations/${key}`).once("value")).val();
-          if (invitation?.email === user.email && ["admin", "member"].includes(invitation.role)) {
-            await indexRef.set(key);
-            linkedByInvitation = true;
-          }
-        } catch (invitationError) {
-          if (invitationError.code !== "PERMISSION_DENIED") throw invitationError;
-        }
-      }
-      if (!linkedByInvitation) await indexRef.set(true);
+      await indexRef.set(true);
       const ownerRef = firebase.database().ref(`robots/${robotId}/ownerUid`);
       let owner = (await ownerRef.once("value")).val();
       if (owner == null) {
@@ -2502,7 +2613,7 @@
         );
         owner = result.snapshot.val();
       }
-      if (owner !== user.uid && !linkedByInvitation) {
+      if (owner !== user.uid) {
         const member = (await firebase.database().ref(`robots/${robotId}/members/${user.uid}`).once("value")).val();
         if (!member || !["admin", "member"].includes(member.role))
           throw new Error("This robot is already linked to another account.");
@@ -2511,15 +2622,6 @@
       window.location.reload();
     } catch (claimError) {
       error.textContent = publicError(claimError, "Unable to link this robot.");
-    }
-  });
-
-  gate.querySelector("#chiko-verify-email").addEventListener("click", async () => {
-    try {
-      await user.sendEmailVerification();
-      gate.querySelector("#chiko-claim-error").textContent = "Verification email sent. Open it, then sign in again.";
-    } catch (error) {
-      gate.querySelector("#chiko-claim-error").textContent = publicError(error, "Unable to send verification email.");
     }
   });
 
@@ -2544,6 +2646,18 @@
     gate.querySelector("#chiko-claim-robot").hidden = false;
     window.ChikoIcons.set(gate.querySelector("#chiko-claim-back"), "cancel", "Cancel");
     gate.querySelector("#chiko-claim-error").textContent = "";
+  });
+  accountBar.querySelector("#chiko-remove-robot").addEventListener("click", async () => {
+    const robotId = accountBar.querySelector("#chiko-robot-select").value;
+    if (!user || !robotId || !robotIds.includes(robotId)) return;
+    try {
+      await firebase.database().ref(`users/${user.uid}/robotIds/${robotId}`).set(false);
+      window.localStorage.removeItem(`chikoRobot:${user.uid}`);
+      window.location.reload();
+    } catch (error) {
+      accountBar.querySelector("#chiko-status-message").textContent =
+        `Unable to remove this robot: ${publicError(error, "Please try again.")}`;
+    }
   });
   accountBar.querySelector("#chiko-robot-select").addEventListener("change", (event) => {
     if (!user || !robotIds.includes(event.currentTarget.value)) return;

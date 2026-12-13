@@ -7,7 +7,7 @@ const databaseHost = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
 const namespace = process.env.CHIKO_DATABASE_NAMESPACE || "demo-chikobot";
 const project = "demo-chikobot";
 
-test("verified accounts link invitations and lose access on revocation", {
+test("dashboard invitation codes link accounts and lose access on revocation", {
   skip: !authHost || !databaseHost,
 }, async () => {
   if (![authHost, databaseHost].every((host) => /^(127\.0\.0\.1|localhost):\d+$/.test(host)))
@@ -27,17 +27,6 @@ test("verified accounts link invitations and lose access on revocation", {
     const email = `${name}-${suffix}@example.test`;
     const signup = await identity("signUp", {email, password, returnSecureToken: true});
     return {email, uid: signup.localId, token: signup.idToken};
-  }
-  async function verify(account) {
-    await identity("sendOobCode", {requestType: "VERIFY_EMAIL", idToken: account.token});
-    const response = await fetch(`http://${authHost}/emulator/v1/projects/${project}/oobCodes`);
-    const {oobCodes} = await response.json();
-    const code = oobCodes.findLast((entry) => entry.email === account.email && entry.requestType === "VERIFY_EMAIL");
-    assert.ok(code);
-    await identity("update", {oobCode: code.oobCode});
-    account.token = (await identity("signInWithPassword", {
-      email: account.email, password, returnSecureToken: true,
-    })).idToken;
   }
   async function db(path, auth, method = "GET", data) {
     const response = await fetch(`http://${databaseHost}/${path}.json?ns=${namespace}` +
@@ -62,20 +51,27 @@ test("verified accounts link invitations and lose access on revocation", {
       state: {collectionsVersion: 1}, config: {collectionsVersion: 1}}),
   });
   assert.equal(seed.status, 200);
-  const key = Buffer.from(member.email).toString("base64url");
-  assert.equal((await db(`robots/${robot}/invitations/${key}`, owner.token, "PUT",
-    {email: member.email, role: "member"})).status, 200);
-  assert.equal((await db(`users/${member.uid}/robotIds/${robot}`, member.token, "PUT", key)).status, 401);
-  await verify(member);
+  const key = "A2B3C4D5E6";
+  const invitation = {robotId: robot, role: "member", createdAt: Date.now(),
+    expiresAt: Date.now() + 86400000, createdBy: owner.uid};
+  assert.equal((await db(`invitationsByCode/${key}`, owner.token, "PUT",
+    invitation)).status, 200);
+  assert.equal((await db(`robots/${robot}/inviteCodes/${key}`, owner.token, "PUT",
+    {role: "member", createdAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt})).status, 200);
   assert.equal((await db(`users/${member.uid}/robotIds/${robot}`, member.token, "PUT", key)).status, 200);
   assert.equal((await db(`robots/${robot}/config`, member.token)).status, 200);
   assert.equal((await db(`robots/${robot}/config/actions/0`, member.token, "PUT",
     {name: "Mine", gestureFace: -1, createdBy: member.uid})).status, 200);
-  const googleKey = Buffer.from(googleEmail).toString("base64url");
-  assert.equal((await db(`robots/${robot}/invitations/${googleKey}`, owner.token, "PUT",
-    {email: googleEmail, role: "member"})).status, 200);
+  const googleKey = "F2G3H4J5K6";
+  assert.equal((await db(`invitationsByCode/${googleKey}`, owner.token, "PUT",
+    {...invitation, createdBy: owner.uid})).status, 200);
+  assert.equal((await db(`robots/${robot}/inviteCodes/${googleKey}`, owner.token, "PUT",
+    {role: "member", createdAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt})).status, 200);
   assert.equal((await db(`users/${google.localId}/robotIds/${robot}`, google.idToken, "PUT", googleKey)).status, 200);
   assert.equal((await db(`robots/${robot}/config`, google.idToken)).status, 200);
-  assert.equal((await db(`robots/${robot}/invitations/${key}`, owner.token, "DELETE")).status, 200);
+  assert.equal((await db(`invitationsByCode/${key}`, owner.token, "DELETE")).status, 200);
+  assert.equal((await db(`robots/${robot}/inviteCodes/${key}`, owner.token, "DELETE")).status, 200);
   assert.equal((await db(`robots/${robot}/config`, member.token)).status, 401);
 });

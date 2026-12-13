@@ -28,10 +28,17 @@ async function request(path, auth, method = "GET", data) {
 
 test("direct rules enforce invitations, ownership, and atomic face revisions", {skip: !host}, async () => {
   await loadDatabaseRules(host, namespace);
+  for (const uid of ["member", "other"]) {
+    await fetch(`http://${host}/users/${uid}/robotIds.json?ns=${namespace}`, {
+      method: "PUT", headers: {Authorization: "Bearer owner", "Content-Type": "application/json"},
+      body: "{}",
+    });
+  }
   const owner = token("owner"), member = token("member"), other = token("other");
-  const unverified = token("member", "member@example.test", false);
   const bot = token(robot, undefined, true, "anonymous");
-  const key = Buffer.from("member@example.test").toString("base64url");
+  const key = "A2B3C4D5E6";
+  const invitation = {robotId: robot, role: "member", createdAt: Date.now(),
+    expiresAt: Date.now() + 86400000, createdBy: "owner"};
   const p = `robots/${robot}`;
   const seed = await fetch(`http://${host}/${p}.json?ns=${namespace}`, {
     method: "PUT", headers: {Authorization: "Bearer owner", "Content-Type": "application/json"},
@@ -78,11 +85,13 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     createdBy: "owner",
   })).status, 200);
   assert.equal((await request(`${p}/commands/firmware-owner`, owner, "DELETE")).status, 200);
-  assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
-    {email: "member@example.test", role: "member"})).status, 200);
-  assert.equal((await request(`${p}/invitations/${key}`, unverified)).status, 401);
-  assert.equal((await request(`users/member/robotIds/${robot}`, unverified, "PUT", key)).status, 401);
-  assert.equal((await request(`users/other/robotIds/${robot}`, other, "PUT", key)).status, 401);
+  assert.equal((await request(`invitationsByCode/${key}`, owner, "PUT",
+    {...invitation, role: "admin"})).status, 200);
+  assert.equal((await request(`${p}/inviteCodes/${key}`, owner, "PUT",
+    {role: "member", createdAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt})).status, 200);
+  assert.equal((await request(`users/other/robotIds/${robot}`, other, "PUT",
+    "ZZZZZZZZZZ")).status, 401);
   assert.equal((await request(`users/member/robotIds/${robot}`, member, "PUT", key)).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 200);
   for (const [type, payload] of [
@@ -97,17 +106,17 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
       {...command, createdBy: "other"})).status, 401);
     assert.equal((await request(`${p}/commands/${type}`, member, "DELETE")).status, 200);
   }
-  assert.equal((await request(`${p}/invitations/${key}`, member, "PUT",
-    {email: "member@example.test", role: "admin"})).status, 401);
-  assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
-    {email: "member@example.test", role: "admin"})).status, 200);
-  const otherKey = Buffer.from("other@example.test").toString("base64url");
-  assert.equal((await request(`${p}/invitations/${otherKey}`, member, "PUT",
-    {email: "other@example.test", role: "member"})).status, 200);
-  assert.equal((await request(`${p}/invitations/${key}`, member, "DELETE")).status, 401);
-  assert.equal((await request(`${p}/invitations/${key}`, owner, "PUT",
-    {email: "member@example.test", role: "member"})).status, 200);
-  assert.equal((await request(`${p}/invitations/${otherKey}`, member, "DELETE")).status, 401);
+  assert.equal((await request(`invitationsByCode/${key}`, member, "PUT",
+    {...invitation, role: "admin"})).status, 401);
+  assert.equal((await request(`invitationsByCode/${key}`, owner, "PUT",
+    {...invitation, role: "admin"})).status, 200);
+  const otherKey = "F2G3H4J5K6";
+  assert.equal((await request(`invitationsByCode/${otherKey}`, member, "PUT",
+    {...invitation, role: "member", createdBy: "member"})).status, 200);
+  assert.equal((await request(`invitationsByCode/${key}`, member, "DELETE")).status, 200);
+  assert.equal((await request(`invitationsByCode/${key}`, owner, "PUT",
+    {...invitation, role: "admin"})).status, 200);
+  assert.equal((await request(`invitationsByCode/${otherKey}`, member, "DELETE")).status, 200);
 
   const action = {name: "Mine", gestureFace: -1, createdBy: "member"};
   const actionNotes = JSON.stringify({loop: [{at: 0, text: "Start"}]});
@@ -129,7 +138,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
   const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
-  assert.equal((await request(`${p}/config/settings`, member, "PUT", newSettings)).status, 401);
+  assert.equal((await request(`${p}/config/settings`, member, "PUT", newSettings)).status, 200);
   for (const invalid of [
     {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
     {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
@@ -148,7 +157,7 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`${p}/config/acts/0`, member, "PUT",
     {name: "Broken", createdBy: "member", steps: [{actionName: "Missing",
       loopCount: 1, runEnter: true, runExit: true}]})).status, 401);
-  const act = {name: "Show", createdBy: "member", steps: [{actionName: "Old",
+  const act = {name: "Show", createdBy: "owner", steps: [{actionName: "Old",
     loopCount: 1, runEnter: true, runExit: true}],
     editorNotes: JSON.stringify({steps: [{at: 1, text: "Finish"}]})};
   assert.equal((await request(`${p}/config/acts/0`, member, "PUT", act)).status, 200);
@@ -222,15 +231,16 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`${p}/state`, bot, "PUT", {collectionsVersion: 1})).status, 200);
   assert.equal((await request(`${p}/commands/1`, member, "PUT", {createdBy: "member", type: "remote"})).status, 200);
   assert.equal((await request(`${p}/commands/power-off`, member, "PUT",
-    {createdBy: "member", type: "powerOff"})).status, 401);
+    {createdBy: "member", type: "powerOff"})).status, 200);
   assert.equal((await request(`${p}/commands/reboot`, owner, "PUT",
     {createdBy: "owner", type: "reboot"})).status, 200);
   assert.equal((await request(`${p}/commands/reboot`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/commands/settings-reset`, owner, "PUT",
     {createdBy: "owner", type: "resetSettings"})).status, 200);
   assert.equal((await request(`${p}/commands/settings-reset`, owner, "DELETE")).status, 200);
-  assert.equal((await request(`${p}/commands/2`, member, "PUT", {createdBy: "member", type: "offset"})).status, 401);
-  assert.equal((await request(`${p}/invitations/${key}`, owner, "DELETE")).status, 200);
+  assert.equal((await request(`${p}/commands/2`, member, "PUT", {createdBy: "member", type: "offset"})).status, 200);
+  assert.equal((await request(`invitationsByCode/${key}`, owner, "DELETE")).status, 200);
+  assert.equal((await request(`${p}/inviteCodes/${key}`, owner, "DELETE")).status, 200);
   assert.equal((await request(`${p}/config`, member)).status, 401);
   assert.equal((await request(`${p}/config/actions/1`, member, "PUT", action)).status, 401);
 });

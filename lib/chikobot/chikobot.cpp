@@ -189,6 +189,8 @@ void exportActionRoutine(JsonArray destination,
     output["target"] = command.target;
     output["angle"] = command.angleDegrees;
     output["speed"] = command.speedPercent;
+    output["easeIn"] = command.easeInPercent;
+    output["easeOut"] = command.easeOutPercent;
     output["blocking"] = command.blocking != 0;
   }
 }
@@ -223,6 +225,28 @@ bool readActionRoutine(JsonVariantConst source,
         return false;
       }
       command.speedPercent = static_cast<uint8_t>(parsed);
+      command.easeInPercent = 0;
+      command.easeOutPercent = 0;
+      if (!input["easeIn"].isNull()) {
+        if (!copyFirebaseInteger(input["easeIn"], 0, 100, &parsed)) {
+          return false;
+        }
+        command.easeInPercent = static_cast<uint8_t>(parsed);
+      }
+      if (!input["easeOut"].isNull()) {
+        if (!copyFirebaseInteger(input["easeOut"], 0, 100, &parsed)) {
+          return false;
+        }
+        command.easeOutPercent = static_cast<uint8_t>(parsed);
+      }
+      if (input["easeIn"].isNull() && input["easeOut"].isNull() &&
+          !input["smoothness"].isNull()) {
+        if (!copyFirebaseInteger(input["smoothness"], 0, 100, &parsed)) {
+          return false;
+        }
+        command.easeInPercent = static_cast<uint8_t>(parsed);
+        command.easeOutPercent = static_cast<uint8_t>(parsed);
+      }
       if (!input["blocking"].is<bool>()) {
         return false;
       }
@@ -767,6 +791,7 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   ChikoSettings settings = {};
   if (getChikoSettings(&settings)) {
     state["robotName"] = settings.robotName;
+    state["settings"]["servoIdleSeconds"] = settings.servoIdleSeconds;
     state["settings"]["timezoneOffsetMinutes"] =
         settings.timezoneOffsetMinutes;
     state["settings"]["daylightOffsetMinutes"] =
@@ -1415,7 +1440,8 @@ bool executeCustomActionRoutine(const CustomActionRoutine& routine,
       chikoLog(LOG_TAG, "Custom action contains an invalid joint.");
       continue;
     }
-    joint->setAngle(command.angleDegrees, command.speedPercent);
+    joint->setAngle(command.angleDegrees, command.speedPercent, true,
+                    command.easeInPercent, command.easeOutPercent);
     if (command.blocking != 0) {
       while (allJointsStatus()) {
         if (checkStopRequest && !customActionShouldContinue()) return false;

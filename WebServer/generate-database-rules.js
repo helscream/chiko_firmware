@@ -3,10 +3,10 @@ const path = require("node:path");
 const robot = "root.child('robots').child($robotId)";
 const index = "root.child('users').child(auth.uid).child('robotIds').child($robotId)";
 const member = `${robot}.child('members').child(auth.uid)`;
-const invitation = `${robot}.child('invitations').child(${index}.val())`;
+const invitation = `root.child('invitationsByCode').child(${index}.val())`;
 const owner = `${robot}.child('ownerUid').val() === auth.uid`;
 const legacy = `(${member}.child('role').val() === 'admin' || ${member}.child('role').val() === 'member')`;
-const invited = `(${index}.isString() && auth.token.email_verified === true && ${invitation}.child('email').val() === auth.token.email && (${invitation}.child('role').val() === 'admin' || ${invitation}.child('role').val() === 'member'))`;
+const invited = `(${index}.isString() && ${invitation}.child('robotId').val() === $robotId && (${invitation}.child('role').val() === 'admin' || ${invitation}.child('role').val() === 'member') && ${invitation}.child('expiresAt').val() > now)`;
 const allowed = `(auth != null && (${owner} || ${legacy} || ${invited}))`;
 const admin = `(auth != null && (${owner} || ${member}.child('role').val() === 'admin' || (${invited} && ${invitation}.child('role').val() === 'admin')))`;
 const device = "(auth != null && auth.uid === $robotId)";
@@ -82,7 +82,17 @@ const faceTotal = `(${faceNewMeta}.child('counts/0').val() + ${faceNewMeta}.chil
 const frames = Array.from({length: 24}, (_, i) =>
   `(${faceNewMeta}.child('deleted').val() === true || ${faceTotal} <= ${i} ? (!newData.child('frame${i}').exists() && !newData.child('layers${i}').exists()) : (newData.child('frame${i}').exists() && newData.child('layerMeta').exists() === newData.child('layers${i}').exists()))`).join(" && ");
 const faceDataRule = `${slotName} && newData.hasChildren(['revision']) && newData.child('revision').isString() && newData.child('revision').val() !== data.child('revision').val() && ${faceNewMeta}.child('revision').val() === newData.child('revision').val() && ${frames}`;
-const canIndex = `auth != null && auth.uid === $uid && ((newData.val() === true && (${owner} || ${legacy} || (!${robot}.child('ownerUid').exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId))) || (newData.isString() && auth.token.email_verified === true && ${robot}.child('invitations').child(newData.val()).child('email').val() === auth.token.email))`;
+const invitationCode = "root.child('invitationsByCode').child(newData.val())";
+const canIndex = `auth != null && auth.uid === $uid && (newData.val() === false || (newData.val() === true && (${owner} || ${legacy} || (!${robot}.child('ownerUid').exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId))) || (newData.isString() && newData.val().matches(/^[A-Z2-9]{10}$/) && ${invitationCode}.child('robotId').val() === $robotId && (${invitationCode}.child('role').val() === 'admin' || ${invitationCode}.child('role').val() === 'member') && ${invitationCode}.child('expiresAt').val() > now))`;
+const codeRobot = "root.child('robots').child(newData.child('robotId').val())";
+const oldCodeRobot = "root.child('robots').child(data.child('robotId').val())";
+const codeIndex = "root.child('users').child(auth.uid).child('robotIds').child(newData.child('robotId').val())";
+const oldCodeIndex = "root.child('users').child(auth.uid).child('robotIds').child(data.child('robotId').val())";
+const invitedCodeAdmin = `(${codeIndex}.isString() && root.child('invitationsByCode').child(${codeIndex}.val()).child('robotId').val() === newData.child('robotId').val() && root.child('invitationsByCode').child(${codeIndex}.val()).child('role').val() === 'admin' && root.child('invitationsByCode').child(${codeIndex}.val()).child('expiresAt').val() > now)`;
+const oldInvitedCodeAdmin = `(${oldCodeIndex}.isString() && root.child('invitationsByCode').child(${oldCodeIndex}.val()).child('robotId').val() === data.child('robotId').val() && root.child('invitationsByCode').child(${oldCodeIndex}.val()).child('role').val() === 'admin' && root.child('invitationsByCode').child(${oldCodeIndex}.val()).child('expiresAt').val() > now)`;
+const codeAdmin = `(auth != null && newData.child('robotId').isString() && (${codeRobot}.child('ownerUid').val() === auth.uid || ${codeRobot}.child('members').child(auth.uid).child('role').val() === 'admin' || ${invitedCodeAdmin}))`;
+const oldCodeAdmin = `(auth != null && data.child('robotId').isString() && (${oldCodeRobot}.child('ownerUid').val() === auth.uid || ${oldCodeRobot}.child('members').child(auth.uid).child('role').val() === 'admin' || ${oldInvitedCodeAdmin}))`;
+const codeWrite = `(${codeAdmin} || (!newData.exists() && ${oldCodeAdmin}))`;
 const settings = [
   "(!newData.child('robotName').exists() || (newData.child('robotName').isString() && newData.child('robotName').val().length <= 32 && newData.child('robotName').val().matches(/^[A-Za-z0-9 _-]*[A-Za-z0-9_-][A-Za-z0-9 _-]*$/)))",
   `(!newData.child('servoIdleSeconds').exists() || (${number("servoIdleSeconds", 1, 3600)}))`,
@@ -239,13 +249,17 @@ const rules = {rules: {
     profile,
     robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}},
   }},
+  invitationsByCode: {"$code": {
+    ".read": "auth != null",
+    ".write": codeWrite,
+    ".validate": "newData.hasChildren(['robotId','role','createdAt','expiresAt','createdBy']) && newData.child('robotId').isString() && newData.child('role').isString() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member') && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now && newData.child('createdBy').val() === auth.uid",
+  }},
   robots: {"$robotId": {
     ownerUid: {".read": `auth != null && (!data.exists() || ${read})`, ".write": `auth != null && !data.exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId && newData.val() === auth.uid`},
     deviceUid: {".read": read, ".write": `${device} && newData.val() === $robotId`},
-    invitations: {".read": admin, "$key": {
-      ".read": "auth != null && auth.token.email_verified === true && data.child('email').val() === auth.token.email",
-      ".write": `${admin} && (!data.exists() || data.child('email').val() !== auth.token.email || ${owner})`,
-      ".validate": "newData.hasChildren(['email','role']) && newData.child('email').isString() && newData.child('email').val().length <= 254 && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member')",
+    inviteCodes: {".read": admin, "$code": {
+      ".write": admin,
+      ".validate": "newData.hasChildren(['role','createdAt','expiresAt']) && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member') && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now",
     }},
     members: {".read": admin, "$uid": {".read": "auth != null && auth.uid === $uid", ".write": `${admin} && $uid !== auth.uid && $uid !== ${robot}.child('ownerUid').val() && data.exists()`, ".validate": "newData.child('email').val() === data.child('email').val() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member')"}},
     config: {".read": read, ".write": `${device} && !data.exists()`,

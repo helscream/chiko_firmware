@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "chiko-server"
+    "default": "chiko-server",
+    "local": "demo-chikobot"
   }
 }
