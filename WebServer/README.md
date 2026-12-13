@@ -177,6 +177,24 @@ The dashboard and firmware validate the compressed face encoding; database
 rules cannot decode and verify its bitmap contents. Only share access with
 trusted people: a user bypassing the dashboard can submit malformed compressed
 frames, which the robot rejects during synchronization.
+Cloud configuration parse failures log the JSON parser error, payload size,
+and available heap without logging payload contents. An empty successful
+configuration response is logged with HTTP status, Content-Length, and heap
+metrics instead of being parsed as JSON. Transient config-read failures retry
+with bounded backoff from 5 to 30 seconds. HTTPS body-read failures report the
+buffer reservation or stream-read result, byte count, and heap available
+immediately before reading. Responses with a known Content-Length are read in
+512-byte chunks to avoid HTTPClient's temporary 4 KB receive-buffer allocation.
+The robot retains only a 64-bit fingerprint of the last-applied configuration
+instead of another full JSON copy, and publishes state immediately after
+applying settings.
+Configuration changes carry per-section revisions for settings, Actions, Acts
+and Playground. The robot checks this small revision record every 15 seconds
+and downloads only sections whose revisions changed. Settings and Playground
+writes update their data and revision atomically; Action and Act transactions
+publish the revision after the content write. A full configuration reconciliation
+still runs every five minutes to recover from older dashboards or interrupted
+revision notifications.
 
 ### Migration from the earlier backend
 
@@ -410,14 +428,18 @@ To limit peak TLS memory, the robot closes the stream before executing a
 command or making configuration, state, and result requests, then reconnects.
 The initial stream snapshot recovers commands queued while it was disconnected.
 If streaming fails or an event exceeds the bounded parser buffer, the robot
-falls back to polling and periodically retries streaming. A slow or failed
-HTTPS request can still delay commands; this is not a hard real-time transport.
+falls back to polling and retries streaming with bounded exponential backoff and
+jitter. The parser uses a bounded event buffer and avoids keeping a second
+full-size line buffer. A slow or failed HTTPS request can still delay commands;
+this is not a hard real-time transport.
 
-The firmware trusts Google's WR1 intermediate in addition to its roots to
-reduce peak TLS verification memory for the current database certificate chain.
-WR1 expires in February 2029, and Google can rotate intermediates earlier;
-maintainers should review the embedded trust certificates when chains change.
-The roots remain available for other chains, subject to the robot's memory.
+HTTPS clients use ESP-IDF's compiled-in CA bundle rather than pinning a Google
+intermediate, and refuse TLS connections until the system clock has a plausible
+UTC time. Keep the PlatformIO ESP32 framework current so its trust bundle
+receives root-certificate updates. Certificate verification is never disabled.
+Cloud configuration updates are validated with a specific rejection reason;
+collection changes are deferred while an Action or Act is running and retried
+on the next configuration poll.
 
 If the robot displays **ID not ready**, Wi-Fi alone does not establish its
 Firebase identity. **Firebase not set** means the firmware was built without

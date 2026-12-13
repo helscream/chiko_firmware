@@ -305,28 +305,57 @@ bool readActSteps(JsonVariantConst source, CustomActDefinition* act) {
   return true;
 }
 
-bool applyFirebaseConfig(const char* configJson) {
+ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
+                                               const char* section,
+                                               const char** errorReason) {
+  if (errorReason != nullptr) *errorReason = nullptr;
+  const auto reject = [errorReason](const char* reason) {
+    if (errorReason != nullptr) *errorReason = reason;
+    return ChikoFirebaseConfigResult::Rejected;
+  };
   JsonDocument document;
-  if (deserializeJson(document, configJson)) {
-    return false;
+  const DeserializationError parseError = deserializeJson(document, configJson);
+  if (parseError) {
+    chikoLog("FIREBASE",
+             "Config JSON parse failed: %s; %u bytes, heap %u, largest block %u.",
+             parseError.c_str(), static_cast<unsigned>(strlen(configJson)),
+             static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    return reject(parseError.c_str());
   }
-  if (!normalizeFirebaseCollection(document, "actions",
-                                   CUSTOM_ACTION_MAX_ACTIONS) ||
-      !normalizeFirebaseCollection(document, "acts", CUSTOM_ACT_MAX_ACTS)) {
-    return false;
+  const bool applyActions =
+      section == nullptr || strcmp(section, "actions") == 0;
+  const bool applyActs = section == nullptr || strcmp(section, "acts") == 0;
+  const bool applyPlayground =
+      section == nullptr || strcmp(section, "playground") == 0;
+  const bool applySettings =
+      section == nullptr || strcmp(section, "settings") == 0;
+  if (section != nullptr && !applyActions && !applyActs &&
+      !applyPlayground && !applySettings) {
+    return reject("configuration section is invalid");
   }
-  if ((document["actions"].is<JsonArrayConst>() ||
-       document["acts"].is<JsonArrayConst>()) &&
+  if ((applyActions &&
+       !normalizeFirebaseCollection(document, "actions",
+                                    CUSTOM_ACTION_MAX_ACTIONS)) ||
+      (applyActs &&
+       !normalizeFirebaseCollection(document, "acts", CUSTOM_ACT_MAX_ACTS))) {
+    return reject("Actions or Acts collection has an invalid shape or size");
+  }
+  if (((applyActions && document["actions"].is<JsonArrayConst>()) ||
+       (applyActs && document["acts"].is<JsonArrayConst>())) &&
       (getRunningCustomActionIndex() >= 0 ||
        getRunningCustomActIndex() >= 0)) {
-    return false;
+    if (errorReason != nullptr) {
+      *errorReason = "an Action or Act is currently running";
+    }
+    return ChikoFirebaseConfigResult::Deferred;
   }
 
-  if (document["actions"].is<JsonArrayConst>()) {
+  if (applyActions && document["actions"].is<JsonArrayConst>()) {
     CustomActionCollection actions = {};
     JsonArrayConst remoteActions = document["actions"].as<JsonArrayConst>();
     if (remoteActions.size() > CUSTOM_ACTION_MAX_ACTIONS) {
-      return false;
+      return reject("Action collection exceeds firmware capacity");
     }
     actions.count = static_cast<uint8_t>(remoteActions.size());
     uint8_t index = 0;
@@ -334,7 +363,7 @@ bool applyFirebaseConfig(const char* configJson) {
       CustomActionDefinition& action = actions.actions[index++];
       if (!copyFirebaseString(input["name"], action.name,
                               sizeof(action.name))) {
-        return false;
+        return reject("an Action name is invalid");
       }
       long gesture = 0;
       if (!copyFirebaseInteger(input["gestureFace"], CUSTOM_ACTION_NO_GESTURE,
@@ -342,47 +371,59 @@ bool applyFirebaseConfig(const char* configJson) {
           !readActionRoutine(input["enter"], &action.enterRoutine) ||
           !readActionRoutine(input["loop"], &action.loopRoutine) ||
           !readActionRoutine(input["exit"], &action.exitRoutine)) {
-        return false;
+        return reject("an Action routine contains invalid data");
       }
       action.gestureFace = static_cast<int8_t>(gesture);
     }
-    if (!isValidCustomActionCollection(actions) ||
-        !saveCustomActions(&actions)) {
-      return false;
+    if (!isValidCustomActionCollection(actions)) {
+      return reject("Action collection failed firmware validation");
+    }
+    if (!saveCustomActions(&actions)) {
+      return reject("could not persist Action collection");
     }
   }
-  if (document["acts"].is<JsonArrayConst>()) {
+  if (applyActs && document["acts"].is<JsonArrayConst>()) {
     CustomActCollection acts = {};
     JsonArrayConst remoteActs = document["acts"].as<JsonArrayConst>();
     if (remoteActs.size() > CUSTOM_ACT_MAX_ACTS) {
-      return false;
+      return reject("Act collection exceeds firmware capacity");
     }
     acts.count = static_cast<uint8_t>(remoteActs.size());
     uint8_t actIndex = 0;
     for (JsonObjectConst input : remoteActs) {
       CustomActDefinition& act = acts.acts[actIndex++];
       if (!copyFirebaseString(input["name"], act.name, sizeof(act.name)) ||
-          !readActSteps(input["steps"], &act)) return false;
+          !readActSteps(input["steps"], &act)) {
+        return reject("an Act definition contains invalid data");
+      }
     }
-    if (!isValidCustomActCollection(acts) || !saveCustomActs(&acts)) {
-      return false;
+    if (!isValidCustomActCollection(acts)) {
+      return reject("Act collection failed firmware validation");
+    }
+    if (!saveCustomActs(&acts)) {
+      return reject("could not persist Act collection");
     }
   }
 
-  if (document["playground"].is<JsonObjectConst>()) {
+  if (applyPlayground && document["playground"].is<JsonObjectConst>()) {
     String playgroundJson;
     serializeJson(document["playground"], playgroundJson);
     if (!applyWifiPlaygroundConfig(playgroundJson.c_str())) {
-      return false;
+      return reject("Playground bindings are invalid or reference missing content");
     }
   }
   bindCustomActionGestures();
 
-  JsonObjectConst remoteSettings = document["settings"].as<JsonObjectConst>();
-  if (!remoteSettings.isNull()) {
+  JsonVariantConst settingsValue = document["settings"];
+  if (applySettings && !settingsValue.isNull() &&
+      !settingsValue.is<JsonObjectConst>()) {
+    return reject("settings must be an object");
+  }
+  JsonObjectConst remoteSettings = settingsValue.as<JsonObjectConst>();
+  if (applySettings && !remoteSettings.isNull()) {
     ChikoSettings settings = {};
     if (!getChikoSettings(&settings)) {
-      return false;
+      return reject("could not read current robot settings");
     }
     long value = 0;
     const bool nameChanged = remoteSettings["robotName"].is<const char*>() &&
@@ -390,53 +431,58 @@ bool applyFirebaseConfig(const char* configJson) {
     if (!remoteSettings["robotName"].isNull() &&
         !copyFirebaseString(remoteSettings["robotName"], settings.robotName,
                             sizeof(settings.robotName))) {
-      return false;
+      return reject("robot name is invalid");
     }
     if (!remoteSettings["servoIdleSeconds"].isNull()) {
       if (!copyFirebaseInteger(remoteSettings["servoIdleSeconds"], 1, 3600,
-                               &value)) return false;
+                               &value)) {
+        return reject("servo idle timeout is invalid");
+      }
       settings.servoIdleSeconds = static_cast<uint16_t>(value);
     }
     if (remoteSettings["timezoneOffsetMinutes"].is<long>()) {
       if (!copyFirebaseInteger(remoteSettings["timezoneOffsetMinutes"], -720,
                                840, &value)) {
-        return false;
+        return reject("timezone offset is invalid");
       }
       settings.timezoneOffsetMinutes = static_cast<int16_t>(value);
     }
     if (remoteSettings["daylightOffsetMinutes"].is<long>()) {
       if (!copyFirebaseInteger(remoteSettings["daylightOffsetMinutes"], -120,
                                120, &value)) {
-        return false;
+        return reject("daylight offset is invalid");
       }
       settings.daylightOffsetMinutes = static_cast<int16_t>(value);
     }
-    if (remoteSettings["maxJointSpeedDegreesPerSecond"].is<long>()) {
+    if (!remoteSettings["maxJointSpeedDegreesPerSecond"].isNull()) {
       if (!copyFirebaseInteger(
               remoteSettings["maxJointSpeedDegreesPerSecond"],
               MIN_JOINT_SPEED_DEGREES_PER_SECOND,
               MAX_JOINT_SPEED_DEGREES_PER_SECOND, &value)) {
-        return false;
+        return reject("maximum joint speed is invalid");
       }
       settings.maxJointSpeedDegreesPerSecond = static_cast<uint16_t>(value);
     }
     if (remoteSettings["batteryMinVoltage"].is<float>()) {
       const float voltage = remoteSettings["batteryMinVoltage"].as<float>();
       if (!isfinite(voltage) || voltage < 2.5f || voltage > 4.2f) {
-        return false;
+        return reject("minimum battery voltage is invalid");
       }
       settings.batteryMinVoltage = voltage;
     }
-    if (remoteSettings["jointMaxAngles"].is<JsonArrayConst>()) {
+    if (!remoteSettings["jointMaxAngles"].isNull()) {
+      if (!remoteSettings["jointMaxAngles"].is<JsonArrayConst>()) {
+        return reject("joint angle limits must be an array");
+      }
       JsonArrayConst angles =
           remoteSettings["jointMaxAngles"].as<JsonArrayConst>();
       if (angles.size() != 4) {
-        return false;
+        return reject("joint angle limits must contain four values");
       }
       uint8_t index = 0;
       for (JsonVariantConst angle : angles) {
         if (!copyFirebaseInteger(angle, 0, 90, &value)) {
-          return false;
+          return reject("a joint angle limit is outside 0 to 90 degrees");
         }
         settings.jointMaxAngles[index++] = static_cast<uint8_t>(value);
       }
@@ -452,33 +498,34 @@ bool applyFirebaseConfig(const char* configJson) {
     if (!remoteSettings["powerButtonOffHoldSeconds"].isNull()) {
       if (!copyFirebaseInteger(remoteSettings["powerButtonOffHoldSeconds"], 1,
                                30, &value)) {
-        return false;
+        return reject("power-off hold duration is invalid");
       }
       settings.powerButtonOffHoldSeconds = static_cast<uint8_t>(value);
     } else if (!remoteSettings["powerButtonHoldSeconds"].isNull()) {
       if (!copyFirebaseInteger(remoteSettings["powerButtonHoldSeconds"], 1,
                                30, &value)) {
-        return false;
+        return reject("power-button hold duration is invalid");
       }
       settings.powerButtonOffHoldSeconds = static_cast<uint8_t>(value);
     }
     if (!remoteSettings["powerButtonOnHoldSeconds"].isNull()) {
       if (!copyFirebaseInteger(remoteSettings["powerButtonOnHoldSeconds"], 1,
                                30, &value)) {
-        return false;
+        return reject("power-on hold duration is invalid");
       }
       settings.powerButtonOnHoldSeconds = static_cast<uint8_t>(value);
     }
     if (!saveChikoSettings(&settings)) {
-      return false;
+      return reject("could not persist robot settings");
     }
     applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
                            settings.jointMaxAngles);
     applySystemClockSettings();
     notifySystemClockSettingsChanged();
     if (nameChanged) requestWifiSettingsApply();
+    notifyChikoFirebaseStateChanged();
   }
-  return true;
+  return ChikoFirebaseConfigResult::Applied;
 }
 
 bool exportFirebaseConfig(String& output) {

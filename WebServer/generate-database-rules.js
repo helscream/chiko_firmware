@@ -268,6 +268,10 @@ const rules = {rules: {
       playground: {buttons, dpadBindings: bindings, doubleTapBindings},
       actions: {".validate": uniqueItems(true), "$slot": action}, acts: {".validate": uniqueItems(false), "$slot": act},
     },
+    configRevision: {".read": read, "$section": {
+      ".write": allowed,
+      ".validate": "$section.matches(/^(settings|actions|acts|playground)$/) && newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,32}$/)",
+    }},
     firmware: {".read": read,
       channel: {".write": admin, ".validate": "newData.isString() && (newData.val() === 'release' || newData.val() === 'beta')"},
       "$field": {".validate": "$field === 'channel'"},

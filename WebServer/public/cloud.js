@@ -647,14 +647,35 @@
     }
   }
 
+  async function writeConfigRevision(section) {
+    const revision = root.child("configRevision").child(section).push().key;
+    if (!revision) throw new Error("Unable to create a configuration revision.");
+    try {
+      await root.child(`configRevision/${section}`).set(revision);
+    } catch (error) {
+      throw new Error(`The ${section} change was saved, but its robot sync notification failed. The robot will reconcile it automatically. ${error.message}`);
+    }
+  }
+
   async function updateRobotData(operation, payload) {
     const access = await getAccess();
     if (operation === "setConfig") {
       if (access.role !== "admin" || !["settings", "playground/dpadBindings", "playground/buttons"].includes(payload.path))
         throw new Error("Administrator access is required.");
-      await root.child(`config/${payload.path}`).set(payload.value);
+      const section = payload.path === "settings" ? "settings" : "playground";
+      const revision = root.child("configRevision").child(section).push().key;
+      if (!revision) throw new Error("Unable to create a configuration revision.");
+      await root.update({
+        [`config/${payload.path}`]: payload.value,
+        [`configRevision/${section}`]: revision,
+      });
     } else if (operation === "setDoubleTapBindings") {
-      await root.child("config/playground/doubleTapBindings").set(payload.value);
+      const revision = root.child("configRevision/playground").push().key;
+      if (!revision) throw new Error("Unable to create a configuration revision.");
+      await root.update({
+        "config/playground/doubleTapBindings": payload.value,
+        "configRevision/playground": revision,
+      });
     } else if (["putAction", "deleteAction", "putAct", "deleteAct"].includes(operation)) {
       const key = operation.endsWith("Action") ? "actions" : "acts";
       const config = await getConfig();
@@ -675,6 +696,7 @@
           modifiedBy: user.uid,
         };
       });
+      await writeConfigRevision(key);
     } else if (operation === "saveFace" || operation === "deleteFace") {
       const state = await getState();
       if (state.faceStorageVersion !== 1)
@@ -1636,6 +1658,7 @@
           await transact(root.child(`config/actions/${freeActionSlots[index]}`), (current) =>
             current == null ? {...action, createdBy: user.uid} : undefined);
           importedActionNames.push(action.name);
+          await writeConfigRevision("actions");
         }
       } catch (error) {
         const alreadyCopied = [

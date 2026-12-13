@@ -2,6 +2,9 @@
 
 #include "chiko_settings.h"
 #include "chiko_logs.h"
+#include "joint_motion_policy.h"
+
+#include <math.h>
 
 Joint *LFJ, *LLJ, *RFJ, *RLJ;
 Preferences jointOffsets;
@@ -110,6 +113,11 @@ bool setJointOffset(SelectedJoint JN,float offset){
 
 void initialize_joints(Joint *LeftFootJoint, Joint *LeftLegJoint, Joint *RightFootJoint, Joint *RightLegJoint) {
 
+  if (LeftFootJoint == nullptr || LeftLegJoint == nullptr ||
+      RightFootJoint == nullptr || RightLegJoint == nullptr) {
+    chikoLog("JOINT", "Joint initialization requires four valid joint objects.");
+    abort();
+  }
   servoOutputMutex = xSemaphoreCreateMutex();
   if (servoOutputMutex == nullptr) {
     chikoLog("JOINT", "Could not create servo output mutex.");
@@ -197,23 +205,29 @@ void waitTillAllJointsAvailable(void){
   }
 }
 
-bool getJointStatus(Joint *joint) {
-  return joint->isJointBusy;
+bool getJointStatus(const Joint *joint) {
+  return joint != nullptr && joint->isBusy();
 }
 
 bool allJointsStatus(void) {
-  return (getJointStatus(LLJ) | getJointStatus(LFJ) | getJointStatus(RLJ) | getJointStatus(RFJ));
+  return getJointStatus(LLJ) || getJointStatus(LFJ) ||
+         getJointStatus(RLJ) || getJointStatus(RFJ);
 }
 
 bool leftJointsStatus(void) {
-  return (getJointStatus(LLJ) | getJointStatus(LFJ));
+  return getJointStatus(LLJ) || getJointStatus(LFJ);
 }
 
 bool rightJointsStatus(void) {
-  return (getJointStatus(RLJ) | getJointStatus(RFJ));
+  return getJointStatus(RLJ) || getJointStatus(RFJ);
 }
 
 void enable_joints(void) {
+  if (servoOutputMutex == nullptr || LFJ == nullptr || LLJ == nullptr ||
+      RFJ == nullptr || RLJ == nullptr) {
+    chikoLog("JOINT", "Cannot enable joints before initialization.");
+    return;
+  }
   xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
   LFJ->enable_joint();
   delay(100);
@@ -227,6 +241,11 @@ void enable_joints(void) {
 }
 
 void disable_joints(void) {
+  if (servoOutputMutex == nullptr || LFJ == nullptr || LLJ == nullptr ||
+      RFJ == nullptr || RLJ == nullptr) {
+    chikoLog("JOINT", "Cannot disable joints before initialization.");
+    return;
+  }
   xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
   servoOutputsEnabled = false;
   LFJ->disable_joint();
@@ -242,102 +261,153 @@ bool areJointsActive(void){
 }
 
 
-void setAllJointsSpeed(float speed){
-  LLJ->setSpeed(speed);
-  LFJ->setSpeed(speed);
-  RLJ->setSpeed(speed);
-  RFJ->setSpeed(speed);
+void setAllJointsSpeed(float speed) {
+  if (LLJ != nullptr) LLJ->setSpeed(speed);
+  if (LFJ != nullptr) LFJ->setSpeed(speed);
+  if (RLJ != nullptr) RLJ->setSpeed(speed);
+  if (RFJ != nullptr) RFJ->setSpeed(speed);
 }
 
-void setAllJointsBaseSpeed(float BaseSpeed){
-  LLJ->setBaseSpeed(BaseSpeed);
-  LFJ->setBaseSpeed(BaseSpeed);
-  RLJ->setBaseSpeed(BaseSpeed);
-  RFJ->setBaseSpeed(BaseSpeed);
+void setAllJointsBaseSpeed(float BaseSpeed) {
+  if (LLJ != nullptr) LLJ->setBaseSpeed(BaseSpeed);
+  if (LFJ != nullptr) LFJ->setBaseSpeed(BaseSpeed);
+  if (RLJ != nullptr) RLJ->setBaseSpeed(BaseSpeed);
+  if (RFJ != nullptr) RFJ->setBaseSpeed(BaseSpeed);
 }
-
-
-
-void static processJointMovement(void *param) {
-  while (1) {
-    Joint *obj;
-    obj = (Joint *)param;
-    float JA = obj->JointAngle;
-    float JASP = obj->JointAngleSetPoint;
-    if (JA != JASP) {
-      obj->isJointBusy = true;
-    } else {
-      obj->isJointBusy = false;
-    }
-
-    if (obj->JointMovementDuration <= 0) {
-      JA = JASP;
-    } else {
-      obj->JointMovementElapsed += JOINT_UPDATE_RATE / 1000.0f;
-      float progress =
-          obj->JointMovementElapsed / obj->JointMovementDuration;
-      if (progress >= 1.0f) {
-        progress = 1.0f;
-        JA = JASP;
-      } else {
-        const float easeIn =
-            obj->JointEaseInPercent / 100.0f;
-        const float easeOut =
-            obj->JointEaseOutPercent / 100.0f;
-        const float startControl = (1.0f - easeIn) / 3.0f;
-        const float endControl = 1.0f - (1.0f - easeOut) / 3.0f;
-        const float inverse = 1.0f - progress;
-        const float easedProgress =
-            3.0f * inverse * inverse * progress * startControl +
-            3.0f * inverse * progress * progress * endControl +
-            progress * progress * progress;
-        JA = obj->JointMovementStartAngle +
-             obj->JointMovementDistance * easedProgress;
-      }
-    }
-    // Serial.printf("SP: %.2f,\t CA: %.2f\n",JASP,JA);
-    obj->ServoWrite(JA);
-    delay(JOINT_UPDATE_RATE);
-  }
-}
-
 
 void JointSweepTask(void *param) {
-  Joint *obj;
-  obj = (Joint *)param;
-  while (1) {
-    obj->setAngle(-90, obj->JointSpeed);
-    delay(15 + round(1000 * 180 / (obj->JointSpeed)));  // waits 15ms for the servo to reach the position
-    obj->setAngle(90, obj->JointSpeed);
-    delay(15 + round(1000 * 180 / (obj->JointSpeed)));  // waits 15ms for the servo to reach the position
+  Joint *obj = static_cast<Joint *>(param);
+  while (obj->isSweepEnabled()) {
+    obj->setAngleAtSpeed(-90, obj->getSpeed());
+    while (obj->isSweepEnabled() && obj->isBusy()) {
+      vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+    }
+    if (!obj->isSweepEnabled()) break;
+    obj->setAngleAtSpeed(90, obj->getSpeed());
+    while (obj->isSweepEnabled() && obj->isBusy()) {
+      vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+    }
+  }
+  vTaskDelete(nullptr);
+}
+
+void Joint::movementTask(void *param) {
+  Joint *obj = static_cast<Joint *>(param);
+  TickType_t period = pdMS_TO_TICKS(JOINT_UPDATE_RATE);
+  if (period == 0) period = 1;
+  TickType_t lastWake = xTaskGetTickCount();
+  TickType_t previousUpdate = lastWake;
+
+  while (true) {
+    vTaskDelayUntil(&lastWake, period);
+    const TickType_t now = xTaskGetTickCount();
+    float elapsedSeconds =
+        static_cast<float>(now - previousUpdate) * portTICK_PERIOD_MS / 1000.0f;
+    previousUpdate = now;
+    if (elapsedSeconds <= 0) {
+      elapsedSeconds = JOINT_UPDATE_RATE / 1000.0f;
+    } else if (elapsedSeconds > 0.1f) {
+      elapsedSeconds = 0.1f;
+    }
+    obj->advanceMovement(elapsedSeconds);
   }
 }
 
+void Joint::advanceMovement(float elapsedSeconds) {
+  float position;
+  float velocity;
+  float target;
+  float speed;
+  float easeIn;
+  float easeOut;
+  bool immediateWrite;
+  uint32_t commandSequence;
+  portENTER_CRITICAL(&jointOffsetMux);
+  position = JointAngle;
+  velocity = JointCurrentVelocity;
+  target = JointAngleSetPoint;
+  speed = JointSpeed;
+  easeIn = JointEaseInPercent;
+  easeOut = JointEaseOutPercent;
+  immediateWrite = JointImmediateWritePending;
+  commandSequence = JointCommandSequence;
+  portEXIT_CRITICAL(&jointOffsetMux);
+
+  joint_motion::MotionStep step;
+  if (immediateWrite) {
+    step = {target, 0, true};
+  } else {
+    const float baseAcceleration = fmaxf(40.0f, speed * 4.0f);
+    step = joint_motion::advance(position, velocity, target, speed,
+                                 elapsedSeconds, baseAcceleration, easeIn,
+                                 easeOut);
+  }
+
+  portENTER_CRITICAL(&jointOffsetMux);
+  JointAngle = step.position;
+  JointCurrentVelocity = step.velocity;
+  JointMovementElapsed += elapsedSeconds;
+  if (commandSequence == JointCommandSequence) {
+    JointImmediateWritePending = false;
+  }
+  isJointBusy = fabsf(JointAngleSetPoint - JointAngle) > 0.01f ||
+                fabsf(JointCurrentVelocity) > 0.1f;
+  portEXIT_CRITICAL(&jointOffsetMux);
+
+  writeServoOutput(step.position);
+}
 
 void Joint::ServoWrite(float angle) {
-  if (angle > maxAngleDegrees) {
-    angle = maxAngleDegrees;
-  } else if (angle < -maxAngleDegrees) {
-    angle = -maxAngleDegrees;
-  }
-  JointAngle = angle;
+  float maxAngle;
   portENTER_CRITICAL(&jointOffsetMux);
-  const float offset = JointOffset;
+  maxAngle = maxAngleDegrees;
   portEXIT_CRITICAL(&jointOffsetMux);
-  // processJointMovement is the normal runtime owner of this servo's PWM channel.
-  xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
-  if (servoOutputsEnabled) {
-    JointServo.write(JointAngle + 90 + offset);  // Servo Mid point
+  angle = joint_motion::clamp(angle, -maxAngle, maxAngle);
+  bool taskRunning;
+  portENTER_CRITICAL(&jointOffsetMux);
+  JointAngleSetPoint = angle;
+  JointCurrentVelocity = 0;
+  JointMovementStartAngle = JointAngle;
+  JointMovementDistance = angle - JointAngle;
+  JointMovementElapsed = 0;
+  JointMovementDuration = 0;
+  isJointBusy = false;
+  JointImmediateWritePending = true;
+  ++JointCommandSequence;
+  taskRunning = JointMovementTaskHandle != nullptr;
+  if (!taskRunning) {
+    JointAngle = angle;
+    JointImmediateWritePending = false;
   }
-  xSemaphoreGive(servoOutputMutex);
+  portEXIT_CRITICAL(&jointOffsetMux);
+  if (!taskRunning) writeServoOutput(angle);
+}
+
+void Joint::writeServoOutput(float angle) {
+  float offset;
+  portENTER_CRITICAL(&jointOffsetMux);
+  offset = JointOffset;
+  portEXIT_CRITICAL(&jointOffsetMux);
+
+  const float servoAngle = joint_motion::clamp(angle + 90.0f + offset, 0, 180);
+  const uint16_t pulseWidth = static_cast<uint16_t>(
+      lroundf(500.0f + servoAngle * (2000.0f / 180.0f)));
+  if (servoOutputMutex != nullptr) {
+    xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
+  }
+  if (servoOutputsEnabled) {
+    JointServo.writeMicroseconds(pulseWidth);
+  }
+  if (servoOutputMutex != nullptr) {
+    xSemaphoreGive(servoOutputMutex);
+  }
 }
 /*
     Set the Joint to zero position
     */
 void Joint::setToZero(void) {
-  JointAngle = 0;
   Serial.println("setToZero: ServoWrite begin");
-  ServoWrite(JointAngle);
+  ServoWrite(0);
   Serial.println("setToZero: ServoWrite returned");
 }
 
@@ -358,16 +428,20 @@ void Joint::enable_joint(void){
     */
 void Joint::init_joint(int JointPort, float speed, float offset, bool startTask) {
   setSpeed(speed);
+  portENTER_CRITICAL(&jointOffsetMux);
   JointOffset = offset;
   JointAngle = 0;
   JointAngleSetPoint = 0;
+  JointCurrentVelocity = 0;
+  JointImmediateWritePending = false;
   isJointBusy = false;
+  portEXIT_CRITICAL(&jointOffsetMux);
 
   Serial.printf("init_joint GPIO %d: setting PWM frequency\n", JointPort);
   Serial.printf("init_joint GPIO %d: attaching servo\n", JointPort);
   xSemaphoreTake(servoOutputMutex, portMAX_DELAY);
   JointServo.setFrequency(50);            // standard 50 hz servo
-  JointServo.setResolution(10);           // 10 bit resolution
+  JointServo.setResolution(16);           // retain fractional servo positions
   JointServo.attach(JointPort, 0); // attaches the servo on pin to the servo object
   xSemaphoreGive(servoOutputMutex);
   Serial.printf("init_joint GPIO %d: servo attach returned\n", JointPort);
@@ -376,31 +450,38 @@ void Joint::init_joint(int JointPort, float speed, float offset, bool startTask)
 }
 
 void Joint::startMovementTask(int JointPort) {
-  // For unique task names
   char taskName[24];
-  sprintf(taskName,"Joint Movement Task:%d",JointPort);
-  // Creating indipendent tasks
+  snprintf(taskName, sizeof(taskName), "Joint Movement Task:%d", JointPort);
+  portENTER_CRITICAL(&jointOffsetMux);
+  const bool taskAlreadyRunning = JointMovementTaskHandle != nullptr;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  if (taskAlreadyRunning) return;
+
   Serial.printf("init_joint GPIO %d: creating movement task\n", JointPort);
   const BaseType_t taskResult =
-      xTaskCreate(processJointMovement, taskName, 5000, this, JOINT_TASK_PRIORITY, NULL);
+      xTaskCreate(movementTask, taskName, 5000, this, JOINT_TASK_PRIORITY,
+                  &JointMovementTaskHandle);
   Serial.printf("init_joint GPIO %d: task creation %s (result %d)\n", JointPort,
                 taskResult == pdPASS ? "succeeded" : "failed", static_cast<int>(taskResult));
+  if (taskResult != pdPASS) {
+    JointMovementTaskHandle = nullptr;
+    chikoLog("JOINT", "Could not create joint movement task.");
+  }
 }
 
 /*
         Make a fastest moment of the joint by making a step change in the joint angle
     */
 void Joint::stepAngle(DIRECTION direction) {
+  float currentAngle;
+  portENTER_CRITICAL(&jointOffsetMux);
+  currentAngle = JointAngle;
+  portEXIT_CRITICAL(&jointOffsetMux);
   float nextAngle;
   if (direction == POSITIVE) {  // Positive Direction
-    nextAngle = JointAngle + STEP_ANGLE;
+    nextAngle = currentAngle + STEP_ANGLE;
   } else {  // Negative Direction
-    nextAngle = JointAngle - STEP_ANGLE;
-  }
-  if (nextAngle > maxAngleDegrees) {
-    nextAngle = maxAngleDegrees;
-  } else if (nextAngle < -maxAngleDegrees) {
-    nextAngle = -maxAngleDegrees;
+    nextAngle = currentAngle - STEP_ANGLE;
   }
   ServoWrite(nextAngle);
 }
@@ -409,19 +490,53 @@ void Joint::stepAngle(DIRECTION direction) {
         Read the current joint angle
     */
 int Joint::getAngle() {
-  return JointAngle;
+  portENTER_CRITICAL(&jointOffsetMux);
+  const int angle = static_cast<int>(JointAngle);
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return angle;
+}
+
+bool Joint::isBusy(void) const {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const bool busy = isJointBusy;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return busy;
+}
+
+bool Joint::isSweepEnabled(void) const {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const bool enabled = enableSweep;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return enabled;
 }
 
 /*
       Toggle ON/OFF the joint sweep from 90 <-> -90 degrees
       */
 void Joint::toggleJointSweep(void) {
-  enableSweep = !enableSweep;
-  if (enableSweep) {
-    // Serial.println("Starting Task");
-    xTaskCreate(JointSweepTask, "Joint Sweep", 4096, this, JOINT_TASK_PRIORITY, &JointSweepTaskHandle);
-  } else {
-    vTaskDelete(JointSweepTaskHandle);
+  bool startSweep;
+  TaskHandle_t taskToDelete = nullptr;
+  portENTER_CRITICAL(&jointOffsetMux);
+  startSweep = !enableSweep;
+  enableSweep = startSweep;
+  if (!startSweep) {
+    taskToDelete = JointSweepTaskHandle;
+    JointSweepTaskHandle = nullptr;
+  }
+  portEXIT_CRITICAL(&jointOffsetMux);
+
+  if (startSweep) {
+    const BaseType_t result =
+        xTaskCreate(JointSweepTask, "Joint Sweep", 4096, this,
+                    JOINT_TASK_PRIORITY, &JointSweepTaskHandle);
+    if (result != pdPASS) {
+      portENTER_CRITICAL(&jointOffsetMux);
+      enableSweep = false;
+      portEXIT_CRITICAL(&jointOffsetMux);
+      chikoLog("JOINT", "Could not create joint sweep task.");
+    }
+  } else if (taskToDelete != nullptr) {
+    vTaskDelete(taskToDelete);
   }
 }
 
@@ -429,7 +544,10 @@ void Joint::toggleJointSweep(void) {
       Start joint sweep 90 <-> -90 degrees
       */
 void Joint::startJointSweep(bool bindKey) {
-  if (bindKey != enableSweep) {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const bool sweepEnabled = enableSweep;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  if (bindKey != sweepEnabled) {
     toggleJointSweep();
   }
 }
@@ -439,38 +557,60 @@ void Joint::startJointSweep(bool bindKey) {
     */
 void Joint::setAngle(float angle, int percentageSpeed, bool enable,
                      uint8_t easeInPercent, uint8_t easeOutPercent) {
-  if (enable) {
-    if (angle > maxAngleDegrees) {
-      angle = maxAngleDegrees;
-    } else if (angle < -maxAngleDegrees) {
-      angle = -maxAngleDegrees;
-    }
-    if (percentageSpeed < 1) {
-      percentageSpeed = 1;
-    } else if (percentageSpeed > 100) {
-      percentageSpeed = 100;
-    }
-    JointAngleSetPoint = angle;
-    const float baseSpeed = getBaseSpeed();
-    const float maximumSpeed =
-        baseSpeed < maxSpeedDegreesPerSecond
-            ? baseSpeed
-            : static_cast<float>(maxSpeedDegreesPerSecond);
-    JointSpeed = static_cast<float>(percentageSpeed) * maximumSpeed / 100.0f;
+  if (!enable) return;
+  percentageSpeed = percentageSpeed < 1 ? 1 :
+      (percentageSpeed > 100 ? 100 : percentageSpeed);
+  const float speed =
+      static_cast<float>(percentageSpeed) *
+      maximumSpeedDegreesPerSecond() / 100.0f;
+  setAngleAtSpeed(angle, speed, easeInPercent, easeOutPercent);
+}
+
+float Joint::maximumSpeedDegreesPerSecond(void) {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float baseSpeed = JointBaseSpeed;
+  const float speedLimit = maxSpeedDegreesPerSecond;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return fmaxf(0, fminf(baseSpeed, speedLimit));
+}
+
+void Joint::setAngleAtSpeed(float angle, float speedDegreesPerSecond,
+                            uint8_t easeInPercent,
+                            uint8_t easeOutPercent) {
+  portENTER_CRITICAL(&jointOffsetMux);
+  angle = joint_motion::clamp(angle, -maxAngleDegrees, maxAngleDegrees);
+  const float maxSpeed = fminf(JointBaseSpeed, maxSpeedDegreesPerSecond);
+  if (speedDegreesPerSecond <= 0 || maxSpeed <= 0) {
+    angle = JointAngle;
+    speedDegreesPerSecond = 0;
+  } else {
+    speedDegreesPerSecond =
+        joint_motion::clamp(speedDegreesPerSecond, 0.0f, maxSpeed);
+    if (speedDegreesPerSecond <= 0) angle = JointAngle;
+  }
+  const bool targetChanged = fabsf(angle - JointAngleSetPoint) > 0.001f;
+  if (targetChanged) {
     JointMovementStartAngle = JointAngle;
     JointMovementDistance = angle - JointAngle;
     JointMovementElapsed = 0;
-    JointMovementDuration =
-        JointSpeed > 0 ? abs(JointMovementDistance) / JointSpeed : 0;
-    JointEaseInPercent = easeInPercent > 100 ? 100 : easeInPercent;
-    JointEaseOutPercent = easeOutPercent > 100 ? 100 : easeOutPercent;
-    isJointBusy = true ;
   }
+  JointAngleSetPoint = angle;
+  JointSpeed = speedDegreesPerSecond;
+  JointMovementDuration = JointSpeed > 0
+      ? fabsf(JointAngleSetPoint - JointAngle) / JointSpeed
+      : 0;
+  JointEaseInPercent = easeInPercent > 100 ? 100 : easeInPercent;
+  JointEaseOutPercent = easeOutPercent > 100 ? 100 : easeOutPercent;
+  JointImmediateWritePending = false;
+  ++JointCommandSequence;
+  isJointBusy = fabsf(JointAngleSetPoint - JointAngle) > 0.01f ||
+                fabsf(JointCurrentVelocity) > 0.1f;
+  portEXIT_CRITICAL(&jointOffsetMux);
 }
 
 void Joint::setMotionLimits(uint8_t maxAngle,
                             uint16_t speedLimitDegreesPerSecond) {
-  maxAngleDegrees = maxAngle > 90 ? 90 : maxAngle;
+  const uint8_t boundedMaxAngle = maxAngle > 90 ? 90 : maxAngle;
   if (speedLimitDegreesPerSecond <
       MIN_JOINT_SPEED_DEGREES_PER_SECOND) {
     speedLimitDegreesPerSecond =
@@ -479,6 +619,9 @@ void Joint::setMotionLimits(uint8_t maxAngle,
              MAX_JOINT_SPEED_DEGREES_PER_SECOND) {
     speedLimitDegreesPerSecond = MAX_JOINT_SPEED_DEGREES_PER_SECOND;
   }
+  float currentSpeed;
+  portENTER_CRITICAL(&jointOffsetMux);
+  maxAngleDegrees = boundedMaxAngle;
   maxSpeedDegreesPerSecond = speedLimitDegreesPerSecond;
   if (JointAngle > maxAngleDegrees) {
     JointAngle = maxAngleDegrees;
@@ -490,43 +633,61 @@ void Joint::setMotionLimits(uint8_t maxAngle,
   } else if (JointAngleSetPoint < -maxAngleDegrees) {
     JointAngleSetPoint = -maxAngleDegrees;
   }
-  setSpeed(JointSpeed);
+  currentSpeed = JointSpeed;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  setSpeed(currentSpeed);
 }
 
 /*
     Set joint speed
     */
 void Joint::setSpeed(float speed) {
-  const float baseSpeed = getBaseSpeed();
-  const float maximumSpeed =
-      baseSpeed < maxSpeedDegreesPerSecond
-          ? baseSpeed
-          : static_cast<float>(maxSpeedDegreesPerSecond);
-  if (speed < 0) {
-    speed = 0;
-  } else if (speed > maximumSpeed) {
-    speed = maximumSpeed;
-  }
+  const float maximumSpeed = maximumSpeedDegreesPerSecond();
+  speed = joint_motion::clamp(speed, 0, maximumSpeed);
+  portENTER_CRITICAL(&jointOffsetMux);
   JointSpeed = speed;
+  if (speed == 0) {
+    JointAngleSetPoint = JointAngle;
+    JointCurrentVelocity = 0;
+    JointMovementStartAngle = JointAngle;
+    JointMovementDistance = 0;
+    JointMovementElapsed = 0;
+    JointMovementDuration = 0;
+    JointImmediateWritePending = false;
+    isJointBusy = false;
+    ++JointCommandSequence;
+  }
+  portEXIT_CRITICAL(&jointOffsetMux);
 }
 
-float Joint::getSpeed(void){
-  return JointSpeed;
+float Joint::getSpeed(void) {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float speed = JointSpeed;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return speed;
 }
 
-void Joint::setBaseSpeed(float BaseSpeed){
+void Joint::setBaseSpeed(float BaseSpeed) {
+  BaseSpeed = joint_motion::clamp(
+      BaseSpeed, 0, MAX_JOINT_SPEED_DEGREES_PER_SECOND);
+  portENTER_CRITICAL(&jointOffsetMux);
   JointBaseSpeed = BaseSpeed;
-  setSpeed(JointSpeed);
+  const float currentSpeed = JointSpeed;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  setSpeed(currentSpeed);
 }
 
-float Joint::getBaseSpeed(void){
-  return JointBaseSpeed;
+float Joint::getBaseSpeed(void) {
+  portENTER_CRITICAL(&jointOffsetMux);
+  const float baseSpeed = JointBaseSpeed;
+  portEXIT_CRITICAL(&jointOffsetMux);
+  return baseSpeed;
 }
 
 void Joint::attachInput(float JoyStickInput) {
-  setAngle(JoyStickInput * 90, JointSpeed, true);
+  setAngleAtSpeed(JoyStickInput * 90, getSpeed());
 }
 
 void Joint::attachInput(bool ButtonInput) {
-  setAngle(ButtonInput * 90, JointSpeed, true);
+  setAngleAtSpeed(ButtonInput * 90, getSpeed());
 }

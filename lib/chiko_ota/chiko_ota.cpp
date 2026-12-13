@@ -64,10 +64,13 @@ void setUpdateStatus(const char* phase, uint8_t progress, bool active,
 
 bool fetchManifest(const char* channel, JsonDocument& manifest,
                    char* error, size_t errorCapacity) {
+  if (!isChikoFirebaseTlsTimeValid()) {
+    snprintf(error, errorCapacity, "Waiting for system time before HTTPS.");
+    return false;
+  }
   char url[128];
   snprintf(url, sizeof(url), "%s/%s/manifest.json", FIRMWARE_BASE_URL, channel);
-  WiFiClientSecure client;
-  client.setCACert(getChikoFirebaseRootCa());
+  ChikoSecureClient client;
   HTTPClient http;
   if (!http.begin(client, url)) {
     snprintf(error, errorCapacity, "Could not start secure manifest request.");
@@ -139,6 +142,10 @@ bool validateManifest(JsonDocument& manifest, const char* channel,
 bool downloadAndInstall(const char* channel, const char* version,
                         uint32_t imageSize, const char* expectedSha256,
                         char* error, size_t errorCapacity) {
+  if (!isChikoFirebaseTlsTimeValid()) {
+    snprintf(error, errorCapacity, "Waiting for system time before HTTPS.");
+    return false;
+  }
   const esp_partition_t* targetPartition =
       esp_ota_get_next_update_partition(nullptr);
   if (targetPartition == nullptr ||
@@ -152,8 +159,7 @@ bool downloadAndInstall(const char* channel, const char* version,
   char url[160];
   snprintf(url, sizeof(url), "%s/%s/%s.bin", FIRMWARE_BASE_URL, channel,
            version);
-  WiFiClientSecure client;
-  client.setCACert(getChikoFirebaseRootCa());
+  ChikoSecureClient client;
   HTTPClient http;
   if (!http.begin(client, url)) {
     snprintf(error, errorCapacity, "Could not start secure firmware download.");

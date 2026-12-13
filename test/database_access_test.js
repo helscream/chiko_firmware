@@ -36,6 +36,11 @@ test("database rules enforce robot roles and device compatibility", {skip: !host
   for (const uid of ["owner", "admin", "member", robot])
     assert.equal(await request(`robots/${robot}/config`, uid, "GET", undefined, uid === robot), 200);
   assert.equal(await request(`robots/${robot}/config`, "outsider"), 401);
+  for (const uid of ["owner", "admin", "member", robot])
+    assert.equal(await request(`robots/${robot}/configRevision`, uid, "GET", undefined, uid === robot), 200);
+  assert.equal(await request(`robots/${robot}/configRevision/settings`, "member", "PUT", "revision_1"), 200);
+  assert.equal(await request(`robots/${robot}/configRevision/unknown`, "member", "PUT", "revision_2"), 401);
+  assert.equal(await request(`robots/${robot}/configRevision/settings`, "outsider", "PUT", "revision_3"), 401);
   for (const uid of ["owner", "admin", "member"])
     assert.equal(await request(`robots/${robot}/config/settings`, uid, "PUT", {x: 2}), 401);
   assert.equal(await request(`robots/${robot}/faceData/slot0`, "member", "PUT", {frame0: "abc"}), 401);
