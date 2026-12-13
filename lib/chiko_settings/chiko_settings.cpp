@@ -123,10 +123,6 @@ void makeDefaultSettings(ChikoSettings* settings) {
   snprintf(settings->robotName, sizeof(settings->robotName), "%s", "CHIKO_AP");
   snprintf(settings->apPassword, sizeof(settings->apPassword), "%s",
            "chiko_password");
-  snprintf(settings->stationSsid, sizeof(settings->stationSsid), "%s",
-           wifi_SSID);
-  snprintf(settings->stationPassword, sizeof(settings->stationPassword), "%s",
-           wifi_PASS);
   settings->timezoneOffsetMinutes =
       static_cast<int16_t>(GMT_OFFSET_SEC / 60);
   settings->daylightOffsetMinutes =
@@ -135,7 +131,7 @@ void makeDefaultSettings(ChikoSettings* settings) {
   settings->maxJointSpeedDegreesPerSecond =
       DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND;
   memset(settings->jointMaxAngles, 90, sizeof(settings->jointMaxAngles));
-  settings->wifiBootMode = CHIKO_WIFI_BOOT_STATION;
+  settings->wifiBootMode = CHIKO_WIFI_BOOT_ACCESS_POINT;
   settings->captivePortalEnabled = 1;
   settings->powerButtonStopEnabled = 1;
   settings->powerButtonSleepEnabled = 1;
@@ -203,7 +199,7 @@ bool isValidSettings(const ChikoSettings& settings) {
       boundedLength(settings.stationSsid, sizeof(settings.stationSsid));
   if (!isValidRobotName(settings.robotName) ||
       !isValidPassword(settings.apPassword, sizeof(settings.apPassword), true) ||
-      ssidLength == 0 || ssidLength >= sizeof(settings.stationSsid) ||
+      ssidLength >= sizeof(settings.stationSsid) ||
       !isValidPassword(settings.stationPassword,
                        sizeof(settings.stationPassword), true) ||
       settings.timezoneOffsetMinutes < -720 ||

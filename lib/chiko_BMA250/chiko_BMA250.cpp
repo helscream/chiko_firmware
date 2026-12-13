@@ -304,8 +304,8 @@ void BMA250::initialize(void) {
   // Map the interrupt to INT1
   writeRegister(BMA250_REG_INT_MAP_0, B00010000); // Mapped for double tap
   
-  // Start the double tap task
-  xTaskCreate(DoubleTapTask,"Double Tap Task",2048,this,1,NULL);
+  // Gesture callbacks may hold nested action and Act collections on this stack.
+  xTaskCreate(DoubleTapTask, "Double Tap Task", 8192, this, 1, NULL);
 }
   
 

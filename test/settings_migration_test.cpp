@@ -112,6 +112,10 @@ int main() {
   storedSettings.clear();
   assert(initializeChikoSettings());
   assert(getChikoSettings(&settings));
+  assert(settings.stationSsid[0] == '\0');
+  assert(settings.stationPassword[0] == '\0');
+  assert(settings.wifiBootMode == CHIKO_WIFI_BOOT_ACCESS_POINT);
+  assert(saveChikoSettings(&settings));
   assert(settings.powerButtonOffHoldSeconds == 3);
   assert(settings.powerButtonOnHoldSeconds == 1);
   std::strcpy(settings.robotName, "Custom Robot");
