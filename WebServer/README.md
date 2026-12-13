@@ -5,8 +5,6 @@ Authentication and Realtime Database directly; the ESP32 is a Firebase client
 and does not expose a robot-control HTTP server. The ESP32 retains a small
 access-point page at `/` solely for entering Wi-Fi credentials when it cannot
 connect to a configured network.
-The older pages under `lib/chiko_wifi/web_pages/` are not served or included
-in the firmware; the hosted pages in `public/` are the active dashboard.
 The dashboard adapts to phone, tablet, and desktop widths and automatically
 follows the device's light or dark appearance setting.
 The public landing page is at `/`; use **Open dashboard** to sign in and

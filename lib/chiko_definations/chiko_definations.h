@@ -6,12 +6,6 @@
 #define CHIKO_NAME      "CHIKO"
 
 
-const char wifi_SSID[] = "Bubblegum";
-const char wifi_PASS[] = "1234567890";
-
-
-
-
 #define LED_PIN                 17
 #define CHARGE_INDICATOR_PIN    16
 
@@ -28,14 +22,6 @@ const char wifi_PASS[] = "1234567890";
 #define GMT_OFFSET_SEC          3600L // +1h
 #define DAY_LIGHT_OFFSET_SEC    3600 // One hour
 
-
-enum LEDStates {
-  LED_OFF,
-  LED_ON_SOLID,
-  LED_DOUBLE_BLINK_FADE,
-  LED_SINGLE_BLINK_FADE,
-  LED_BREATHING
-};
 
 enum EyeDirection {
     LOOK_STRAIGHT,

@@ -6,8 +6,6 @@ const vm = require("node:vm");
 
 const publicDir = path.join(__dirname, "..", "WebServer", "public");
 const actionsPage = fs.readFileSync(path.join(publicDir, "actions.html"), "utf8");
-const embeddedActionsPage = fs.readFileSync(
-  path.join(__dirname, "..", "lib", "chiko_wifi", "web_pages", "actions.html"), "utf8");
 const remotePage = fs.readFileSync(path.join(publicDir, "remote.html"), "utf8");
 const cloud = fs.readFileSync(path.join(publicDir, "cloud.js"), "utf8");
 const defaultBindings = Array.from({length: 6}, () => ({type: 0, target: ""}));
@@ -27,10 +25,8 @@ test("Playground exposes Actions, Acts, Faces, and built-in defaults for all sen
 });
 
 test("Action editor keeps its enable toggle tied to Playground assignments", () => {
-  for (const page of [actionsPage, embeddedActionsPage]) {
-    assert.match(page, /id="doubleTapEnabled"/);
-    assert.match(page, /Assign this Action to a sensor face in Playground/);
-  }
+  assert.match(actionsPage, /id="doubleTapEnabled"/);
+  assert.match(actionsPage, /Assign this Action to a sensor face in Playground/);
   assert.match(actionsPage,
     /gestureEnabled:document\.getElementById\("doubleTapEnabled"\)\.checked\?"1":"0"/);
 });
