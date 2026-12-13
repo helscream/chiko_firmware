@@ -99,10 +99,12 @@ const playgroundConfig = "newData.parent().parent().parent()";
 const namedTarget = (collection, property) => `(${[0, 1, 2, 3, 4, 5].map((n) =>
   `${playgroundConfig}.child('${collection}/${n}/name').val() === newData.child('${property}').val()`).join(" || ")})`;
 const buttons = {
+  ".write": admin,
   ".validate": "newData.hasChildren(['0','1','2']) && !newData.child('3').exists()",
   "$n": {".validate": `$n.matches(/^[0-2]$/) && newData.child('label').isString() && newData.child('label').val().length > 0 && newData.child('label').val().length <= 24 && ${number("type", 0, 3)} && ${number("eyeTarget", 0, 7)} && (newData.child('type').val() !== 1 || ${namedTarget("actions", "actionName")}) && (newData.child('type').val() !== 3 || ${namedTarget("acts", "actName")})`},
 };
 const bindings = {
+  ".write": admin,
   ".validate": "newData.hasChildren(['0','1','2','3']) && !newData.child('4').exists()",
   "$n": {".validate": `$n.matches(/^[0-3]$/) && ${number("type", 0, 3)} && newData.child('type').val() !== 2 && (newData.child('type').val() !== 1 || ${namedTarget("actions", "actionName")}) && (newData.child('type').val() !== 3 || ${namedTarget("acts", "actionName")})`},
 };
@@ -116,6 +118,8 @@ const doubleTapBindings = {
   ".validate": "newData.hasChildren(['0','1','2','3','4','5']) && !newData.child('6').exists()",
   "$face": {
     ".validate": `$face.matches(/^[0-5]$/) && newData.hasChildren(['type']) && ${number("type", 0, 3)} && ((newData.child('type').val() === 0 && (!newData.child('target').exists() || newData.child('target').val() === '')) || (newData.child('type').val() === 1 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActionExists}) || (newData.child('type').val() === 2 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActExists}) || (newData.child('type').val() === 3 && ${number("target", 0, 5)} && ${doubleTapFaceExists}))`,
+    "type": {".validate": "newData.isNumber()"},
+    "target": {".validate": "newData.isString() || newData.isNumber()"},
     "$other": {".validate": "false"},
   },
 };
@@ -247,8 +251,7 @@ const rules = {rules: {
     config: {".read": read, ".write": `${device} && !data.exists()`,
       collectionsVersion: {".write": `${admin} && newData.val() === 1 && ${robot}.child('state').child('collectionsVersion').val() === 1`},
       settings: {".write": admin, ".validate": settings},
-      playground: {".write": admin, buttons, dpadBindings: bindings,
-        doubleTapBindings},
+      playground: {buttons, dpadBindings: bindings, doubleTapBindings},
       actions: {".validate": uniqueItems(true), "$slot": action}, acts: {".validate": uniqueItems(false), "$slot": act},
     },
     firmware: {".read": read,

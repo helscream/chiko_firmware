@@ -235,6 +235,30 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   assert.equal((await request(`${p}/config/actions/1`, member, "PUT", action)).status, 401);
 });
 
+test("a member can migrate double-tap bindings before editing an action", {skip: !host}, async () => {
+  await loadDatabaseRules(host, namespace);
+  const robot = "actionedit01234567890123";
+  const p = `robots/${robot}`;
+  const seed = await fetch(`http://${host}/${p}.json?ns=${namespace}`, {
+    method: "PUT", headers: {Authorization: "Bearer owner", "Content-Type": "application/json"},
+    body: JSON.stringify({
+      ownerUid: "owner", deviceUid: robot,
+      members: {member: {role: "member"}},
+      state: {collectionsVersion: 1},
+      config: {
+        collectionsVersion: 1,
+        actions: [{name: "Mine", gestureFace: -1, createdBy: "member"}],
+      },
+    }),
+  });
+  assert.equal(seed.status, 200);
+  const bindings = Array.from({length: 6}, () => ({type: 0, target: ""}));
+  assert.equal((await request(`${p}/config/playground/doubleTapBindings`,
+    token("member"), "PUT", bindings)).status, 200);
+  assert.equal((await request(`${p}/config/actions/0`, token("member"), "PUT",
+    {name: "Mine", gestureFace: -1, createdBy: "member", modifiedBy: "member"})).status, 200);
+});
+
 test("a new robot can initialize existing local actions and Acts", {skip: !host}, async () => {
   await loadDatabaseRules(host, namespace);
   const id = "initialrobot0123456789012";
