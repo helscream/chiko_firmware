@@ -570,18 +570,46 @@
     return validateFirmwareManifest(await response.json(), channel);
   }
 
-  async function checkFirmwareUpdate(state, preferredChannel) {
+  async function fetchFirmwareCatalog(channel) {
+    const url = new URL(`/firmware/${channel}/catalog.json`, window.location.origin);
+    url.searchParams.set("check", Date.now().toString());
+    const response = await nativeFetch(url, {cache: "no-store"});
+    if (response.status === 404) {
+      const latest = await fetchFirmwareManifest(channel);
+      return latest ? [latest] : [];
+    }
+    if (!response.ok) throw new Error(`Could not load ${channel} firmware catalog.`);
+    const catalog = await response.json();
+    if (!catalog || catalog.target !== "chiko_main" ||
+        catalog.channel !== channel || !Array.isArray(catalog.versions) ||
+        catalog.versions.length < 1 || catalog.versions.length > 3) {
+      throw new Error("Firmware catalog is invalid.");
+    }
+    const versions = catalog.versions.map((manifest) =>
+      validateFirmwareManifest(manifest, channel));
+    if (new Set(versions.map((manifest) => manifest.version)).size !== versions.length) {
+      throw new Error("Firmware catalog contains duplicate versions.");
+    }
+    return versions;
+  }
+
+  async function getFirmwareCatalog(preferredChannel) {
+    if (!firmwareChannels.includes(preferredChannel))
+      throw new Error("Firmware update channel setting is invalid.");
     const channels = preferredChannel === "beta"
       ? ["release", "beta"] : ["release"];
-    const manifests = (await Promise.all(channels.map(fetchFirmwareManifest)))
-      .filter(Boolean);
+    const catalogs = await Promise.all(channels.map(fetchFirmwareCatalog));
+    return catalogs.flat().sort((left, right) =>
+      right.version.slice(1).localeCompare(left.version.slice(1)) ||
+      (left.channel === "release" ? -1 : 1));
+  }
+
+  async function checkFirmwareUpdate(state, preferredChannel) {
+    const manifests = await getFirmwareCatalog(preferredChannel);
     if (manifests.length === 0)
       throw new Error("No firmware release has been published for this channel.");
 
-    manifests.sort((left, right) =>
-      left.version.slice(1).localeCompare(right.version.slice(1)) ||
-      (left.channel === "release" ? 1 : -1));
-    const latest = manifests[manifests.length - 1];
+    const latest = manifests[0];
     const currentVersion = typeof state.firmwareVersion === "string"
       ? state.firmwareVersion : "unavailable";
     const currentMatch = /^[abr][0-9]{12}$/.exec(currentVersion);
@@ -593,6 +621,7 @@
       available: updateAvailable,
       manifest: updateAvailable ? latest : null,
       latestVersion: latest.version,
+      versions: manifests,
     };
   }
 
@@ -1840,6 +1869,7 @@
           channel,
           isAdmin: access.role === "admin",
           otaSupported: state.otaSupported === 1,
+          otaCatalogSupported: state.otaCatalogSupported === 1,
           firmwareVersion: typeof state.firmwareVersion === "string"
             ? state.firmwareVersion : "unavailable",
           firmwareUpdate: state.firmwareUpdate || {},
@@ -1873,18 +1903,21 @@
         const channel = storedChannel || "release";
         if (!firmwareChannels.includes(channel))
           throw new Error("Firmware update channel setting is invalid.");
-        const update = await checkFirmwareUpdate(state, channel);
-        if (!update.available || !update.manifest ||
-            form.channel !== update.manifest.channel ||
-            form.version !== update.manifest.version) {
-          throw new Error("The available firmware changed. Check for updates again.");
-        }
+        const versions = await getFirmwareCatalog(channel);
+        const selected = versions.find((manifest) =>
+          manifest.channel === form.channel && manifest.version === form.version);
+        if (!selected)
+          throw new Error("That firmware version is no longer available. Check the catalog again.");
+        if (state.otaCatalogSupported !== 1 &&
+            (versions[0].channel !== selected.channel ||
+             versions[0].version !== selected.version))
+          throw new Error("Update the robot firmware before selecting a historical version.");
         await sendCommand({
           type: "updateFirmware",
-          channel: update.manifest.channel,
-          version: update.manifest.version,
+          channel: selected.channel,
+          version: selected.version,
         }, 45000, ticket);
-        return jsonResponse({ok: true, ...update}, 202);
+        return jsonResponse({ok: true, manifest: selected}, 202);
       }
       if (path === "/api/device/power-off" && method === "POST") {
         await requireAdminOnlineRobot();

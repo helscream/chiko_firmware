@@ -23,6 +23,7 @@ constexpr uint32_t MAX_MANIFEST_SIZE = 1024;
 constexpr uint32_t MAX_FIRMWARE_SIZE = 0x330000;
 constexpr size_t DOWNLOAD_CHUNK_SIZE = 4096;
 constexpr uint32_t DOWNLOAD_IDLE_TIMEOUT_MS = 30000;
+constexpr uint32_t DOWNLOAD_REPORT_INTERVAL_MS = 10000;
 portMUX_TYPE updateStatusMux = portMUX_INITIALIZER_UNLOCKED;
 ChikoFirmwareUpdateStatus updateStatus = {"idle", 0, "", "", "", false};
 char requestedChannel[8] = {};
@@ -62,14 +63,16 @@ void setUpdateStatus(const char* phase, uint8_t progress, bool active,
   if (shouldPublish) notifyChikoFirebaseStateChanged();
 }
 
-bool fetchManifest(const char* channel, JsonDocument& manifest,
+bool fetchManifest(const char* channel, const char* version,
+                   JsonDocument& manifest,
                    char* error, size_t errorCapacity) {
   if (!isChikoFirebaseTlsTimeValid()) {
     snprintf(error, errorCapacity, "Waiting for system time before HTTPS.");
     return false;
   }
   char url[128];
-  snprintf(url, sizeof(url), "%s/%s/manifest.json", FIRMWARE_BASE_URL, channel);
+  snprintf(url, sizeof(url), "%s/%s/versions/%s.json", FIRMWARE_BASE_URL,
+           channel, version);
   ChikoSecureClient client;
   HTTPClient http;
   if (!http.begin(client, url)) {
@@ -156,12 +159,21 @@ bool downloadAndInstall(const char* channel, const char* version,
     return false;
   }
 
+  if (!Update.begin(imageSize, U_FLASH)) {
+    chikoLog(LOG_TAG, "Could not allocate OTA write buffer; heap %u, largest %u.",
+             static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    snprintf(error, errorCapacity, "Could not prepare the OTA partition.");
+    return false;
+  }
+
   char url[160];
   snprintf(url, sizeof(url), "%s/%s/%s.bin", FIRMWARE_BASE_URL, channel,
            version);
   ChikoSecureClient client;
   HTTPClient http;
   if (!http.begin(client, url)) {
+    Update.abort();
     snprintf(error, errorCapacity, "Could not start secure firmware download.");
     return false;
   }
@@ -172,12 +184,8 @@ bool downloadAndInstall(const char* channel, const char* version,
   if (responseCode != 200 || responseSize < 0 ||
       static_cast<uint32_t>(responseSize) != imageSize) {
     http.end();
+    Update.abort();
     snprintf(error, errorCapacity, "Firmware download size did not match.");
-    return false;
-  }
-  if (!Update.begin(imageSize, U_FLASH)) {
-    http.end();
-    snprintf(error, errorCapacity, "Could not prepare the OTA partition.");
     return false;
   }
 
@@ -202,7 +210,9 @@ bool downloadAndInstall(const char* channel, const char* version,
   }
   uint8_t buffer[DOWNLOAD_CHUNK_SIZE];
   uint32_t downloaded = 0;
-  uint32_t lastProgressAt = millis();
+  const uint32_t downloadStartedAt = millis();
+  uint32_t lastProgressAt = downloadStartedAt;
+  uint32_t lastReportAt = downloadStartedAt;
   while (downloaded < imageSize) {
     if (WiFi.status() != WL_CONNECTED) {
       snprintf(error, errorCapacity, "Wi-Fi disconnected during firmware download.");
@@ -217,16 +227,26 @@ bool downloadAndInstall(const char* channel, const char* version,
         abortDownload();
         return false;
       }
-      vTaskDelay(pdMS_TO_TICKS(5));
+      vTaskDelay(pdMS_TO_TICKS(1));
       continue;
     }
     size_t chunkSize = static_cast<size_t>(available);
     if (chunkSize > sizeof(buffer)) chunkSize = sizeof(buffer);
     if (chunkSize > imageSize - downloaded)
       chunkSize = imageSize - downloaded;
-    const size_t bytesRead = stream->readBytes(buffer, chunkSize);
-    if (bytesRead == 0 ||
-        Update.write(buffer, bytesRead) != bytesRead ||
+    const int readResult = stream->read(buffer, chunkSize);
+    if (readResult <= 0) {
+      if (!stream->connected() ||
+          millis() - lastProgressAt > DOWNLOAD_IDLE_TIMEOUT_MS) {
+        snprintf(error, errorCapacity, "Firmware download stopped unexpectedly.");
+        abortDownload();
+        return false;
+      }
+      vTaskDelay(pdMS_TO_TICKS(1));
+      continue;
+    }
+    const size_t bytesRead = static_cast<size_t>(readResult);
+    if (Update.write(buffer, bytesRead) != bytesRead ||
         mbedtls_sha256_update(&hash, buffer, bytesRead) != 0) {
       snprintf(error, errorCapacity, "Could not write or verify firmware data.");
       abortDownload();
@@ -237,6 +257,22 @@ bool downloadAndInstall(const char* channel, const char* version,
     const uint8_t progress = static_cast<uint8_t>(
         (static_cast<uint64_t>(downloaded) * 95) / imageSize);
     setUpdateStatus("downloading", progress, true);
+    const uint32_t now = millis();
+    if (now - lastReportAt >= DOWNLOAD_REPORT_INTERVAL_MS ||
+        downloaded == imageSize) {
+      const uint32_t elapsed = now - downloadStartedAt;
+      const uint32_t kibPerSecond = elapsed == 0 ? 0 :
+          static_cast<uint32_t>(
+              (static_cast<uint64_t>(downloaded) * 1000) /
+              (static_cast<uint64_t>(elapsed) * 1024));
+      chikoLog(LOG_TAG, "Downloaded %u/%u bytes at %u KiB/s; heap %u, largest %u.",
+               static_cast<unsigned>(downloaded),
+               static_cast<unsigned>(imageSize),
+               static_cast<unsigned>(kibPerSecond),
+               static_cast<unsigned>(ESP.getFreeHeap()),
+               static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      lastReportAt = now;
+    }
     taskYIELD();
   }
   http.end();
@@ -289,7 +325,7 @@ void firmwareUpdateTask(void*) {
   char expectedSha256[65] = {};
   setUpdateStatus("preparing", 0, true);
   if (WiFi.status() != WL_CONNECTED ||
-      !fetchManifest(channel, manifest, error, sizeof(error)) ||
+      !fetchManifest(channel, version, manifest, error, sizeof(error)) ||
       !validateManifest(manifest, channel, version, &imageSize,
                         expectedSha256, sizeof(expectedSha256), error,
                         sizeof(error))) {
@@ -298,6 +334,7 @@ void firmwareUpdateTask(void*) {
     vTaskDelete(nullptr);
   }
 
+  manifest.clear();
   setUpdateStatus("downloading", 0, true);
   if (!downloadAndInstall(channel, version, imageSize, expectedSha256,
                           error, sizeof(error))) {

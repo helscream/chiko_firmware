@@ -21,14 +21,22 @@ Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
-Admins can toggle **Allow beta versions**, check for updates, and install
-compatible updates from the Firmware controls under Robot information in
-Settings. The robot displays download progress on its screen and verifies the
-HTTPS connection and image SHA-256 before installing to the inactive OTA
-partition. Robots without OTA-capable firmware or a compatible partition
-layout need a one-time USB/serial update first.
-Each successful `chiko_main` build publishes a versioned image and manifest
-under `public/firmware/`; deploy Hosting after building to make it available.
+Admins can toggle **Allow beta versions** and Settings checks for updates when
+opened. The version selector offers the latest three release builds and, when
+enabled, beta builds. Reinstalling or downgrading requires confirmation; older
+firmware may not understand data written by newer firmware. The robot displays
+download progress on its screen and verifies the HTTPS connection and image
+SHA-256 before installing to the inactive OTA partition. Robots without
+OTA-capable firmware or a compatible partition layout need a one-time USB/serial
+update first. Historical-version installs require firmware that supports the
+versioned OTA manifest path; older OTA firmware can still install the latest
+published version. Serial logs report OTA download throughput and free heap
+every ten seconds to help distinguish Wi-Fi/TLS delays from flash-write issues.
+
+Each successful `chiko_main` build publishes a versioned image, immutable
+version manifest, rolling channel catalog, and latest-version legacy manifest
+under `public/firmware/`. Three binaries and manifests are retained per channel;
+deploy Hosting after building to make them available.
 If an installed image fails to boot, this OTA flow does not automatically roll
 back, so retain a wired recovery path.
 With compatible firmware, admins can edit the robot name in Robot information

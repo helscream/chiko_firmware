@@ -779,6 +779,7 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   state["online"] = true;
   state["firmwareVersion"] = CHIKO_BUILD_VERSION;
   state["otaSupported"] = 1;
+  state["otaCatalogSupported"] = 1;
   ChikoFirmwareUpdateStatus firmwareUpdate = {};
   getChikoFirmwareUpdateStatus(&firmwareUpdate);
   state["firmwareUpdate"]["phase"] = firmwareUpdate.phase;

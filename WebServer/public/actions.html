@@ -82,13 +82,23 @@ text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .motion-stepper{display:flex;align-items:center;flex:none}
 .motion-stepper button{font-size:1.1rem;line-height:1}
 .motion-stepper .command-icon-button{
-width:30px;height:30px;min-height:30px;padding:6px}
+display:flex;align-items:center;justify-content:center;
+width:30px;height:30px;min-height:30px;padding:6px;
+transition:color .18s,border-color .18s,background-color .18s,box-shadow .18s}
+.motion-stepper .motion-speed-decrease{border-radius:8px 0 0 8px}
+.motion-stepper .motion-speed-increase{margin-left:-1px;border-radius:0 8px 8px 0}
+.motion-stepper .motion-speed-decrease:not(:disabled):hover{
+z-index:1;border-color:var(--intent-danger);background:rgba(164,47,67,.18);
+color:var(--intent-danger);box-shadow:0 0 12px rgba(164,47,67,.42);filter:none}
+.motion-stepper .motion-speed-increase:not(:disabled):hover{
+z-index:1;border-color:var(--intent-positive);background:rgba(18,109,80,.18);
+color:var(--intent-positive);box-shadow:0 0 12px rgba(18,109,80,.42);filter:none}
 .motion-editor .separator-toggle{
-position:relative;display:grid;place-items:center;width:30px;height:30px;
+position:relative;display:flex;align-items:center;justify-content:center;width:30px;height:30px;
 min-height:30px;padding:0;border-radius:8px;font-size:1.1rem;line-height:1}
 .motion-editor .separator-toggle::before{
-content:attr(data-motion-sign);position:absolute;inset:0;
-display:grid;place-items:center;line-height:1}
+content:attr(data-motion-sign);position:absolute;top:50%;left:0;right:0;
+transform:translateY(-50%);text-align:center;line-height:1}
 input,select{width:100%;min-height:42px;padding:8px 10px;border:1px solid var(--border);
 border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
 label{display:block;margin:10px 0 5px}.check{display:flex;align-items:center;gap:10px;
@@ -293,13 +303,13 @@ function makeMotionEditor(command,onChange){
   const stepper=document.createElement("div");
   stepper.className="motion-stepper";
   const decrease=document.createElement("button");
-  decrease.type="button";decrease.className="icon-button command-icon-button";
+  decrease.type="button";decrease.className="icon-button command-icon-button motion-speed-decrease";
   decrease.textContent="−";
   decrease.setAttribute("aria-label","Decrease speed by 5%");
   decrease.addEventListener("click",()=>setValue("speed",
     Math.max(1,Number(speedInput.value)-5)));
   const increase=document.createElement("button");
-  increase.type="button";increase.className="icon-button command-icon-button";
+  increase.type="button";increase.className="icon-button command-icon-button motion-speed-increase";
   increase.textContent="+";
   increase.setAttribute("aria-label","Increase speed by 5%");
   increase.addEventListener("click",()=>setValue("speed",

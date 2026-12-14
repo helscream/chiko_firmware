@@ -1,0 +1,30 @@
+{
+  "target": "chiko_main",
+  "channel": "beta",
+  "versions": [
+    {
+      "target": "chiko_main",
+      "channel": "beta",
+      "version": "b202612140002",
+      "binary": "b202612140002.bin",
+      "size": 1456544,
+      "sha256": "cb202018c6d20470c993366b5922fb639cbe709595473c546c8a007115aac606"
+    },
+    {
+      "target": "chiko_main",
+      "channel": "beta",
+      "version": "b202612140001",
+      "binary": "b202612140001.bin",
+      "size": 1456352,
+      "sha256": "9ddf0d15189031078af71689d0e70d43aa9c56a0d7e549fcd845bc5242d12c6f"
+    },
+    {
+      "target": "chiko_main",
+      "channel": "beta",
+      "version": "b202612130009",
+      "binary": "b202612130009.bin",
+      "size": 1456848,
+      "sha256": "3d0c677eb3a4fb372a9fe33b6e84542351c5072a14af1c21da6687e0fc20a9ba"
+    }
+  ]
+}

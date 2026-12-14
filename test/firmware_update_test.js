@@ -11,17 +11,20 @@ const helperEnd = cloud.indexOf("  async function getAccess()", helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart,
   "Firmware manifest and channel helpers are present");
 const firmwareHelpers = cloud.slice(helperStart, helperEnd) +
-  "\nthis.checkFirmwareUpdate = checkFirmwareUpdate;";
+  "\nthis.checkFirmwareUpdate = checkFirmwareUpdate;" +
+  "\nthis.getFirmwareCatalog = getFirmwareCatalog;";
 
-function setupFirmwareCheck(manifests) {
+function setupFirmwareCheck(manifests, catalogs = {}) {
   const requested = [];
   const context = {
     URL,
     window: {location: {origin: "https://chiko.web.app"}},
     nativeFetch: async (url, options) => {
       requested.push({url: String(url), options});
-      const channel = new URL(url).pathname.split("/")[2];
-      const manifest = manifests[channel];
+      const requestUrl = new URL(url);
+      const channel = requestUrl.pathname.split("/")[2];
+      const isCatalog = requestUrl.pathname.endsWith("/catalog.json");
+      const manifest = isCatalog ? catalogs[channel] : manifests[channel];
       return {
         ok: Boolean(manifest),
         status: manifest ? 200 : 404,
@@ -30,7 +33,11 @@ function setupFirmwareCheck(manifests) {
     },
   };
   vm.runInNewContext(firmwareHelpers, context);
-  return {check: context.checkFirmwareUpdate, requested};
+  return {
+    check: context.checkFirmwareUpdate,
+    getFirmwareCatalog: context.getFirmwareCatalog,
+    requested,
+  };
 }
 
 const releaseManifest = {
@@ -56,10 +63,13 @@ test("firmware controls are compact under robot information", () => {
   assert.match(robotInfo, /id="settings-firmware"/);
   assert.match(robotInfo, /id="firmware-channel" type="checkbox"/);
   assert.match(robotInfo, /Allow beta versions/);
+  assert.match(robotInfo, /id="firmware-version"/);
+  assert.match(robotInfo, /id="firmware-check"/);
   assert.match(robotInfo, /id="firmware-action"/);
   assert.doesNotMatch(settings, /id="firmware-update"/);
   assert.doesNotMatch(settings, /<h2>[\s\S]*?Robot name<\/h2>/);
-  assert.match(settings, /firmwareCandidate\?"Update firmware":"Check for updates"/);
+  assert.match(settings, /if\(firmwareState\.isAdmin\)return checkFirmwareUpdates\(\)/);
+  assert.match(settings, /downgrade and may make robot data incompatible/);
   assert.match(settings, /\.settings button\s*\{[^}]*background:\s*var\(--control\)/);
   assert.match(settings, /\.settings button\[data-intent="danger"\]/);
 });
@@ -145,7 +155,8 @@ test("beta preference selects the newest beta or release manifest", async () => 
   const update = await state.check({firmwareVersion: "r202612090001"}, "beta");
   assert.equal(update.available, true);
   assert.equal(update.manifest.channel, "beta");
-  assert.equal(state.requested.length, 2);
+  assert.equal(update.versions.length, 2);
+  assert.equal(state.requested.length, 4);
 });
 
 test("release-only preference never requests beta firmware", async () => {
@@ -153,7 +164,7 @@ test("release-only preference never requests beta firmware", async () => {
   const update = await state.check({firmwareVersion: "r202612090001"}, "release");
   assert.equal(update.available, true);
   assert.equal(update.manifest.channel, "release");
-  assert.equal(state.requested.length, 1);
+  assert.equal(state.requested.length, 2);
 });
 
 test("firmware check does not offer an older release", async () => {
@@ -169,4 +180,71 @@ test("firmware check rejects a manifest whose channel or hash is invalid", async
   await assert.rejects(
     state.check({firmwareVersion: "r202612090001"}, "release"),
     /manifest is invalid/);
+});
+
+test("firmware catalog validates and orders selectable versions newest first", async () => {
+  const olderRelease = {...releaseManifest, version: "r202612090001", binary: "r202612090001.bin"};
+  const state = setupFirmwareCheck({}, {
+    release: {
+      target: "chiko_main",
+      channel: "release",
+      versions: [olderRelease, releaseManifest],
+    },
+  });
+  const versions = await state.getFirmwareCatalog("release");
+  assert.deepEqual(Array.from(versions, entry => entry.version), [
+    "r202612100001", "r202612090001",
+  ]);
+  assert.equal(new URL(state.requested[0].url).pathname, "/firmware/release/catalog.json");
+  assert.equal(state.requested[0].options.cache, "no-store");
+});
+
+test("firmware catalog rejects duplicate versions", async () => {
+  const state = setupFirmwareCheck({}, {
+    release: {
+      target: "chiko_main",
+      channel: "release",
+      versions: [releaseManifest, releaseManifest],
+    },
+  });
+  await assert.rejects(state.getFirmwareCatalog("release"), /duplicate versions/);
+});
+
+test("firmware catalog rejects an invalid version manifest", async () => {
+  const invalid = {...releaseManifest, sha256: "not-a-hash"};
+  const state = setupFirmwareCheck({}, {
+    release: {
+      target: "chiko_main",
+      channel: "release",
+      versions: [invalid],
+    },
+  });
+  await assert.rejects(state.getFirmwareCatalog("release"), /manifest is invalid/);
+});
+
+test("OTA reserves the flash buffer before opening its TLS download", () => {
+  const ota = fs.readFileSync(
+    path.join(__dirname, "..", "lib", "chiko_ota", "chiko_ota.cpp"), "utf8");
+  const downloadStart = ota.indexOf("bool downloadAndInstall(");
+  const downloadEnd = ota.indexOf("\nvoid firmwareUpdateTask(", downloadStart);
+  const download = ota.slice(downloadStart, downloadEnd);
+  assert.ok(download.indexOf("Update.begin(imageSize, U_FLASH)") <
+    download.indexOf("ChikoSecureClient client"));
+  assert.match(download, /stream->read\(buffer, chunkSize\)/);
+  assert.doesNotMatch(download, /stream->readBytes/);
+  assert.match(download, /DOWNLOAD_REPORT_INTERVAL_MS/);
+  assert.match(download, /http\.end\(\);\s*Update\.abort\(\);/);
+
+  const firebase = fs.readFileSync(
+    path.join(__dirname, "..", "lib", "chiko_firebase", "chiko_firebase.cpp"), "utf8");
+  const taskStart = firebase.indexOf("void FirebaseTask(void*)");
+  const activeStart = firebase.indexOf("if (isChikoFirmwareUpdateActive())", taskStart);
+  const activeEnd = firebase.indexOf("if (!isChikoFirebaseTlsTimeValid())", activeStart);
+  assert.ok(activeStart >= 0 && activeEnd > activeStart);
+  assert.doesNotMatch(firebase.slice(activeStart, activeEnd), /publishState\s*\(/);
+  const completionStart = firebase.indexOf("void finishPendingCommand(");
+  const completionEnd = firebase.indexOf("\nvoid preparePendingCommand(", completionStart);
+  const completion = firebase.slice(completionStart, completionEnd);
+  assert.ok(completion.indexOf("publishState();") <
+    completion.indexOf("commandCompletionHandler(postCommand)"));
 });

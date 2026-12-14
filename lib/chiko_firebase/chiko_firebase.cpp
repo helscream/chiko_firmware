@@ -1132,6 +1132,11 @@ void finishPendingCommand(PendingCommand& pending) {
   pending.postCommand = nullptr;
   clearPendingCommand(pending);
   if (postCommand && commandCompletionHandler) {
+    if (strcmp(postCommand, "updateFirmware") == 0) {
+      takeRequestedStatePublish();
+      lastStatePublish = millis();
+      publishState();
+    }
     commandCompletionHandler(postCommand);
   }
 }
@@ -1441,6 +1446,7 @@ void FirebaseTask(void*) {
   bool streamRetryPending = false;
   bool streamAuthRefreshAttempted = false;
   bool waitingForClockLogged = false;
+  bool firmwareUpdateWasActive = false;
   uint32_t streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
   uint32_t streamRetryWaitMs = STREAM_RETRY_INTERVAL_MS;
   unsigned long lastStreamFailure = 0;
@@ -1454,6 +1460,15 @@ void FirebaseTask(void*) {
       streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
+    }
+    // Keep the OTA HTTPS stream as the only TLS client while it owns the heap.
+    if (isChikoFirmwareUpdateActive()) {
+      firmwareUpdateWasActive = true;
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (firmwareUpdateWasActive) {
+      vTaskDelay(pdMS_TO_TICKS(100));
     }
     if (!isChikoFirebaseTlsTimeValid()) {
       if (!waitingForClockLogged) {
@@ -1496,14 +1511,11 @@ void FirebaseTask(void*) {
       }
       deviceRegistered = true;
     }
-    if (isChikoFirmwareUpdateActive()) {
-      const unsigned long now = millis();
-      if (takeRequestedStatePublish() ||
-          now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS) {
-        lastStatePublish = now;
-        publishState();
-      }
-      vTaskDelay(pdMS_TO_TICKS(100));
+    if (firmwareUpdateWasActive) {
+      firmwareUpdateWasActive = false;
+      takeRequestedStatePublish();
+      lastStatePublish = millis();
+      publishState();
       continue;
     }
     unsigned long now = millis();
@@ -1559,6 +1571,11 @@ void FirebaseTask(void*) {
       }
       if (pollCommands) processOneCommand();
       else if (!pendingCommand.id.isEmpty()) finishPendingCommand(pendingCommand);
+    }
+    if (isChikoFirmwareUpdateActive()) {
+      firmwareUpdateWasActive = true;
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
     }
     now = millis();
     if (now - lastConfigPoll >= configPollIntervalMs) {
