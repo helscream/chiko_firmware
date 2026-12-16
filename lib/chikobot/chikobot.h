@@ -6,6 +6,7 @@
 void initilize_chikobot(void);
 void pollChikoPowerButton(void);
 void setChikoFaceSyncProgress(bool active, uint8_t percent);
+bool isChikoActionActive(void);
 
 
 #endif // _CHIKOBOT_H_

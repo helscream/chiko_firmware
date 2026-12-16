@@ -129,7 +129,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .power-button{width:100%;min-height:50px;margin:12px 0;border:1px solid var(--border);
 border-radius:14px;background:var(--danger);color:var(--text);font:inherit;font-weight:700}
 .power-button.enabled{background:var(--control)}
-</style></head><body><main class="actions">
+</style></head><body>
+<span id="actionSyncIndicator" class="collection-sync-indicator" data-state="unavailable"
+role="img" aria-label="Actions sync status unavailable" title="Actions sync status unavailable"></span>
+<main class="actions">
 <h1><span data-content-icon="actions"></span>Actions</h1>
 <p>Run or edit saved actions, or create a new routine for the Playground. Assign double-tap faces in Playground.</p>
 <section class="creator" id="actionLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an action.</p></div></div>
@@ -189,6 +192,29 @@ let jointMaxAngles=[90,90,90,90];
 let jointMaxSpeedDegreesPerSecond=180;
 let savedActions=[];
 let savedFaces=Array(6).fill(null);
+let actionSyncStatus={available:false,synced:false};
+let awaitingActionSync=false;
+function renderActionSyncIndicator(){
+  const label=!actionSyncStatus.available?"Sync status unavailable":
+    actionSyncStatus.synced?"Synced":"Pending sync";
+  const icon=!actionSyncStatus.available?"syncUnknown":
+    actionSyncStatus.synced?"syncSynced":"syncPending";
+  const element=document.getElementById("actionSyncIndicator");
+  element.dataset.state=!actionSyncStatus.available?"unavailable":
+    actionSyncStatus.synced?"synced":"pending";
+  element.setAttribute("aria-label","Actions sync status: "+label);
+  element.title="Actions sync status: "+label;
+  element.innerHTML=window.ChikoIcons.svg(icon);
+}
+function trackActionSync(result,verb="saved"){
+  if(result?.section!=="actions")return;
+  awaitingActionSync=Boolean(result.revision);
+  actionSyncStatus={...actionSyncStatus,synced:false};
+  renderActionSyncIndicator();
+  actionStatus.textContent=result.notificationQueued===false?
+    "Action "+verb+". Live notification failed; waiting for fallback sync.":
+    "Action "+verb+". Waiting for robot confirmation.";
+}
 function makeActionIconButton(action,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
@@ -692,6 +718,7 @@ async function loadActions(){
     item.appendChild(controls);
     list.appendChild(item);
   });
+  renderActionSyncIndicator();
   updateRunButtons();
   return result.actions;
 }
@@ -772,9 +799,10 @@ document.getElementById("saveAction").addEventListener("click",async()=>{
     updateRunButtons();
     button.disabled=true;
     actionStatus.textContent="Saving action...";
-    await postAction("/api/actions",{index:String(editingIndex),name,
+    const saved=await postAction("/api/actions",{index:String(editingIndex),name,
       gestureEnabled:document.getElementById("doubleTapEnabled").checked?"1":"0",
       ...routines,notes});
+    trackActionSync(saved);
     try{
       await loadActions();
       editingIndex=savedActions.findIndex(action=>action.name===name);
@@ -786,12 +814,13 @@ document.getElementById("saveAction").addEventListener("click",async()=>{
       actionBaseline=actionSnapshot();syncActionDirty();
       document.getElementById("cancelEdit").hidden=false;
       updateRunButtons();
-      button.disabled=false;actionStatus.textContent="Action saved.";
+      button.disabled=false;
+      if(!awaitingActionSync)actionStatus.textContent="Action saved.";
     }catch(error){
       actionRefreshNeeded=true;
       actionStatus.textContent="Action saved, but the library could not be refreshed. Reload before saving again: "+error.message;
     }
-  }catch(error){button.disabled=false;actionStatus.textContent="Action not saved: "+error.message;}
+  }catch(error){button.disabled=false;actionStatus.textContent=error.message;}
   finally{
     actionSaving=false;
     document.getElementById("actionLibrary").inert=false;
@@ -907,6 +936,20 @@ async function updateActionStatus(){
     runningActionIndex=result.runningIndex;
     runningActIndex=result.runningActIndex;
     statusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000;
+    actionSyncStatus={
+      available:result.actionSyncAvailable===true,
+      synced:result.actionSyncAvailable===true&&
+        result.desiredActionRevision===result.appliedActionRevision,
+    };
+    renderActionSyncIndicator();
+    if(awaitingActionSync&&actionSyncStatus.synced){
+      awaitingActionSync=false;
+      actionStatus.textContent="Action saved and synchronized to the robot.";
+    }else if(awaitingActionSync&&!actionSyncStatus.available){
+      actionStatus.textContent="Action saved. Robot sync status is unavailable.";
+    }else if(awaitingActionSync){
+      actionStatus.textContent="Action saved. Waiting for robot confirmation.";
+    }
     playback.observe(Number(result.lastSeen),runningActionIndex,runningActIndex);
     updateRunButtons();
     if(actionSaving||actionRefreshNeeded)return;
@@ -918,6 +961,8 @@ async function updateActionStatus(){
     else if(previousActIndex>=0)actionStatus.textContent="Act finished.";
   }catch(error){
     statusFresh=false;updateRunButtons();
+    actionSyncStatus={available:false,synced:false};
+    renderActionSyncIndicator();
     if(!actionSaving&&!actionRefreshNeeded)
       actionStatus.textContent=(playback.message?playback.message+" ":"")+"Unable to check action status: "+error.message;
   }
@@ -925,10 +970,13 @@ async function updateActionStatus(){
 async function deleteAction(index){
   if(!confirm("Delete this action?"))return;
   try{
-    await postAction("/api/actions/delete",{index:String(index)});
+    const deleted=await postAction("/api/actions/delete",{index:String(index)});
+    trackActionSync(deleted,"deleted");
     if(editingIndex===index)clearEditor();
     else if(editingIndex>index)editingIndex--;
-    await loadActions();actionStatus.textContent="Action deleted.";
+    await loadActions();
+    if(awaitingActionSync)actionStatus.textContent="Action deleted. Waiting for robot confirmation.";
+    else actionStatus.textContent="Action deleted.";
   }catch(error){actionStatus.textContent="Unable to delete action: "+error.message;}
 }
 initializeRoutines();

@@ -45,9 +45,9 @@ const uint32_t COMMAND_POLL_INTERVAL_MS = 2500;
 const uint32_t STREAM_RETRY_INTERVAL_MS = 5000;
 const uint32_t STREAM_RETRY_MAX_INTERVAL_MS = 60000;
 const uint32_t CONFIG_POLL_INTERVAL_MS = 15000;
-const uint32_t CONFIG_RECONCILE_INTERVAL_MS = 300000;
-const uint32_t CONFIG_RETRY_INTERVAL_MS = 5000;
-const uint32_t CONFIG_RETRY_MAX_INTERVAL_MS = 30000;
+const uint32_t CONFIG_RECONCILE_INTERVAL_MS = 60000;
+const uint32_t CONFIG_RETRY_INTERVAL_MS = 2000;
+const uint32_t CONFIG_RETRY_MAX_INTERVAL_MS = 15000;
 const uint32_t STATE_PUBLISH_INTERVAL_MS = 15000;
 const uint32_t FACE_POLL_INTERVAL_MS = 30000;
 const uint32_t FACE_STEP_INTERVAL_MS = 1000;
@@ -77,13 +77,7 @@ portMUX_TYPE statePublishMux = portMUX_INITIALIZER_UNLOCKED;
 bool statePublishRequested = false;
 uint64_t syncedConfigFingerprint = 0;
 bool hasSyncedConfigFingerprint = false;
-struct ConfigRevisionSet {
-  char settings[33] = {};
-  char actions[33] = {};
-  char acts[33] = {};
-  char playground[33] = {};
-};
-ConfigRevisionSet syncedConfigRevisions;
+ChikoFirebaseConfigRevisions syncedConfigRevisions;
 bool hasSyncedConfigRevisions = false;
 struct PendingCommand {
   const char* key;
@@ -129,6 +123,12 @@ void requestStatePublish() {
   portENTER_CRITICAL(&statePublishMux);
   statePublishRequested = true;
   portEXIT_CRITICAL(&statePublishMux);
+}
+
+void scheduleConfigRetrySoon() {
+  configPollIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  lastConfigPoll = millis();
 }
 
 bool hasRequestedStatePublish() {
@@ -649,7 +649,8 @@ void publishState() {
     return;
   }
   char stateJson[4096] = {};
-  if (!stateHandler(stateJson, sizeof(stateJson))) {
+  if (!stateHandler(stateJson, sizeof(stateJson), &syncedConfigRevisions,
+                    hasSyncedConfigRevisions)) {
     chikoLog(LOG_TAG, "Unable to serialize robot state.");
     return;
   }
@@ -743,7 +744,7 @@ bool copyConfigRevision(JsonVariantConst source, char* destination,
   return true;
 }
 
-bool readConfigRevisionSet(ConfigRevisionSet* revisions) {
+bool readConfigRevisionSet(ChikoFirebaseConfigRevisions* revisions) {
   String responseBody;
   int statusCode = 0;
   int responseSize = -1;
@@ -773,7 +774,7 @@ bool readConfigRevisionSet(ConfigRevisionSet* revisions) {
     chikoLog(LOG_TAG, "Configuration revision response has an invalid shape.");
     return false;
   }
-  ConfigRevisionSet parsed;
+  ChikoFirebaseConfigRevisions parsed;
   if (!root.isNull() &&
       (!copyConfigRevision(root["settings"], parsed.settings,
                            sizeof(parsed.settings)) ||
@@ -848,8 +849,17 @@ bool syncConfigSection(const char* section) {
   return false;
 }
 
+char* configRevisionForSection(ChikoFirebaseConfigRevisions* revisions,
+                               const char* section) {
+  if (strcmp(section, "settings") == 0) return revisions->settings;
+  if (strcmp(section, "actions") == 0) return revisions->actions;
+  if (strcmp(section, "acts") == 0) return revisions->acts;
+  if (strcmp(section, "playground") == 0) return revisions->playground;
+  return nullptr;
+}
+
 bool syncConfigRevisions() {
-  ConfigRevisionSet remoteRevisions;
+  ChikoFirebaseConfigRevisions remoteRevisions;
   if (!readConfigRevisionSet(&remoteRevisions)) return false;
   if (!hasSyncedConfigRevisions) {
     if (!syncConfig()) return false;
@@ -863,32 +873,37 @@ bool syncConfigRevisions() {
     if (!syncConfigSection("settings")) return false;
     memcpy(syncedConfigRevisions.settings, remoteRevisions.settings,
            sizeof(syncedConfigRevisions.settings));
+    requestStatePublish();
   }
   if (strcmp(remoteRevisions.actions, syncedConfigRevisions.actions) != 0) {
     if (!syncConfigSection("actions")) return false;
     memcpy(syncedConfigRevisions.actions, remoteRevisions.actions,
            sizeof(syncedConfigRevisions.actions));
+    requestStatePublish();
   }
   if (strcmp(remoteRevisions.acts, syncedConfigRevisions.acts) != 0) {
     if (!syncConfigSection("acts")) return false;
     memcpy(syncedConfigRevisions.acts, remoteRevisions.acts,
            sizeof(syncedConfigRevisions.acts));
+    requestStatePublish();
   }
   if (strcmp(remoteRevisions.playground,
              syncedConfigRevisions.playground) != 0) {
     if (!syncConfigSection("playground")) return false;
     memcpy(syncedConfigRevisions.playground, remoteRevisions.playground,
            sizeof(syncedConfigRevisions.playground));
+    requestStatePublish();
   }
   return true;
 }
 
 bool reconcileConfig() {
-  ConfigRevisionSet remoteRevisions;
+  ChikoFirebaseConfigRevisions remoteRevisions;
   if (!readConfigRevisionSet(&remoteRevisions) || !syncConfig()) return false;
   syncedConfigRevisions = remoteRevisions;
   hasSyncedConfigRevisions = true;
   lastConfigReconcile = millis();
+  requestStatePublish();
   return true;
 }
 
@@ -1141,6 +1156,66 @@ void finishPendingCommand(PendingCommand& pending) {
   }
 }
 
+bool isConfigSyncCommand(JsonVariantConst command) {
+  return command.is<JsonObjectConst>() &&
+         strcmp(command["type"] | "", "syncConfig") == 0;
+}
+
+bool applyConfigSyncCommand(JsonVariantConst command, char* resultJson,
+                            size_t resultCapacity) {
+  const char* section = command["section"].as<const char*>();
+  char notificationRevision[33] = {};
+  if (section == nullptr ||
+      configRevisionForSection(&syncedConfigRevisions, section) == nullptr ||
+      !copyConfigRevision(command["revision"], notificationRevision,
+                          sizeof(notificationRevision))) {
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"invalid config sync notification\"}");
+    return false;
+  }
+
+  ChikoFirebaseConfigRevisions remoteRevisions;
+  if (!readConfigRevisionSet(&remoteRevisions)) {
+    scheduleConfigRetrySoon();
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"could not read config revision\"}");
+    return false;
+  }
+  char* remoteRevision = configRevisionForSection(&remoteRevisions, section);
+  char* appliedRevision =
+      configRevisionForSection(&syncedConfigRevisions, section);
+  if (remoteRevision == nullptr || appliedRevision == nullptr) {
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"config section is invalid\"}");
+    return false;
+  }
+  if (hasSyncedConfigRevisions &&
+      strcmp(remoteRevision, appliedRevision) == 0) {
+    snprintf(resultJson, resultCapacity, "{\"ok\":true}");
+    return true;
+  }
+  if (!syncConfigSection(section)) {
+    scheduleConfigRetrySoon();
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"config section could not be applied\"}");
+    return false;
+  }
+
+  if (strcmp(notificationRevision, remoteRevision) != 0) {
+    chikoLog(LOG_TAG,
+             "Config sync notification for %s was superseded; applied latest revision.",
+             section);
+  }
+  memcpy(appliedRevision, remoteRevision, 33);
+  hasSyncedConfigFingerprint = false;
+  configPollIntervalMs = CONFIG_POLL_INTERVAL_MS;
+  configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  lastConfigPoll = millis();
+  requestStatePublish();
+  snprintf(resultJson, resultCapacity, "{\"ok\":true}");
+  return true;
+}
+
 void preparePendingCommand(PendingCommand& pending, const String& commandId,
                            JsonVariantConst queuedCommand) {
   String commandJson;
@@ -1150,7 +1225,8 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
   }
   pending.id = commandId;
   pending.postCommand = nullptr;
-  pending.discardResult = isFaceSyncCommand(queuedCommand);
+  pending.discardResult = isFaceSyncCommand(queuedCommand) ||
+                          isConfigSyncCommand(queuedCommand);
   if (pending.id != commandId || !persistPendingCommand(pending)) {
     pending.id = "";
     return;
@@ -1171,6 +1247,9 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
     lastFacePoll = millis() - FACE_POLL_INTERVAL_MS;
     snprintf(resultJson, sizeof(resultJson), "{\"ok\":true}");
     succeeded = true;
+  } else if (isConfigSyncCommand(queuedCommand)) {
+    succeeded = applyConfigSyncCommand(queuedCommand, resultJson,
+                                       sizeof(resultJson));
   } else {
     succeeded = commandHandler != nullptr &&
                 commandHandler(commandJson.c_str(), resultJson,

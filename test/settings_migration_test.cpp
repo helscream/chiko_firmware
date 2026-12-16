@@ -35,7 +35,7 @@ int main() {
   assert(settings.servoIdleSeconds == 30);
   assert(settings.powerButtonOffHoldSeconds == 9);
   assert(settings.powerButtonOnHoldSeconds == 1);
-  assert(storedSettings[0] == 6);
+  assert(storedSettings[0] == 7);
   settings.servoIdleSeconds = 3600;
   assert(saveChikoSettings(&settings));
   assert(initializeChikoSettings());
@@ -67,8 +67,54 @@ int main() {
   assert(getChikoSettings(&settings));
   assert(settings.powerButtonOffHoldSeconds == 8);
   assert(settings.powerButtonOnHoldSeconds == 1);
+  assert(settings.statusLedEnabled == 1);
+  assert(settings.statusLedBrightnessPercent == 70);
+  assert(settings.statusLedActivityEnabled == 1);
   assert(settings.servoIdleSeconds == 60);
-  assert(storedSettings[0] == 6);
+  assert(storedSettings[0] == 7);
+
+  LegacyStoredSettingsV6 legacyV6 = {};
+  legacyV6.version = 6;
+  std::strcpy(legacyV6.settings.robotName, "V6");
+  std::strcpy(legacyV6.settings.apPassword, "ap-password");
+  std::strcpy(legacyV6.settings.stationSsid, "wifi-v6");
+  std::strcpy(legacyV6.settings.stationPassword, "password-v6");
+  legacyV6.settings.timezoneOffsetMinutes = 90;
+  legacyV6.settings.daylightOffsetMinutes = 0;
+  legacyV6.settings.batteryMinVoltage = 3.5f;
+  legacyV6.settings.maxJointSpeedDegreesPerSecond = 450;
+  std::memset(legacyV6.settings.jointMaxAngles, 80, 4);
+  legacyV6.settings.wifiBootMode = CHIKO_WIFI_BOOT_STATION;
+  legacyV6.settings.captivePortalEnabled = 1;
+  legacyV6.settings.powerButtonStopEnabled = 1;
+  legacyV6.settings.powerButtonSleepEnabled = 1;
+  legacyV6.settings.powerButtonOffHoldSeconds = 12;
+  legacyV6.settings.powerButtonOnHoldSeconds = 2;
+  legacyV6.settings.servoIdleSeconds = 45;
+  const auto* v6bytes = reinterpret_cast<const unsigned char*>(&legacyV6);
+  storedSettings.assign(v6bytes, v6bytes + sizeof(legacyV6));
+  assert(initializeChikoSettings());
+  assert(getChikoSettings(&settings));
+  assert(std::strcmp(settings.robotName, "V6") == 0);
+  assert(std::strcmp(settings.stationSsid, "wifi-v6") == 0);
+  assert(settings.timezoneOffsetMinutes == 90);
+  assert(settings.powerButtonOffHoldSeconds == 12);
+  assert(settings.powerButtonOnHoldSeconds == 2);
+  assert(settings.servoIdleSeconds == 45);
+  assert(settings.statusLedEnabled == 1);
+  assert(settings.statusLedBrightnessPercent == 70);
+  assert(settings.statusLedActivityEnabled == 1);
+  assert(storedSettings[0] == 7);
+
+  settings.statusLedEnabled = 0;
+  settings.statusLedBrightnessPercent = 45;
+  settings.statusLedActivityEnabled = 0;
+  assert(saveChikoSettings(&settings));
+  assert(initializeChikoSettings());
+  assert(getChikoSettings(&settings));
+  assert(settings.statusLedEnabled == 0);
+  assert(settings.statusLedBrightnessPercent == 45);
+  assert(settings.statusLedActivityEnabled == 0);
 
   legacy.version = 3;
   legacy.settings.maxJointSpeedDegreesPerSecond = 50;
@@ -132,4 +178,7 @@ int main() {
   assert(std::strcmp(settings.stationPassword, "saved-network-password") == 0);
   assert(settings.powerButtonOffHoldSeconds == 3);
   assert(settings.powerButtonOnHoldSeconds == 1);
+  assert(settings.statusLedEnabled == 1);
+  assert(settings.statusLedBrightnessPercent == 70);
+  assert(settings.statusLedActivityEnabled == 1);
 }

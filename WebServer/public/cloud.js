@@ -11,6 +11,9 @@
     powerButtonOffHoldSeconds: 3,
     powerButtonOnHoldSeconds: 1,
     servoIdleSeconds: 30,
+    statusLedEnabled: true,
+    statusLedBrightnessPercent: 70,
+    statusLedActivityEnabled: true,
   };
   const defaultButtons = [
     { label: "Happy", type: 2, actionName: "", actName: "", eyeTarget: 5 },
@@ -205,6 +208,9 @@
       dockUpdatePending = false;
       dashboardStrip.classList.toggle("is-docked",
         !accountBar.hidden && dashboardStrip.getBoundingClientRect().top <= 0);
+      document.documentElement.style.setProperty(
+        "--chiko-sync-indicator-top",
+        `${Math.max(0, dashboardStrip.getBoundingClientRect().bottom + 8)}px`);
     });
   }
   window.addEventListener("scroll", updateDashboardDock, { passive: true });
@@ -452,6 +458,11 @@
     if (state.robotName !== settings.robotName) return "pending";
     if (scalarFields.some((field) => current[field] !== settings[field]))
       return "pending";
+    if (state.statusLedVersion === 1 &&
+        ["statusLedEnabled", "statusLedBrightnessPercent",
+          "statusLedActivityEnabled"].some((field) =>
+          current[field] !== settings[field]))
+      return "pending";
     if (!Array.isArray(current.jointMaxAngles) ||
         current.jointMaxAngles.length !== 4 ||
         current.jointMaxAngles.some((angle, index) =>
@@ -676,18 +687,74 @@
     }
   }
 
+  async function enqueueConfigSync(section, revision) {
+    const commandRef = root.child("commands").push();
+    if (!commandRef.key) {
+      console.warn("Could not create a live config sync notification.");
+      return false;
+    }
+    const createdAt = Date.now();
+    const payload = {
+      type: "syncConfig", section, revision, createdBy: user.uid,
+      createdAt, expiresAt: createdAt + 120000,
+    };
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await commandRef.set(payload);
+        return true;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    console.warn("Config revision was saved, but its live notification failed:", lastError);
+    return false;
+  }
+
   async function writeConfigRevision(section) {
     const revision = root.child("configRevision").child(section).push().key;
     if (!revision) throw new Error("Unable to create a configuration revision.");
-    try {
-      await root.child(`configRevision/${section}`).set(revision);
-    } catch (error) {
-      throw new Error(`The ${section} change was saved, but its robot sync notification failed. The robot will reconcile it automatically. ${error.message}`);
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await root.child(`configRevision/${section}`).set(revision);
+        return {
+          revision,
+          notificationQueued: await enqueueConfigSync(section, revision),
+        };
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
     }
+    throw new Error(`The ${section} change was saved, but its sync revision could not be recorded. The robot will recover during its next full reconciliation. ${lastError.message}`);
+  }
+
+  async function ensureConfigRevision(section) {
+    const revisionRef = root.child("configRevision").child(section);
+    const currentRevision = (await revisionRef.once("value")).val();
+    if (typeof currentRevision === "string" && currentRevision.length > 0)
+      return currentRevision;
+
+    const revision = revisionRef.push().key;
+    if (!revision) throw new Error("Unable to create a configuration revision.");
+    const transaction = await revisionRef.transaction((current) =>
+      typeof current === "string" && current.length > 0 ? current : revision,
+    undefined, false);
+    const resolvedRevision = transaction.snapshot.val();
+    if (typeof resolvedRevision !== "string" || resolvedRevision.length === 0)
+      throw new Error(`Unable to initialize the ${section} sync revision.`);
+    if (transaction.committed)
+      await enqueueConfigSync(section, resolvedRevision);
+    return resolvedRevision;
   }
 
   async function updateRobotData(operation, payload) {
     const access = await getAccess();
+    let syncInfo = {};
     if (operation === "setConfig") {
       if (access.role !== "admin" || !["settings", "playground/dpadBindings", "playground/buttons"].includes(payload.path))
         throw new Error("Administrator access is required.");
@@ -698,6 +765,10 @@
         [`config/${payload.path}`]: payload.value,
         [`configRevision/${section}`]: revision,
       });
+      syncInfo = {
+        section, revision,
+        notificationQueued: await enqueueConfigSync(section, revision),
+      };
     } else if (operation === "setDoubleTapBindings") {
       const revision = root.child("configRevision/playground").push().key;
       if (!revision) throw new Error("Unable to create a configuration revision.");
@@ -705,6 +776,10 @@
         "config/playground/doubleTapBindings": payload.value,
         "configRevision/playground": revision,
       });
+      syncInfo = {
+        section: "playground", revision,
+        notificationQueued: await enqueueConfigSync("playground", revision),
+      };
     } else if (["putAction", "deleteAction", "putAct", "deleteAct"].includes(operation)) {
       const key = operation.endsWith("Action") ? "actions" : "acts";
       const config = await getConfig();
@@ -725,7 +800,7 @@
           modifiedBy: user.uid,
         };
       });
-      await writeConfigRevision(key);
+      syncInfo = {section: key, ...await writeConfigRevision(key)};
     } else if (operation === "saveFace" || operation === "deleteFace") {
       const state = await getState();
       if (state.faceStorageVersion !== 1)
@@ -811,7 +886,7 @@
     } else {
       throw new Error("Unknown robot operation.");
     }
-    return {ok: true};
+    return {ok: true, ...syncInfo};
   }
 
   async function saveConfigPart(name, value) {
@@ -1941,6 +2016,9 @@
           powerButtonSleepEnabled: true,
           powerButtonOffHoldSeconds: 3,
           powerButtonOnHoldSeconds: 1,
+          statusLedEnabled: true,
+          statusLedBrightnessPercent: 70,
+          statusLedActivityEnabled: true,
         });
         await sendCommand({ type: "resetSettings" }, undefined, ticket);
         return jsonResponse({ ok: true }, 202);
@@ -2073,10 +2151,21 @@
         });
       }
       if (path === "/api/actions/status" && method === "GET") {
+        const desiredActionRevision = await ensureConfigRevision("actions");
+        const appliedActionRevision =
+          state.appliedConfigRevisions?.actions || "";
+        const lastSeen = Number(state.lastSeen ?? 0);
         return jsonResponse({
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
+          lastSeen,
+          actionSyncAvailable: state.configSyncVersion === 1 &&
+            lastSeen > 0 &&
+            Date.now() - lastSeen < 45000 &&
+            typeof desiredActionRevision === "string" &&
+            desiredActionRevision.length > 0,
+          desiredActionRevision,
+          appliedActionRevision,
         });
       }
       if (path === "/api/actions" && method === "POST") {
@@ -2146,10 +2235,21 @@
         });
       }
       if (path === "/api/acts/status" && method === "GET") {
+        const desiredActRevision = await ensureConfigRevision("acts");
+        const appliedActRevision =
+          state.appliedConfigRevisions?.acts || "";
+        const lastSeen = Number(state.lastSeen ?? 0);
         return jsonResponse({
           runningIndex: Number(state.runningActIndex ?? -1),
           runningActionIndex: Number(state.runningActionIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
+          lastSeen,
+          actSyncAvailable: state.configSyncVersion === 1 &&
+            lastSeen > 0 &&
+            Date.now() - lastSeen < 45000 &&
+            typeof desiredActRevision === "string" &&
+            desiredActRevision.length > 0,
+          desiredActRevision,
+          appliedActRevision,
         });
       }
       if (path === "/api/acts" && method === "POST") {
@@ -2233,6 +2333,7 @@
           isAdmin: access.role === "admin",
           robotName: settings.robotName || state.robotName || "CHIKO_AP",
           servoIdleSupported: state.servoIdleVersion === 1,
+          statusLedSupported: state.statusLedVersion === 1,
           firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
@@ -2278,6 +2379,14 @@
           powerButtonSleepEnabled: form.powerButtonSleepEnabled === "1",
           powerButtonOffHoldSeconds: Number(form.powerButtonOffHoldSeconds),
           powerButtonOnHoldSeconds: Number(form.powerButtonOnHoldSeconds),
+          statusLedEnabled: form.statusLedEnabled === undefined
+            ? settings.statusLedEnabled : form.statusLedEnabled === "1",
+          statusLedBrightnessPercent: form.statusLedBrightnessPercent === undefined
+            ? settings.statusLedBrightnessPercent
+            : Number(form.statusLedBrightnessPercent),
+          statusLedActivityEnabled: form.statusLedActivityEnabled === undefined
+            ? settings.statusLedActivityEnabled
+            : form.statusLedActivityEnabled === "1",
         };
         if (state.servoIdleVersion !== 1 &&
             (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
@@ -2305,7 +2414,10 @@
             nextSettings.powerButtonOffHoldSeconds > 30 ||
             !Number.isInteger(nextSettings.powerButtonOnHoldSeconds) ||
             nextSettings.powerButtonOnHoldSeconds < 1 ||
-            nextSettings.powerButtonOnHoldSeconds > 30) {
+            nextSettings.powerButtonOnHoldSeconds > 30 ||
+            !Number.isInteger(nextSettings.statusLedBrightnessPercent) ||
+            nextSettings.statusLedBrightnessPercent < 0 ||
+            nextSettings.statusLedBrightnessPercent > 100) {
           return errorResponse("One or more settings are invalid.", 400);
         }
         await saveConfigPart("settings", nextSettings);

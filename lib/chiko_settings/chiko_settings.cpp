@@ -13,7 +13,8 @@
 namespace {
 
 const char LOG_TAG[] = "SETTINGS";
-const uint8_t SETTINGS_VERSION = 6;
+const uint8_t SETTINGS_VERSION = 7;
+const uint8_t SETTINGS_V6_VERSION = 6;
 const uint8_t SETTINGS_V5_VERSION = 5;
 const uint8_t SETTINGS_V4_VERSION = 4;
 const uint8_t SETTINGS_V3_VERSION = 3;
@@ -74,6 +75,30 @@ struct LegacyChikoSettingsV5 {
 struct LegacyStoredSettingsV5 {
   uint8_t version;
   LegacyChikoSettingsV5 settings;
+};
+
+struct LegacyChikoSettingsV6 {
+  char robotName[33];
+  char apPassword[64];
+  char stationSsid[33];
+  char stationPassword[64];
+  int16_t timezoneOffsetMinutes;
+  int16_t daylightOffsetMinutes;
+  float batteryMinVoltage;
+  uint16_t maxJointSpeedDegreesPerSecond;
+  uint8_t jointMaxAngles[4];
+  uint8_t wifiBootMode;
+  uint8_t captivePortalEnabled;
+  uint8_t powerButtonStopEnabled;
+  uint8_t powerButtonSleepEnabled;
+  uint8_t powerButtonOffHoldSeconds;
+  uint8_t powerButtonOnHoldSeconds;
+  uint16_t servoIdleSeconds;
+};
+
+struct LegacyStoredSettingsV6 {
+  uint8_t version;
+  LegacyChikoSettingsV6 settings;
 };
 
 struct LegacyChikoSettings {
@@ -138,6 +163,9 @@ void makeDefaultSettings(ChikoSettings* settings) {
   settings->powerButtonOffHoldSeconds = 3;
   settings->powerButtonOnHoldSeconds = 1;
   settings->servoIdleSeconds = 30;
+  settings->statusLedEnabled = 1;
+  settings->statusLedBrightnessPercent = 70;
+  settings->statusLedActivityEnabled = 1;
 }
 
 template <typename LegacySettings>
@@ -162,6 +190,42 @@ void copyLegacySettings(const LegacySettings& legacy,
   settings->powerButtonSleepEnabled = legacy.powerButtonSleepEnabled;
   settings->powerButtonOffHoldSeconds = legacy.powerButtonHoldSeconds;
   settings->powerButtonOnHoldSeconds = 1;
+}
+
+bool isValidSettings(const ChikoSettings& settings);
+
+bool migrateVersion6Settings(const LegacyChikoSettingsV6& legacy,
+                             ChikoSettings* settings) {
+  makeDefaultSettings(settings);
+  memcpy(settings->robotName, legacy.robotName, sizeof(settings->robotName));
+  memcpy(settings->apPassword, legacy.apPassword, sizeof(settings->apPassword));
+  memcpy(settings->stationSsid, legacy.stationSsid,
+         sizeof(settings->stationSsid));
+  memcpy(settings->stationPassword, legacy.stationPassword,
+         sizeof(settings->stationPassword));
+  settings->timezoneOffsetMinutes = legacy.timezoneOffsetMinutes;
+  settings->daylightOffsetMinutes = legacy.daylightOffsetMinutes;
+  settings->batteryMinVoltage = legacy.batteryMinVoltage;
+  settings->maxJointSpeedDegreesPerSecond =
+      legacy.maxJointSpeedDegreesPerSecond;
+  memcpy(settings->jointMaxAngles, legacy.jointMaxAngles,
+         sizeof(settings->jointMaxAngles));
+  settings->wifiBootMode = legacy.wifiBootMode;
+  settings->captivePortalEnabled = legacy.captivePortalEnabled;
+  settings->powerButtonStopEnabled = legacy.powerButtonStopEnabled;
+  settings->powerButtonSleepEnabled = legacy.powerButtonSleepEnabled;
+  settings->powerButtonOffHoldSeconds = legacy.powerButtonOffHoldSeconds;
+  settings->powerButtonOnHoldSeconds = legacy.powerButtonOnHoldSeconds;
+  settings->servoIdleSeconds = legacy.servoIdleSeconds;
+  return isValidSettings(*settings);
+}
+
+bool migrateVersion5Settings(const LegacyChikoSettingsV5& legacy,
+                             ChikoSettings* settings) {
+  makeDefaultSettings(settings);
+  copyLegacySettings(legacy, settings);
+  settings->servoIdleSeconds = legacy.servoIdleSeconds;
+  return isValidSettings(*settings);
 }
 
 bool isValidRobotName(const char* value) {
@@ -221,7 +285,10 @@ bool isValidSettings(const ChikoSettings& settings) {
       settings.powerButtonOffHoldSeconds > 30 ||
       settings.powerButtonOnHoldSeconds < 1 ||
       settings.powerButtonOnHoldSeconds > 30 ||
-      settings.servoIdleSeconds < 1 || settings.servoIdleSeconds > 3600) {
+      settings.servoIdleSeconds < 1 || settings.servoIdleSeconds > 3600 ||
+      settings.statusLedEnabled > 1 ||
+      settings.statusLedBrightnessPercent > 100 ||
+      settings.statusLedActivityEnabled > 1) {
     return false;
   }
   for (uint8_t index = 0; index < sizeof(settings.jointMaxAngles); ++index) {
@@ -265,14 +332,21 @@ bool initializeChikoSettings(void) {
     if (readStored && stored.version == SETTINGS_VERSION &&
         isValidSettings(stored.settings)) {
       loaded = stored.settings;
+    } else if (readStored && stored.version == SETTINGS_V6_VERSION) {
+      LegacyStoredSettingsV6 legacy = {};
+      memcpy(&legacy, &stored, sizeof(legacy));
+      ChikoSettings migrated = {};
+      if (migrateVersion6Settings(legacy.settings, &migrated)) {
+        loaded = migrated;
+        migratedSettings = true;
+      } else {
+        chikoLog(LOG_TAG, "Version 6 settings are invalid; using defaults.");
+      }
     } else if (readStored && stored.version == SETTINGS_V5_VERSION) {
       LegacyStoredSettingsV5 legacy = {};
       memcpy(&legacy, &stored, sizeof(legacy));
       ChikoSettings migrated = {};
-      makeDefaultSettings(&migrated);
-      copyLegacySettings(legacy.settings, &migrated);
-      migrated.servoIdleSeconds = legacy.settings.servoIdleSeconds;
-      if (isValidSettings(migrated)) {
+      if (migrateVersion5Settings(legacy.settings, &migrated)) {
         loaded = migrated;
         migratedSettings = true;
       } else {
@@ -280,6 +354,41 @@ bool initializeChikoSettings(void) {
       }
     } else {
       chikoLog(LOG_TAG, "Stored settings are invalid; using built-in defaults.");
+    }
+  } else if (storedSize == sizeof(LegacyStoredSettingsV6) ||
+             storedSize == sizeof(LegacyStoredSettingsV5)) {
+    uint8_t legacyBytes[
+        sizeof(LegacyStoredSettingsV6) > sizeof(LegacyStoredSettingsV5)
+            ? sizeof(LegacyStoredSettingsV6)
+            : sizeof(LegacyStoredSettingsV5)] = {};
+    const bool readStored =
+        preferences.getBytes(SETTINGS_KEY, legacyBytes, storedSize) ==
+        storedSize;
+    const uint8_t storedVersion = readStored ? legacyBytes[0] : 0;
+    if (readStored && storedVersion == SETTINGS_V6_VERSION &&
+        storedSize == sizeof(LegacyStoredSettingsV6)) {
+      LegacyStoredSettingsV6 stored = {};
+      memcpy(&stored, legacyBytes, sizeof(stored));
+      ChikoSettings migrated = {};
+      if (migrateVersion6Settings(stored.settings, &migrated)) {
+        loaded = migrated;
+        migratedSettings = true;
+      } else {
+        chikoLog(LOG_TAG, "Version 6 settings are invalid; using defaults.");
+      }
+    } else if (readStored && storedVersion == SETTINGS_V5_VERSION &&
+               storedSize == sizeof(LegacyStoredSettingsV5)) {
+      LegacyStoredSettingsV5 stored = {};
+      memcpy(&stored, legacyBytes, sizeof(stored));
+      ChikoSettings migrated = {};
+      if (migrateVersion5Settings(stored.settings, &migrated)) {
+        loaded = migrated;
+        migratedSettings = true;
+      } else {
+        chikoLog(LOG_TAG, "Version 5 settings are invalid; using defaults.");
+      }
+    } else {
+      chikoLog(LOG_TAG, "Version 5 settings are invalid; using defaults.");
     }
   } else if (storedSize == sizeof(LegacyStoredSettingsV4)) {
     LegacyStoredSettingsV4 stored = {};
@@ -471,5 +580,8 @@ bool resetChikoSettings(void) {
   settings.powerButtonOffHoldSeconds = defaults.powerButtonOffHoldSeconds;
   settings.powerButtonOnHoldSeconds = defaults.powerButtonOnHoldSeconds;
   settings.servoIdleSeconds = defaults.servoIdleSeconds;
+  settings.statusLedEnabled = defaults.statusLedEnabled;
+  settings.statusLedBrightnessPercent = defaults.statusLedBrightnessPercent;
+  settings.statusLedActivityEnabled = defaults.statusLedActivityEnabled;
   return saveChikoSettings(&settings);
 }

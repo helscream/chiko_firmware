@@ -38,6 +38,9 @@ per second, per-joint angle limits, and configurable power-button stop/sleep
 behavior. Wi-Fi credentials are configured only from the robot's local
 access-point setup page. The power button can stop actions on press and use a
 configurable hold duration for deep sleep and wake.
+Status LED settings control its enable state, brightness, and activity
+indication. The single-color LED uses a continuous fast blink in access-point
+mode, with distinct patterns for connection, low-battery, and update states.
 Existing settings are migrated automatically when the stored format is upgraded.
 Playground can route each of the six double-tap sensor sides to any saved
 Action, Act, or Face, or restore its built-in default. The defaults are Top:

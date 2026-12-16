@@ -137,6 +137,17 @@
         </div>
       </section>
       <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2>Status LED</h2>
+        <p>Use the LED to show access-point mode, connection problems, low battery, updates, and robot activity. Important status patterns are fixed so they stay recognizable.</p>
+        <label class="check"><input name="statusLedEnabled" type="checkbox"> Enable status LED</label>
+        <label>Maximum brightness (percent)
+          <input name="statusLedBrightnessPercent" type="range" min="5" max="100" step="5" value="70">
+        </label>
+        <label class="check"><input name="statusLedActivityEnabled" type="checkbox"> Show activity indication</label>
+        <p>Access-point mode is shown with continuous fast blinking. Disabling the LED turns off all patterns.</p>
+      </section>
+      <section class="setting-card">
         <div class="setting-kicker">Time</div>
         <h2><span data-ui-icon="clock"></span>Clock</h2>
         <p>Adjust the robot's local time.</p>
@@ -191,7 +202,8 @@
     const form=document.getElementById("settings-form");
     const statusText=document.getElementById("settings-status");
     const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
-      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds"];
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds",
+      "statusLedBrightnessPercent"];
     const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
     let settingsCanManage=false;
     const firmwareChannel=document.getElementById("firmware-channel");
@@ -392,6 +404,11 @@
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
       Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
       fieldNames.forEach(name=>form.elements[name].value=settings[name]);
+      form.elements.statusLedEnabled.checked=settings.statusLedEnabled;
+      form.elements.statusLedActivityEnabled.checked=settings.statusLedActivityEnabled;
+      ["statusLedEnabled","statusLedBrightnessPercent","statusLedActivityEnabled"].forEach(name=>{
+        form.elements[name].disabled=!settings.isAdmin||!settings.statusLedSupported;
+      });
       if(!settings.servoIdleSupported){
         form.elements.robotName.disabled=true;
         form.elements.servoIdleSeconds.disabled=true;
@@ -403,6 +420,7 @@
       statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
         settings.settingsSync==="synchronized"?"Settings loaded and synchronized with the robot.":
         settings.settingsSync==="unavailable"?"Settings loaded. Robot status unavailable.":
+        !settings.statusLedSupported?"Settings loaded. Update the robot firmware to manage status LED settings.":
         settings.servoIdleSupported?"Settings loaded. Robot synchronization pending.":
         "Update the robot firmware to edit its name or servo idle timeout.";
     }
@@ -414,6 +432,8 @@
       [...fieldNames,...angleFields].forEach(name=>body.set(name,form.elements[name].value));
       body.set("powerButtonStopEnabled",form.elements.powerButtonStopEnabled.checked?"1":"0");
       body.set("powerButtonSleepEnabled",form.elements.powerButtonSleepEnabled.checked?"1":"0");
+      body.set("statusLedEnabled",form.elements.statusLedEnabled.checked?"1":"0");
+      body.set("statusLedActivityEnabled",form.elements.statusLedActivityEnabled.checked?"1":"0");
       try{
         const response=await fetch("/api/settings",{method:"POST",
           headers:{"Content-Type":"application/x-www-form-urlencoded"},body});

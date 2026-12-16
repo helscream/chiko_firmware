@@ -21,6 +21,10 @@ Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
+Admins can enable or dim the status LED and disable its activity indication.
+The single-color LED uses fixed patterns: continuous fast blinking for
+access-point mode, grouped pulses for connection and low-battery warnings,
+and slow pulses during startup or firmware installation.
 Admins can toggle **Allow beta versions** and Settings checks for updates when
 opened. The version selector offers the latest three release builds and, when
 enabled, beta builds. Reinstalling or downgrading requires confirmation; older
@@ -189,7 +193,7 @@ Cloud configuration parse failures log the JSON parser error, payload size,
 and available heap without logging payload contents. An empty successful
 configuration response is logged with HTTP status, Content-Length, and heap
 metrics instead of being parsed as JSON. Transient config-read failures retry
-with bounded backoff from 5 to 30 seconds. HTTPS body-read failures report the
+with bounded backoff from 2 to 15 seconds. HTTPS body-read failures report the
 buffer reservation or stream-read result, byte count, and heap available
 immediately before reading. Responses with a known Content-Length are read in
 512-byte chunks to avoid HTTPClient's temporary 4 KB receive-buffer allocation.
@@ -197,12 +201,17 @@ The robot retains only a 64-bit fingerprint of the last-applied configuration
 instead of another full JSON copy, and publishes state immediately after
 applying settings.
 Configuration changes carry per-section revisions for settings, Actions, Acts
-and Playground. The robot checks this small revision record every 15 seconds
-and downloads only sections whose revisions changed. Settings and Playground
-writes update their data and revision atomically; Action and Act transactions
-publish the revision after the content write. A full configuration reconciliation
-still runs every five minutes to recover from older dashboards or interrupted
-revision notifications.
+and Playground. The dashboard sends a lightweight `syncConfig` notification on
+the existing command stream after updating a revision, so the robot fetches the
+changed section without opening a second TLS stream. Revision polling every 15
+seconds and full reconciliation every minute recover missed notifications and
+older dashboard writes. Settings and Playground writes update their data and
+revision atomically; Action and Act transactions publish the revision after the
+content write and retry transient revision/notification failures. The firmware
+publishes applied section revisions in robot state, and the Actions and Acts
+pages each show one floating, collection-level sync indicator. Unavailable or
+stale robot state is not shown as synchronized. If an existing collection has
+no revision marker, its status check creates one and queues a normal sync.
 
 ### Migration from the earlier backend
 

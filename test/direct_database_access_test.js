@@ -134,7 +134,9 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
   const updatedSettings = {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
     maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [30, 90, 90, 90],
     powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
-    powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1};
+    powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1,
+    statusLedEnabled: true, statusLedBrightnessPercent: 70,
+    statusLedActivityEnabled: true};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
   const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
@@ -143,6 +145,8 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     {robotName: "   "}, {robotName: "Bad!"}, {robotName: "a".repeat(33)},
     {servoIdleSeconds: 0}, {servoIdleSeconds: 3601}, {servoIdleSeconds: 1.5},
     {powerButtonOffHoldSeconds: 0}, {powerButtonOnHoldSeconds: 31},
+    {statusLedBrightnessPercent: -1}, {statusLedBrightnessPercent: 101},
+    {statusLedEnabled: 1},
   ]) {
     assert.equal((await request(`${p}/config/settings`, owner, "PUT",
       {...newSettings, ...invalid})).status, 401);
@@ -283,7 +287,9 @@ test("a new robot can initialize existing local actions and Acts", {skip: !host}
     settings: {timezoneOffsetMinutes: 0, daylightOffsetMinutes: 0, batteryMinVoltage: 3.3,
       maxJointSpeedDegreesPerSecond: 300, jointMaxAngles: [90, 90, 90, 90],
       powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
-      powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1},
+      powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1,
+      statusLedEnabled: true, statusLedBrightnessPercent: 70,
+      statusLedActivityEnabled: true},
     actions: [{name: "Wave", gestureFace: -1}],
     acts: [{name: "Show", steps: [{actionName: "Wave", loopCount: 1, runEnter: true, runExit: true}]}],
     playground: {

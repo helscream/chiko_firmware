@@ -515,6 +515,21 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
       }
       settings.powerButtonOnHoldSeconds = static_cast<uint8_t>(value);
     }
+    if (remoteSettings["statusLedEnabled"].is<bool>()) {
+      settings.statusLedEnabled =
+          remoteSettings["statusLedEnabled"].as<bool>() ? 1 : 0;
+    }
+    if (!remoteSettings["statusLedBrightnessPercent"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["statusLedBrightnessPercent"],
+                               0, 100, &value)) {
+        return reject("status LED brightness is invalid");
+      }
+      settings.statusLedBrightnessPercent = static_cast<uint8_t>(value);
+    }
+    if (remoteSettings["statusLedActivityEnabled"].is<bool>()) {
+      settings.statusLedActivityEnabled =
+          remoteSettings["statusLedActivityEnabled"].as<bool>() ? 1 : 0;
+    }
     if (!saveChikoSettings(&settings)) {
       return reject("could not persist robot settings");
     }
@@ -586,6 +601,11 @@ bool exportFirebaseConfig(String& output) {
       settings.powerButtonOffHoldSeconds;
   outputSettings["powerButtonOnHoldSeconds"] =
       settings.powerButtonOnHoldSeconds;
+  outputSettings["statusLedEnabled"] = settings.statusLedEnabled != 0;
+  outputSettings["statusLedBrightnessPercent"] =
+      settings.statusLedBrightnessPercent;
+  outputSettings["statusLedActivityEnabled"] =
+      settings.statusLedActivityEnabled != 0;
   char playgroundJson[2048] = {};
   JsonDocument playgroundDocument;
   if (!exportWifiPlaygroundConfig(playgroundJson,
@@ -774,12 +794,16 @@ void completeFirebaseCommand(const char* type) {
 #define CHIKO_BUILD_VERSION "unavailable"
 #endif
 
-bool exportFirebaseState(char* output, size_t outputCapacity) {
+bool exportFirebaseState(
+    char* output, size_t outputCapacity,
+    const ChikoFirebaseConfigRevisions* appliedRevisions,
+    bool configSyncReady) {
   JsonDocument state;
   state["online"] = true;
   state["firmwareVersion"] = CHIKO_BUILD_VERSION;
   state["otaSupported"] = 1;
   state["otaCatalogSupported"] = 1;
+  state["statusLedVersion"] = 1;
   ChikoFirmwareUpdateStatus firmwareUpdate = {};
   getChikoFirmwareUpdateStatus(&firmwareUpdate);
   state["firmwareUpdate"]["phase"] = firmwareUpdate.phase;
@@ -792,6 +816,15 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
   state["faceStorageVersion"] = 1;
   state["actFaceVersion"] = 1;
   state["doubleTapBindingsVersion"] = 1;
+  state["configSyncVersion"] = 1;
+  state["configSyncReady"] = configSyncReady;
+  if (appliedRevisions != nullptr) {
+    state["appliedConfigRevisions"]["settings"] = appliedRevisions->settings;
+    state["appliedConfigRevisions"]["actions"] = appliedRevisions->actions;
+    state["appliedConfigRevisions"]["acts"] = appliedRevisions->acts;
+    state["appliedConfigRevisions"]["playground"] =
+        appliedRevisions->playground;
+  }
   timeval currentTime = {};
   const bool timeAvailable =
       gettimeofday(&currentTime, nullptr) == 0 && currentTime.tv_sec >= 1577836800;
@@ -859,6 +892,11 @@ bool exportFirebaseState(char* output, size_t outputCapacity) {
         settings.powerButtonOffHoldSeconds;
     state["settings"]["powerButtonOnHoldSeconds"] =
         settings.powerButtonOnHoldSeconds;
+    state["settings"]["statusLedEnabled"] = settings.statusLedEnabled != 0;
+    state["settings"]["statusLedBrightnessPercent"] =
+        settings.statusLedBrightnessPercent;
+    state["settings"]["statusLedActivityEnabled"] =
+        settings.statusLedActivityEnabled != 0;
   }
   if (measureJson(state) + 1 > outputCapacity) {
     return false;
@@ -2182,6 +2220,13 @@ bool motionBusyLocked(void) {
       remoteControlTaskHandle != nullptr || walkingActionStarting ||
       chikoWalkAction.actionTaskHandle != nullptr || danceActionStarting ||
       chikoDanceAction.actionTaskHandle != nullptr || calibrationChanging;
+}
+
+bool isChikoActionActive(void) {
+  portENTER_CRITICAL(&customActionMux);
+  const bool active = motionBusyLocked();
+  portEXIT_CRITICAL(&customActionMux);
+  return active;
 }
 
 bool wakeIdleJoints(void) {

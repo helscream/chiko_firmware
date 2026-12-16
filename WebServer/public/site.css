@@ -204,6 +204,19 @@ svg.inline-icon {
   display: flex; flex: 0 1 auto; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 8px; min-width: 0;
 }
+.collection-sync-indicator {
+  position: fixed; top: var(--chiko-sync-indicator-top, 120px);
+  right: max(16px, env(safe-area-inset-right)); z-index: 39;
+  display: grid; place-items: center; width: 42px; height: 42px;
+  border: 1px solid var(--border-subtle); border-radius: 50%;
+  background: var(--surface); color: var(--muted); box-shadow: var(--shadow);
+}
+.collection-sync-indicator[data-state="pending"] { color: var(--warning); }
+.collection-sync-indicator[data-state="synced"] { color: var(--intent-positive); }
+.collection-sync-indicator svg {
+  width: 23px; height: 23px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
 #chiko-online {
   position: absolute; z-index: 1; left: 13px; top: 50%; width: 8px; height: 8px;
   border-radius: 50%; background: var(--status-offline); pointer-events: none;

@@ -41,6 +41,20 @@ test("database rules enforce robot roles and device compatibility", {skip: !host
   assert.equal(await request(`robots/${robot}/configRevision/settings`, "member", "PUT", "revision_1"), 200);
   assert.equal(await request(`robots/${robot}/configRevision/unknown`, "member", "PUT", "revision_2"), 401);
   assert.equal(await request(`robots/${robot}/configRevision/settings`, "outsider", "PUT", "revision_3"), 401);
+  assert.equal(await request(`robots/${robot}/configRevision/actions`, "member", "PUT", "action_rev_1"), 200);
+  assert.equal(await request(`robots/${robot}/commands/sync1`, "member", "PUT", {
+    type: "syncConfig", section: "actions", revision: "action_rev_1", createdBy: "member",
+  }), 200);
+  assert.equal(await request(`robots/${robot}/commands/sync2`, "member", "PUT", {
+    type: "syncConfig", section: "actions", revision: "stale_rev", createdBy: "member",
+  }), 401);
+  assert.equal(await request(`robots/${robot}/commands/sync3`, "outsider", "PUT", {
+    type: "syncConfig", section: "actions", revision: "action_rev_1", createdBy: "outsider",
+  }), 401);
+  assert.equal(await request(`robots/${robot}/configRevision/acts`, "member", "PUT", "act_rev_1"), 200);
+  assert.equal(await request(`robots/${robot}/commands/sync4`, "member", "PUT", {
+    type: "syncConfig", section: "acts", revision: "act_rev_1", createdBy: "member",
+  }), 200);
   for (const uid of ["owner", "admin", "member"])
     assert.equal(await request(`robots/${robot}/config/settings`, uid, "PUT", {x: 2}), 401);
   assert.equal(await request(`robots/${robot}/faceData/slot0`, "member", "PUT", {frame0: "abc"}), 401);

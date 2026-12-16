@@ -103,6 +103,9 @@ const settings = [
   `((${number("powerButtonOffHoldSeconds", 1, 30)} && ${number("powerButtonOnHoldSeconds", 1, 30)}) || (${number("powerButtonHoldSeconds", 1, 30)}))`,
   "newData.child('powerButtonStopEnabled').isBoolean()",
   "newData.child('powerButtonSleepEnabled').isBoolean()",
+  "newData.child('statusLedEnabled').isBoolean()",
+  number("statusLedBrightnessPercent", 0, 100),
+  "newData.child('statusLedActivityEnabled').isBoolean()",
   ...[0, 1, 2, 3].map((n) => number(`jointMaxAngles/${n}`, 0, 90)),
 ].join(" && ");
 const playgroundConfig = "newData.parent().parent().parent()";
@@ -133,7 +136,8 @@ const doubleTapBindings = {
     "$other": {".validate": "false"},
   },
 };
-const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'previewRoutine' || newData.child('type').val() === 'previewAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'resetPose' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace' || newData.child('type').val() === 'syncFaces')) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
+const syncConfigCommand = `newData.child('type').val() === 'syncConfig' && newData.child('section').isString() && (newData.child('section').val() === 'settings' || newData.child('section').val() === 'actions' || newData.child('section').val() === 'acts' || newData.child('section').val() === 'playground') && newData.child('revision').isString() && newData.child('revision').val() === ${robot}.child('configRevision').child(newData.child('section').val()).val()`;
+const commandWrite = `(${device} && !newData.exists()) || (${allowed} && ((!data.exists() && newData.child('createdBy').val() === auth.uid && (${admin} || newData.child('type').val() === 'remote' || newData.child('type').val() === 'jointPower' || newData.child('type').val() === 'runAction' || newData.child('type').val() === 'runAct' || newData.child('type').val() === 'previewRoutine' || newData.child('type').val() === 'previewAct' || newData.child('type').val() === 'stopAction' || newData.child('type').val() === 'resetPose' || newData.child('type').val() === 'eye' || newData.child('type').val() === 'runFace' || newData.child('type').val() === 'stopFace' || newData.child('type').val() === 'syncFaces' || ${syncConfigCommand})) || (data.exists() && !newData.exists() && data.child('createdBy').val() === auth.uid)))`;
 const storeUser = "(auth != null && auth.token.firebase.sign_in_provider !== 'anonymous')";
 const storeAuthor = `${storeUser} && newData.child('authorUid').val() === auth.uid && newData.child('authorHandle').val() === root.child('users').child(auth.uid).child('profile').child('screenName').val()`;
 const storeCreateDelete = `${storeUser} && ((!data.exists() && ${storeAuthor}) || (data.child('authorUid').val() === auth.uid && !newData.exists()))`;
