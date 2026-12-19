@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Acts | Chikobot</title>
 <link rel="stylesheet" href="/brand.css">
-<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/site.css?v=library-layout">
 <style>
 :root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
@@ -47,7 +47,7 @@ role="img" aria-label="Acts sync status unavailable" title="Acts sync status una
 <main class="acts">
 <h1><span data-content-icon="acts"></span>Acts</h1>
 <p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
-<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs">Loading...</div></section>
+<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs" class="library-items">Loading...</div></section>
 <section class="panel" id="actEditor"><div class="section-heading"><h2>Act editor</h2>
 <button id="newAct" data-icon="new" type="button">New Act</button></div>
 <div id="actEditorFields" class="editor-fields" hidden>
@@ -278,15 +278,17 @@ function renderActs(){
   updateFloatingRun();
   if(!acts.length){root.textContent="No Acts yet.";return;}
   acts.forEach((act,index)=>{
-    const row=document.createElement("div");row.className="saved";
-    const title=document.createElement("strong");
+    const row=document.createElement("div");row.className="saved library-entry";
+    const heading=document.createElement("div");heading.className="library-entry-heading";
+    const title=document.createElement("strong");title.className="library-entry-title";
     const categoryIcon=document.createElement("span");
     window.ChikoIcons.setContentIcon(categoryIcon,"acts");
     title.append(categoryIcon,document.createTextNode(act.name));
     const detail=document.createElement("small");
     detail.textContent=act.steps.length+" ordered action(s)";
     title.appendChild(detail);
-    const controls=document.createElement("div");controls.className="saved-controls";
+    heading.appendChild(title);
+    const controls=document.createElement("div");controls.className="saved-controls library-entry-actions";
     const running=playback.active(index,runningActIndex);
     const copy=iconButton("copy","Copy "+act.name,()=>copyAct(act));
     copy.disabled=acts.length>=MAX_ACTS;
@@ -296,7 +298,7 @@ function renderActs(){
     const run=iconButton(running?"stop":"run",(running?"Stop ":"Run ")+act.name,()=>runAct(index));
     run.disabled=!running&&((index===editingIndex&&actDirty)||!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0);
     controls.append(run,edit,copy,remove);
-    row.append(title,controls);root.appendChild(row);
+    row.append(heading,controls);root.appendChild(row);
   });
 }
 function editAct(index,act){

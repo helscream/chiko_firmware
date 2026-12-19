@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
 <title>Face Painter | Chikobot</title>
-<link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/brand.css"><link rel="stylesheet" href="/site.css?v=library-layout">
 <style>
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif}
 main{width:min(100%,1100px);margin:auto;padding:24px 18px 48px}a{color:var(--link)}
@@ -124,7 +124,7 @@ input[type=text],input[type=number],select{width:100%;background:var(--bg)}
 <p>Draw a 128 × 64 monochrome face. Build up to eight frames in each Enter, Loop and Exit routine.</p>
 <section class="card library" aria-labelledby="libraryHeading">
 <h2 id="libraryHeading">Library</h2>
-<ul id="faceSyncList" class="face-sync-list" aria-label="Face slots"></ul>
+<ul id="faceSyncList" class="face-sync-list library-items" aria-label="Face slots"></ul>
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <p class="hint">Saving syncs the face for offline playback. Robot playback is available once synchronization finishes. Clock, Wi-Fi and robot ID screens take priority.</p>
 <a href="/actions">Use faces in Actions</a> · <a href="/remote">Playground</a>

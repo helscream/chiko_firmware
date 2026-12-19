@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Actions | Chikobot</title>
 <link rel="stylesheet" href="/brand.css">
-<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/site.css?v=library-layout">
 <style>
 :root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
@@ -123,6 +123,105 @@ margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:12px;bac
 .editor-tools label,.editor-tools input,.editor-tools .hint{grid-column:1/-1}
 .editor-tools label{margin:0 0 -4px}.editor-tools .hint{margin:0;font-size:.85rem;color:var(--muted)}
 .editor-tools button{margin:0}
+.editor-mode-toolbar{display:flex;gap:8px;margin:16px 0 8px}
+.editor-mode-toolbar button[aria-pressed="true"]{border-color:var(--link);color:var(--link);
+box-shadow:0 0 0 1px var(--link)}
+.editor-mode-help{margin:0 0 12px;font-size:.86rem}
+#routines[data-editor-mode="script"] > .routine{display:none}
+#routines[data-editor-mode="visual"] > .action-script-editor{display:none}
+.action-script-editor{--routine-accent:var(--link);container:action-script / inline-size;margin:10px 0 16px;padding:12px;
+border:1px solid var(--border-subtle);border-radius:14px;background:var(--surface)}
+.script-editor{margin:10px 0 14px;padding:12px;border:1px solid var(--border);
+border-radius:12px;background:var(--bg)}
+.script-editor-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.script-editor-heading strong{color:var(--routine-accent)}
+.script-editor-commands{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.script-editor-commands button,.script-suggestion{min-height:34px;padding:5px 9px;
+border:1px solid var(--border);border-radius:8px;background:var(--control);
+color:var(--text);font:inherit;font-size:.78rem}
+.script-editor-commands button{display:inline-grid;place-items:center;width:44px;height:42px;
+min-height:42px;padding:8px;border:1.5px solid var(--border-subtle);border-radius:11px;
+background:linear-gradient(180deg,var(--surface),var(--control));
+box-shadow:0 2px 7px rgba(16,30,41,.2),inset 0 1px 0 rgba(255,255,255,.08);
+transition:background-color .18s,border-color .18s,color .18s,box-shadow .18s,transform .18s}
+.script-editor-commands button svg{display:block;width:25px;height:25px;fill:none;stroke:currentColor;
+stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.script-editor-commands button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+body main .script-editor-commands button:not(:disabled):hover{
+border-color:currentColor;background:var(--control);box-shadow:0 0 0 2px var(--control-active);
+filter:none;transform:translateY(-1px)}
+.script-editor-commands .script-run-step{border-color:var(--battery-green);
+background:rgba(66,207,153,.18);color:var(--battery-green)}
+.script-editor-commands .script-next-step{border-color:var(--battery-yellow-outline);
+background:rgba(243,193,77,.18);color:var(--battery-yellow-outline)}
+.script-editor-commands .script-run-blocking{border-color:var(--primary);
+background:rgba(0,110,137,.16);color:var(--primary)}
+.script-editor-commands .script-emulate-stop{border-color:var(--border-subtle);
+background:var(--control);color:var(--muted)}
+.script-editor-commands .script-emulate-stop[aria-pressed="true"]{
+border-color:var(--routine-exit-border);background:rgba(251,113,133,.18);color:var(--intent-danger)}
+.script-editor-commands .script-run-until{border-color:var(--routine-exit-border);
+background:rgba(251,113,133,.18);color:var(--intent-danger)}
+.script-editor-commands button:disabled{opacity:.68;border-color:var(--border);
+background:var(--control);box-shadow:none;color:var(--muted);filter:grayscale(1)}
+.script-grid{display:grid;grid-template-columns:38px minmax(0,1fr);
+grid-template-rows:minmax(0,1fr);height:13.6rem;min-height:13.6rem;overflow:hidden;
+border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.script-gutter{height:100%;min-height:0;overflow:hidden;padding:8px 0;
+background:var(--bg);border-right:1px solid var(--border);overscroll-behavior:auto}
+.script-gutter-line{display:flex;align-items:center;justify-content:center;height:1.6rem}
+.script-line-number{width:30px;height:21px;padding:0 2px;
+border:0;border-radius:4px;background:transparent;color:var(--muted);
+font: .7rem/21px ui-monospace,SFMono-Regular,Consolas,monospace;text-align:right;cursor:pointer}
+.script-line-number[aria-pressed="true"]{background:rgba(251,113,133,.18);
+box-shadow:inset 0 0 0 1px rgba(251,113,133,.45);
+color:var(--intent-danger);font-weight:700}
+.script-line-number:hover{background:var(--control);color:var(--link)}
+.script-line-number:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+.script-code{position:relative;min-width:0;min-height:0;overflow:hidden}
+.script-breakpoint-highlights{position:absolute;z-index:0;inset:0;pointer-events:none}
+.script-breakpoint-highlight{position:absolute;top:8px;right:0;left:0;height:1.6rem;
+border-left:2px solid rgba(251,113,133,.65);background:rgba(251,113,133,.13);
+pointer-events:none}
+.script-current-line{position:absolute;z-index:1;top:8px;right:0;left:0;height:1.6rem;
+border-left:2px solid rgba(56,189,248,.55);background:rgba(56,189,248,.09);
+pointer-events:none}
+.script-highlight,.script-input{position:absolute;inset:0;width:100%;height:100%;margin:0;
+padding:8px 10px;border:0;border-radius:0;font: .84rem/1.6rem ui-monospace,SFMono-Regular,Consolas,monospace;
+white-space:pre;tab-size:2}
+.script-highlight{z-index:2;overflow:hidden;color:var(--text);pointer-events:none}
+.script-highlight code{font:inherit}
+.script-input{z-index:3;resize:none;overflow:auto;overscroll-behavior:auto;background:transparent;color:transparent;
+-webkit-text-fill-color:transparent;caret-color:var(--text);outline:none}
+.script-input::selection{background:rgba(56,189,248,.28);-webkit-text-fill-color:transparent}
+.script-token-function{color:var(--link);font-weight:700}
+.script-token-keyword{color:var(--muted);font-weight:700}
+.script-token-routine-enter{color:var(--routine-enter)}
+.script-token-routine-loop{color:var(--routine-loop)}
+.script-token-routine-exit{color:var(--routine-exit)}
+.script-token-string{color:var(--intent-positive)}
+.script-token-number{color:var(--routine-loop)}
+.script-token-boolean{color:var(--routine-exit)}
+.script-token-comment{color:var(--muted);font-style:italic}
+.script-suggestions{position:absolute;z-index:5;display:grid;gap:2px;min-width:132px;
+max-width:calc(100% - 8px);max-height:12rem;overflow:auto;padding:4px;
+border:1px solid var(--border);border-radius:8px;background:var(--surface);
+box-shadow:0 8px 22px rgba(0,0,0,.32);pointer-events:auto}
+.script-suggestions:empty{display:none}
+.script-suggestion{width:100%;min-height:30px;padding:5px 8px;border:1px solid transparent;
+border-radius:5px;background:transparent;color:var(--text);font:inherit;font-size:.8rem;
+text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.script-suggestion[aria-selected="true"]{border-color:var(--link);color:var(--link)}
+.script-suggestion-hint{padding:5px 8px;color:var(--muted);font-size:.75rem;
+white-space:normal;border-bottom:1px solid var(--border-subtle)}
+.script-error{min-height:1.2em;margin:7px 0 0;color:var(--warning);font-size:.8rem}
+.script-help{margin:8px 0 0;color:var(--muted);font-size:.78rem}
+@media(max-width:600px){.script-editor-commands button{min-height:32px;padding:4px 7px}
+.script-grid{grid-template-columns:36px minmax(0,1fr);min-height:13.6rem}}
+@container action-script (max-width:360px){
+.script-editor-heading{align-items:stretch;flex-direction:column}
+.script-editor-commands{width:100%;justify-content:flex-start}
+}
 button:disabled{opacity:.45;cursor:not-allowed}
 .warning{font-size:.88rem;color:var(--warning)}
 .status{text-align:center;min-height:24px}
@@ -136,7 +235,7 @@ role="img" aria-label="Actions sync status unavailable" title="Actions sync stat
 <h1><span data-content-icon="actions"></span>Actions</h1>
 <p>Run or edit saved actions, or create a new routine for the Playground. Assign double-tap faces in Playground.</p>
 <section class="creator" id="actionLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an action.</p></div></div>
-<div id="savedActions">Loading...</div>
+<div id="savedActions" class="library-items">Loading...</div>
 </section>
 <section class="creator" id="create-actions"><div class="section-heading"><h2>Action editor</h2>
 <button id="newAction" class="small" data-icon="new" type="button">New action</button></div>
@@ -155,6 +254,11 @@ Enable double-tap trigger</label>
 <p class="hint">Scales existing speeds proportionally in all routines, capped at 100%.</p>
 <button id="applyGlobalSpeedScale" class="small" data-icon="scale" type="button">Apply speed scale</button>
 </div>
+<div class="editor-mode-toolbar" role="group" aria-label="Action editor mode">
+<button id="scriptMode" class="small" type="button" aria-pressed="true">Script editor</button>
+<button id="visualMode" class="small" type="button" aria-pressed="false">Visual editor</button>
+</div>
+<p class="editor-mode-help">Write one script with three independent functions: <code>enter()</code> runs once at start, <code>loop()</code> repeats, and <code>exit()</code> runs when stopped. The debugger stays in <code>loop()</code> until you enable Emulate Stop; then use the execution controls to step through <code>exit()</code>.</p>
 <div id="routines"></div>
 <button id="cancelEdit" class="small" data-icon="cancel" type="button" hidden>Cancel edit</button>
 </div>
@@ -192,6 +296,11 @@ let jointMaxAngles=[90,90,90,90];
 let jointMaxSpeedDegreesPerSecond=180;
 let savedActions=[];
 let savedFaces=Array(6).fill(null);
+let editorMode="script";
+const scriptBreakpoints=new Set();
+let scriptRunSequence=0,scriptRunUntilActive=false,scriptStopEmulated=false;
+const eyesOptions=[["Straight",0],["Left",1],["Right",2],["Up",3],["Down",4],
+  ["Happy",5],["Sleepy",6],["Blink",7]];
 let actionSyncStatus={available:false,synced:false};
 let awaitingActionSync=false;
 function renderActionSyncIndicator(){
@@ -234,6 +343,932 @@ function makeCommandIconButton(icon,label,handler){
   button.addEventListener("click",handler);
   if(icon==="remove")button.classList.add("command-remove");
   return button;
+}
+
+function splitScriptArguments(source){
+  const values=[];let start=0,quoted=false,escaped=false;
+  for(let index=0;index<source.length;index++){
+    const character=source[index];
+    if(quoted){
+      if(escaped)escaped=false;
+      else if(character==="\\")escaped=true;
+      else if(character==='"')quoted=false;
+    }else if(character==='"')quoted=true;
+    else if(character===","){values.push(source.slice(start,index).trim());start=index+1;}
+  }
+  if(quoted)throw new Error("Unclosed string.");
+  if(source.trim())values.push(source.slice(start).trim());
+  return values;
+}
+function parseScriptValue(source){
+  if(source==="true")return true;
+  if(source==="false")return false;
+  if(/^-?\d+$/.test(source))return Number(source);
+  if(source.startsWith('"')){
+    try{return JSON.parse(source);}
+    catch(error){throw new Error("Use a valid quoted string.");}
+  }
+  throw new Error("Use a quoted string, whole number, or true/false value.");
+}
+function splitScriptComment(source){
+  let quoted=false,escaped=false;
+  for(let index=0;index<source.length-1;index++){
+    const character=source[index];
+    if(quoted){
+      if(escaped)escaped=false;
+      else if(character==="\\")escaped=true;
+      else if(character==='"')quoted=false;
+    }else if(character==='"')quoted=true;
+    else if(character==="/"&&source[index+1]==="/")
+      return {code:source.slice(0,index).trim(),comment:source.slice(index+2).trim()};
+  }
+  return {code:source.trim(),comment:""};
+}
+function parseActionScript(source){
+  const entries=[],lineEntries=[];
+  const eyeTargets=new Map(eyesOptions.map(([name,value])=>[name,value]));
+  const lines=source.split(/\r?\n/);
+  let commandCount=0,groupCount=0;
+  lines.forEach((sourceLine,lineIndex)=>{
+    const trimmed=sourceLine.trim();
+    if(!trimmed)return;
+    const group=trimmed.match(/^\/\/\s*group:\s*(.*)$/i);
+    if(group){
+      if(group[1].length>80||/[\u0000-\u001f\u007f]/.test(group[1]))
+        throw new Error("Line "+(lineIndex+1)+": group headings must be 80 characters or fewer.");
+      if(++groupCount>12)throw new Error("Each routine is limited to 12 group headings.");
+      entries.push({type:"separator",text:group[1]});
+      lineEntries[lineIndex]=entries.length-1;
+      return;
+    }
+    if(trimmed.startsWith("//"))return;
+    const {code,comment}=splitScriptComment(sourceLine);
+    const call=code.match(/^(move|eyes|face)\s*\((.*)\)\s*;?$/);
+    if(!call)throw new Error("Line "+(lineIndex+1)+": use move(...), eyes(...), or face(...).");
+    if(comment.length>80||/[\u0000-\u001f\u007f]/.test(comment))
+      throw new Error("Line "+(lineIndex+1)+": comments must be 80 characters or fewer.");
+    let args;
+    try{args=splitScriptArguments(call[2]).map(parseScriptValue);}
+    catch(error){throw new Error("Line "+(lineIndex+1)+": "+error.message);}
+    let command;
+    if(call[1]==="move"){
+      if(args.length!==6||typeof args[0]!=="string"||
+         !Number.isInteger(args[1])||!Number.isInteger(args[2])||
+         !Number.isInteger(args[3])||!Number.isInteger(args[4])||
+         typeof args[5]!=="boolean")
+        throw new Error("Line "+(lineIndex+1)+': move needs a joint name, angle, speed, ease-in, ease-out, and true/false.');
+      const target=jointNames.indexOf(args[0]);
+      if(target<0)throw new Error("Line "+(lineIndex+1)+": choose one of the four joint names shown in the help.");
+      const limit=jointMaxAngles[target]??90;
+      if(args[1]<-limit||args[1]>limit||args[2]<1||args[2]>100||
+         args[3]<0||args[3]>100||args[4]<0||args[4]>100)
+        throw new Error("Line "+(lineIndex+1)+": angle exceeds its limit, speed must be 1-100, and easing must be 0-100.");
+      command={type:"joint",target,angle:args[1],speed:args[2],
+        easeIn:args[3],easeOut:args[4],blocking:args[5]};
+    }else if(call[1]==="eyes"){
+      if(args.length!==1||typeof args[0]!=="string"||!eyeTargets.has(args[0]))
+        throw new Error("Line "+(lineIndex+1)+": choose Straight, Left, Right, Up, Down, Happy, Sleepy, or Blink.");
+      command={type:"eyes",target:eyeTargets.get(args[0])};
+    }else{
+      if(args.length!==1||!Number.isInteger(args[0])||args[0]<1||args[0]>6)
+        throw new Error("Line "+(lineIndex+1)+": face needs a saved face slot from 1 to 6.");
+      command={type:"face",target:args[0]-1};
+    }
+    if(commandCount>=12)
+      throw new Error("Each routine is limited to 12 commands.");
+    commandCount++;
+    entries.push({type:"command",command,comment});
+    lineEntries[lineIndex]=entries.length-1;
+  });
+  return {entries,lineEntries,lineCount:lines.length};
+}
+function parseActionProgram(source){
+  const programs={},lineEntries=[];
+  const lines=source.split(/\r?\n/);
+  let active=null,body=[],headerLine=-1;
+  lines.forEach((sourceLine,lineIndex)=>{
+    const trimmed=sourceLine.trim();
+    if(active===null){
+      if(!trimmed||trimmed.startsWith("//"))return;
+      const header=trimmed.match(/^function\s+(enter|loop|exit)\s*\(\s*\)\s*\{\s*$/);
+      if(!header)throw new Error("Line "+(lineIndex+1)+": start a function with function enter(), loop(), or exit().");
+      active=header[1];headerLine=lineIndex;body=[];
+      if(programs[active])throw new Error("Line "+(lineIndex+1)+": "+active+"() is already defined.");
+      return;
+    }
+    if(trimmed!=="}"){body.push(sourceLine);return;}
+    let parsed;
+    try{parsed=parseActionScript(body.join("\n"));}
+    catch(error){
+      const match=error.message.match(/^Line (\d+):\s?(.*)$/);
+      if(match)throw new Error("Line "+(headerLine+Number(match[1])+1)+" ("+active+"): "+match[2]);
+      throw error;
+    }
+    programs[active]=parsed;
+    parsed.lineEntries.forEach((entryIndex,bodyLine)=>{
+      if(entryIndex!==undefined)
+        lineEntries[headerLine+bodyLine+1]={routine:active,entryIndex};
+    });
+    active=null;body=[];headerLine=-1;
+  });
+  if(active!==null)throw new Error("Line "+(headerLine+1)+": missing } to close "+active+"().");
+  for(const name of routineNames){
+    if(!programs[name])throw new Error("Missing function "+name+"().");
+  }
+  return {programs,lineEntries,lineCount:lines.length};
+}
+function scriptValue(value){
+  return typeof value==="string"?JSON.stringify(value):String(value);
+}
+function scriptFromVisual(routine){
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  return [...root.children].map(row=>{
+    if(row.dataset.separator)
+      return "// group: "+row.querySelector("input").value;
+    const fields=row.querySelectorAll(".command-content select,.command-content input[type=number],.command-content input[type=checkbox]");
+    let line;
+    if(row.dataset.type==="joint"){
+      const joint=fields[0].selectedOptions[0].textContent;
+      line="move("+[scriptValue(joint),fields[1].value,fields[2].value,
+        fields[3].value,fields[4].value,fields[5].checked].join(", ")+")";
+    }else if(row.dataset.type==="eyes"){
+      line="eyes("+scriptValue(fields[0].selectedOptions[0].textContent)+")";
+    }else{
+      line="face("+String(Number(fields[0].value)+1)+")";
+    }
+    const comment=row.querySelector(".editor-command-comment").value.trim();
+    return comment?line+" // "+comment:line;
+  }).join("\n");
+}
+function scriptHighlight(source){
+  const escapeHtml=value=>value.replace(/[&<>"]/g,character=>(
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[character]));
+  const tokens=/\/\/.*|"(?:\\.|[^"\\])*"|\bfunction\b|\b(?:enter|loop|exit)\b|\b(?:move|eyes|face)\b|-?\b\d+\b|\b(?:true|false)\b|[(),;{}]/g;
+  let output="",cursor=0,match;
+  while((match=tokens.exec(source))!==null){
+    output+=escapeHtml(source.slice(cursor,match.index));
+    const token=match[0];
+    let kind="punctuation";
+    if(token.startsWith("//"))kind="comment";
+    else if(token.startsWith('"'))kind="string";
+    else if(token==="function")kind="keyword";
+    else if(/^(enter|loop|exit)$/.test(token))kind="routine-"+token;
+    else if(/^(move|eyes|face)$/.test(token))kind="function";
+    else if(/^-?\d+$/.test(token))kind="number";
+    else if(/^(true|false)$/.test(token))kind="boolean";
+    output+='<span class="script-token-'+kind+'">'+escapeHtml(token)+"</span>";
+    cursor=match.index+token.length;
+  }
+  return output+escapeHtml(source.slice(cursor));
+}
+function scriptArgumentContext(line,cursorColumn){
+  const prefix=line.slice(0,cursorColumn);
+  const trimmedPrefix=prefix.trim();
+  const commandMatch=trimmedPrefix.match(/^(move|eyes|face)\s*\((.*)$/);
+  if(!commandMatch)return null;
+  const command=commandMatch[1];
+  const openIndex=prefix.indexOf("(");
+  const argumentStart=openIndex+1;
+  let quoted=false,escaped=false,commaPositions=[];
+  for(let index=argumentStart;index<cursorColumn;index++){
+    const character=prefix[index];
+    if(quoted){
+      if(escaped)escaped=false;
+      else if(character==="\\")escaped=true;
+      else if(character==='"')quoted=false;
+    }else if(character==='"')quoted=true;
+    else if(character===",")commaPositions.push(index);
+  }
+  const commaCount=commaPositions.length;
+  const currentStart=commaCount?commaPositions[commaCount-1]+1:argumentStart;
+  const currentEndStart=cursorColumn;
+  let currentEnd=currentEndStart;
+  for(let index=cursorColumn;index<line.length;index++){
+    const character=line[index];
+    if(quoted){
+      if(escaped)escaped=false;
+      else if(character==="\\")escaped=true;
+      else if(character==='"')quoted=false;
+    }else if(character==='"')quoted=true;
+    else if(character===","||character===")"){currentEnd=index;break;}
+  }
+  const raw=line.slice(currentStart,currentEnd);
+  const leading=raw.match(/^\s*/)[0].length;
+  const trailing=raw.match(/\s*$/)[0].length;
+  const valueStart=currentStart+leading;
+  const valueEnd=Math.max(valueStart,currentEnd-trailing);
+  const current=line.slice(valueStart,cursorColumn).trim();
+  return {command,argumentIndex:commaCount,start:valueStart,end:valueEnd,current,quoted};
+}
+function scriptParameterHint(context){
+  if(!context)return "";
+  if(context.command==="move"){
+    const hints=["Joint name","Angle in whole degrees (-90 to 90)",
+      "Speed in percent (1 to 100)","Ease-in percent (0 to 100)",
+      "Ease-out percent (0 to 100)","Blocking: true or false"];
+    return hints[context.argumentIndex]||"Separate movement values with commas.";
+  }
+  if(context.command==="eyes")return "Eye direction: Straight, Left, Right, Up, Down, Happy, Sleepy, or Blink";
+  if(context.command==="face")return "Saved face slot: enter a number from 1 to 6";
+  return "";
+}
+function scriptInputMode(context){
+  return context&&(context.command==="face"||
+    context.command==="move"&&context.argumentIndex>=1&&context.argumentIndex<=4)?
+    "numeric":"text";
+}
+function scriptEnterKeyHint(context){
+  return context&&context.command==="move"&&
+    context.argumentIndex>=1&&context.argumentIndex<=4?"next":"done";
+}
+function scriptSuggestionsFor(line,cursorColumn,includeAll){
+  const prefix=line.slice(0,cursorColumn);
+  const trimmedPrefix=prefix.trim();
+  const prefixStart=prefix.search(/\S|$/);
+  const context=scriptArgumentContext(line,cursorColumn);
+  if(!context){
+    const partial=trimmedPrefix.match(/^([A-Za-z]*)$/);
+    if(!partial||(!partial[1]&&!includeAll))return [];
+    const commands=[
+      ["move","move()","Joint movement"],
+      ["eyes","eyes()","Eye direction"],
+      ["face","face()","Saved face"],
+    ].filter(([name])=>name.startsWith(partial[1].toLowerCase()));
+    return commands.map(([name,value,label])=>({label,value,
+      start:prefixStart,end:cursorColumn,caret:value.indexOf(")")}));
+  }
+  const {command,argumentIndex,current,start,end}=context;
+  let choices=[];
+  if(command==="move"&&argumentIndex===0){
+    choices=jointNames.map(name=>[JSON.stringify(name),name]);
+  }else if(command==="eyes"&&argumentIndex===0){
+    choices=eyesOptions.map(([name])=>[JSON.stringify(name),name]);
+  }else if(command==="move"&&argumentIndex===5){
+    choices=[["false","Non-blocking"],["true","Blocking"]];
+  }else if(command==="face"&&argumentIndex===0){
+    choices=Array.from({length:6},(_,index)=>[String(index+1),"Face slot "+(index+1)]);
+  }
+  if(current.startsWith('"')){
+    const fragment=current.slice(1).toLowerCase();
+    choices=choices.filter(([value])=>value.startsWith('"')&&
+      value.slice(1,-1).toLowerCase().startsWith(fragment));
+  }else{
+    choices=choices.filter(([value])=>value.toLowerCase().startsWith(current.toLowerCase()));
+  }
+  return choices.slice(0,8).map(([value,label])=>({label,value,start,end}));
+}
+function scriptLineCount(source){
+  return source.split(/\r?\n/).length;
+}
+function wouldExceedScriptLineLimit(nextLineCount,previousLineCount){
+  return nextLineCount>99&&nextLineCount>previousLineCount;
+}
+function scriptCurrentLineIndex(source,selectionStart){
+  return source.slice(0,selectionStart).split(/\r?\n/).length-1;
+}
+function updateScriptCurrentLine(editor){
+  const textarea=editor.querySelector(".script-input");
+  const marker=editor.querySelector(".script-current-line");
+  const lineHeight=parseFloat(getComputedStyle(textarea).lineHeight)||25.6;
+  const lineIndex=scriptCurrentLineIndex(textarea.value,textarea.selectionStart);
+  marker.style.transform="translateY("+(lineIndex*lineHeight-textarea.scrollTop)+"px)";
+  editor.querySelectorAll(".script-breakpoint-highlight").forEach(highlight=>{
+    const breakpointLine=Number(highlight.dataset.lineIndex);
+    highlight.style.transform="translateY("+
+      (breakpointLine*lineHeight-textarea.scrollTop)+"px)";
+  });
+}
+function renderScriptEditor(editor,showSuggestions){
+  const textarea=editor.querySelector(".script-input");
+  const source=textarea.value;
+  editor.querySelector(".script-highlight code").innerHTML=scriptHighlight(source);
+  const gutter=editor.querySelector(".script-gutter");
+  gutter.replaceChildren();
+  const breakpointHighlights=editor.querySelector(".script-breakpoint-highlights");
+  breakpointHighlights.replaceChildren();
+  const parsedResult={parsed:null,error:""};
+  const lines=source.split(/\r?\n/);
+  if(lines.length>99)parsedResult.error="The script is limited to 99 lines.";
+  else if(editor.dataset.lineLimitExceeded==="true")
+    parsedResult.error="The script is limited to 99 lines.";
+  else{
+    try{parsedResult.parsed=parseActionProgram(source);}
+    catch(error){parsedResult.error=error.message;}
+  }
+  const grid=editor.querySelector(".script-grid");
+  const lineHeight=parseFloat(getComputedStyle(textarea).lineHeight)||25.6;
+  const minimumHeight=parseFloat(getComputedStyle(grid).minHeight)||217.6;
+  grid.style.height=Math.max(minimumHeight,lines.length*lineHeight+18)+"px";
+  lines.slice(0,99).forEach((line,lineIndex)=>{
+    const gutterLine=document.createElement("div");gutterLine.className="script-gutter-line";
+    const number=document.createElement("button");number.type="button";
+    number.className="script-line-number";
+    number.textContent=String(lineIndex+1);
+    const enabled=scriptBreakpoints.has(lineIndex);
+    if(enabled){
+      const highlight=document.createElement("div");
+      highlight.className="script-breakpoint-highlight";
+      highlight.dataset.lineIndex=String(lineIndex);
+      breakpointHighlights.appendChild(highlight);
+    }
+    number.setAttribute("aria-pressed",String(enabled));
+    number.title=(enabled?"Remove":"Add")+" breakpoint on line "+(lineIndex+1);
+    number.setAttribute("aria-label","Line "+(lineIndex+1)+". "+number.title);
+    number.addEventListener("click",()=>{
+      if(scriptBreakpoints.has(lineIndex))scriptBreakpoints.delete(lineIndex);
+      else scriptBreakpoints.add(lineIndex);
+      renderScriptEditor(editor,false);
+    });
+    gutterLine.append(number);gutter.appendChild(gutterLine);
+  });
+  const error=editor.querySelector(".script-error");
+  error.textContent=parsedResult.error;
+  textarea.setAttribute("aria-invalid",String(Boolean(parsedResult.error)));
+  updateScriptCurrentLine(editor);
+  const suggestions=editor.querySelector(".script-suggestions");
+  suggestions.replaceChildren();
+  if(showSuggestions){
+    const cursorLine=source.slice(0,textarea.selectionStart).split(/\r?\n/).length-1;
+    const currentLineStart=source.lastIndexOf("\n",textarea.selectionStart-1)+1;
+    const currentLineEnd=source.indexOf("\n",textarea.selectionStart);
+    const currentLine=source.slice(currentLineStart,currentLineEnd<0?source.length:currentLineEnd);
+    const cursorColumn=textarea.selectionStart-currentLineStart;
+    const activeRoutine=scriptRoutineAtLine(source,cursorLine);
+    const context=scriptArgumentContext(currentLine,cursorColumn);
+    textarea.inputMode=scriptInputMode(context);
+    textarea.enterKeyHint=scriptEnterKeyHint(context);
+    const suggestionsForLine=activeRoutine?
+      scriptSuggestionsFor(currentLine,cursorColumn,editor.dataset.forceSuggestions==="true"):[];
+    const hintText=activeRoutine?scriptParameterHint(context):"";
+    if(hintText){
+      const hint=document.createElement("div");hint.className="script-suggestion-hint";
+      hint.textContent=hintText;hint.setAttribute("role","note");
+      suggestions.appendChild(hint);
+    }
+    const selectedIndex=Math.min(Number(editor.dataset.suggestionIndex||0),
+      suggestionsForLine.length-1);
+    suggestionsForLine.forEach((snippet,index)=>{
+      const button=document.createElement("button");button.type="button";
+      button.className="script-suggestion";
+      button.textContent=snippet.label;
+      button.setAttribute("role","option");
+      button.setAttribute("aria-selected",String(index===selectedIndex));
+      button.addEventListener("click",()=>{
+        const start=currentLineStart+snippet.start,end=currentLineStart+snippet.end;
+        textarea.value=textarea.value.slice(0,start)+snippet.value+textarea.value.slice(end);
+        textarea.focus();
+        const caret=start+(snippet.caret===undefined?snippet.value.length:snippet.caret);
+        textarea.setSelectionRange(caret,caret);
+        textarea.dispatchEvent(new Event("input",{bubbles:true}));
+      });
+      suggestions.appendChild(button);
+    });
+  }
+  positionScriptSuggestions(editor);
+  const cursorLine=source.slice(0,textarea.selectionStart).split(/\r?\n/).length-1;
+  const stepButton=editor.querySelector(".script-run-step");
+  if(stepButton){
+    const currentEntry=parsedResult.parsed?.lineEntries[cursorLine];
+    const runnable=currentEntry&&
+      parsedResult.parsed.programs[currentEntry.routine].entries[currentEntry.entryIndex].type==="command";
+    stepButton.dataset.runnable=String(Boolean(runnable));
+    stepButton.disabled=!currentEntry||
+      !runnable||
+      (scriptStopEmulated?currentEntry.routine!=="exit":currentEntry.routine==="exit")||
+      actionSaving||scriptRunUntilActive||!statusFresh||playback.uncertain()||
+      runningActionIndex>=0||runningActIndex>=0;
+  }
+  const runUntilButton=editor.querySelector(".script-run-until");
+  if(runUntilButton){
+    const plan=parsedResult.parsed?
+      scriptRunUntilBreakpointLines(parsedResult.parsed,cursorLine,scriptBreakpoints,
+        source,scriptStopEmulated):null;
+    const runnable=Boolean(plan&&(plan.lines.length||plan.breakpointLine>=0));
+    runUntilButton.dataset.runnable=String(runnable);
+    runUntilButton.disabled=!runnable||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  }
+  const runBlockingButton=editor.querySelector(".script-run-blocking");
+  if(runBlockingButton){
+    const plan=parsedResult.parsed?
+      scriptRunUntilBlockingLines(parsedResult.parsed,cursorLine,source,scriptStopEmulated):null;
+    const runnable=Boolean(plan&&plan.lines.length);
+    runBlockingButton.dataset.runnable=String(runnable);
+    runBlockingButton.disabled=!runnable||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  }
+  const nextButton=editor.querySelector(".script-next-step");
+  if(nextButton){
+    const nextLine=parsedResult.parsed?
+      nextScriptExecutionCommandLine(parsedResult.parsed,cursorLine,source,scriptStopEmulated):-1;
+    nextButton.dataset.nextLine=String(nextLine);
+    nextButton.disabled=nextLine<0||actionSaving||scriptRunUntilActive||!statusFresh||playback.uncertain()||
+      runningActionIndex>=0||runningActIndex>=0;
+  }
+  textarea.setAttribute("aria-expanded",String(suggestions.children.length>0));
+  if(!suggestions.children.length)editor.dataset.suggestionIndex="0";
+  return parsedResult;
+}
+function positionScriptSuggestions(editor){
+  const suggestions=editor.querySelector(".script-suggestions");
+  if(!suggestions||!suggestions.children.length)return;
+  const textarea=editor.querySelector(".script-input");
+  const code=editor.querySelector(".script-code");
+  const source=textarea.value;
+  const cursor=textarea.selectionStart;
+  const lineStart=source.lastIndexOf("\n",cursor-1)+1;
+  const line=source.slice(lineStart,cursor);
+  const lineIndex=source.slice(0,cursor).split(/\r?\n/).length-1;
+  const style=getComputedStyle(textarea);
+  const canvas=document.createElement("canvas");
+  const context=canvas.getContext("2d");
+  context.font=style.font;
+  const left=10+context.measureText(line).width-textarea.scrollLeft;
+  const lineHeight=parseFloat(style.lineHeight)||25.6;
+  const lineTop=8+lineIndex*lineHeight-textarea.scrollTop;
+  suggestions.style.left=Math.max(2,Math.min(left,code.clientWidth-suggestions.offsetWidth-4))+"px";
+  suggestions.style.top=(lineTop+lineHeight+suggestions.offsetHeight>code.clientHeight?
+    Math.max(2,lineTop-suggestions.offsetHeight):lineTop+lineHeight)+"px";
+}
+function applyParsedScript(routine,parsed){
+  const root=document.querySelector('[data-routine="'+routine+'"] .commands');
+  root.replaceChildren();
+  parsed.entries.forEach(entry=>{
+    if(entry.type==="separator")addRoutineSeparator(routine,entry.text);
+    else addCommand(routine,entry.command.type,entry.command,entry.comment);
+  });
+  updateRoutineNumbers(routine);
+}
+function applyActionProgram(program){
+  routineNames.forEach(routine=>applyParsedScript(routine,program.programs[routine]));
+}
+function executeScriptLine(lineIndex){
+  const editor=document.querySelector(".action-script-editor");
+  const result=renderScriptEditor(editor,false);
+  if(!result.parsed)return;
+  applyActionProgram(result.parsed);
+  const target=result.parsed.lineEntries[lineIndex];
+  if(!target)return;
+  if(scriptStopEmulated?target.routine!=="exit":target.routine==="exit"){
+    actionStatus.textContent=scriptStopEmulated?
+      "Stop emulation is active; execute exit().":
+      "Enable Emulate Stop to execute exit().";
+    return;
+  }
+  const row=document.querySelector('[data-routine="'+target.routine+'"] .commands').children[target.entryIndex];
+  if(row&&!row.dataset.separator)previewCommands([row]);
+}
+function executeCurrentScriptLine(editor){
+  const textarea=editor.querySelector(".script-input");
+  const lineIndex=textarea.value.slice(0,textarea.selectionStart).split(/\r?\n/).length-1;
+  executeScriptLine(lineIndex);
+}
+function nextScriptCommandLine(program,currentLine){
+  for(let lineIndex=currentLine+1;lineIndex<program.lineEntries.length;lineIndex++){
+    const target=program.lineEntries[lineIndex];
+    if(target&&program.programs[target.routine].entries[target.entryIndex].type==="command")
+      return lineIndex;
+  }
+  return -1;
+}
+function scriptRoutineForExecution(program,source,lineIndex){
+  const target=program.lineEntries[lineIndex];
+  if(target)return target.routine;
+  const active=scriptRoutineAtLine(source,lineIndex);
+  if(active)return active;
+  for(let index=lineIndex-1;index>=0;index--){
+    const previous=program.lineEntries[index];
+    if(previous)return previous.routine;
+  }
+  return "enter";
+}
+function scriptCommandLinesForRoutine(program,routine){
+  const lines=[];
+  program.lineEntries.forEach((target,lineIndex)=>{
+    if(target&&target.routine===routine&&
+       program.programs[target.routine].entries[target.entryIndex].type==="command")
+      lines.push(lineIndex);
+  });
+  return lines;
+}
+function scriptRoutineHeaderLine(source,routine){
+  return source.split(/\r?\n/).findIndex(line=>
+    new RegExp("^\\s*function\\s+"+routine+"\\s*\\(\\s*\\)\\s*\\{\\s*$").test(line));
+}
+function scriptExecutionLines(program,currentLine,source,stopEmulated){
+  let routine=scriptRoutineForExecution(program,source,currentLine);
+  if(stopEmulated){
+    const exitLines=scriptCommandLinesForRoutine(program,"exit");
+    return routine==="exit"?exitLines.filter(lineIndex=>lineIndex>=currentLine):exitLines;
+  }
+  if(routine==="exit")routine="loop";
+  if(routine==="enter"){
+    return scriptCommandLinesForRoutine(program,"enter").filter(lineIndex=>lineIndex>=currentLine)
+      .concat(scriptCommandLinesForRoutine(program,"loop"));
+  }
+  const loopLines=scriptCommandLinesForRoutine(program,"loop");
+  return loopLines.filter(lineIndex=>lineIndex>=currentLine)
+    .concat(loopLines.filter(lineIndex=>lineIndex<currentLine));
+}
+function nextScriptExecutionCommandLine(program,currentLine,source,stopEmulated){
+  const lines=scriptExecutionLines(program,currentLine,source,stopEmulated);
+  const currentPosition=lines.indexOf(currentLine);
+  if(currentPosition>=0){
+    if(currentPosition+1<lines.length)return lines[currentPosition+1];
+    return !stopEmulated&&scriptRoutineForExecution(program,source,currentLine)==="loop"?
+      scriptCommandLinesForRoutine(program,"loop")[0]??-1:-1;
+  }
+  return lines.find(lineIndex=>lineIndex>currentLine)??lines[0]??-1;
+}
+function scriptRunUntilBreakpointLines(program,currentLine,breakpoints,source,stopEmulated){
+  let lines=scriptExecutionLines(program,currentLine,source,stopEmulated);
+  let breakpointIndex=lines.findIndex((lineIndex,index)=>
+    (index>0||lineIndex!==currentLine)&&breakpoints.has(lineIndex));
+  if(breakpointIndex<0&&!stopEmulated&&
+     scriptRoutineForExecution(program,source,currentLine)==="loop"&&
+     breakpoints.has(currentLine)){
+    lines=lines.concat(scriptCommandLinesForRoutine(program,"loop"));
+    breakpointIndex=lines.findIndex((lineIndex,index)=>
+      index>0&&breakpoints.has(lineIndex));
+  }
+  if(breakpointIndex<0)return {lines,breakpointLine:-1,
+    repeatLines:stopEmulated?[]:scriptCommandLinesForRoutine(program,"loop")};
+  return {lines:lines.slice(0,breakpointIndex),breakpointLine:lines[breakpointIndex],repeatLines:[]};
+}
+function scriptRunUntilBlockingLines(program,currentLine,source,stopEmulated){
+  let lines=scriptExecutionLines(program,currentLine,source,stopEmulated);
+  const routine=scriptRoutineForExecution(program,source,currentLine);
+  const currentTarget=program.lineEntries[currentLine];
+  const currentEntry=currentTarget&&
+    program.programs[currentTarget.routine].entries[currentTarget.entryIndex];
+  if(currentEntry?.type==="command"&&currentEntry.command.type==="joint"&&
+     currentEntry.command.blocking&&lines[0]===currentLine)lines.shift();
+  let blockingIndex=lines.findIndex(lineIndex=>{
+    const target=program.lineEntries[lineIndex];
+    const entry=target&&program.programs[target.routine].entries[target.entryIndex];
+    return entry?.type==="command"&&entry.command.type==="joint"&&entry.command.blocking;
+  });
+  if(blockingIndex<0&&!stopEmulated&&routine==="loop"&&currentEntry?.type==="command"&&
+     currentEntry.command.type==="joint"&&currentEntry.command.blocking){
+    lines=lines.concat(scriptCommandLinesForRoutine(program,"loop"));
+    blockingIndex=lines.findIndex(lineIndex=>{
+      const target=program.lineEntries[lineIndex];
+      const entry=target&&program.programs[target.routine].entries[target.entryIndex];
+      return entry?.type==="command"&&entry.command.type==="joint"&&entry.command.blocking;
+    });
+  }
+  if(blockingIndex<0)return {lines,blockingLine:-1,
+    repeatLines:stopEmulated?[]:scriptCommandLinesForRoutine(program,"loop")};
+  return {lines:lines.slice(0,blockingIndex+1),blockingLine:lines[blockingIndex],repeatLines:[]};
+}
+async function toggleScriptStopEmulation(editor){
+  const enabled=!scriptStopEmulated;
+  scriptStopEmulated=enabled;
+  const button=editor.querySelector(".script-emulate-stop");
+  button.setAttribute("aria-pressed",String(enabled));
+  button.title=enabled?"Stop emulation enabled; debug exit().":"Stop emulation disabled; stay in loop().";
+  button.setAttribute("aria-label",button.title);
+  const stopSucceeded=scriptRunUntilActive||playback.index===MAX_ACTIONS?
+    await stopActiveAction():true;
+  const result=renderScriptEditor(editor,false);
+  const source=editor.querySelector(".script-input").value;
+  const routine=enabled?"exit":"loop";
+  const firstLine=result.parsed?scriptCommandLinesForRoutine(result.parsed,routine)[0]:undefined;
+  const headerLine=scriptRoutineHeaderLine(source,routine);
+  const selectedLine=headerLine>=0?headerLine:firstLine;
+  if(selectedLine!==undefined)selectScriptLine(editor,selectedLine);
+  if(!stopSucceeded)return;
+  actionStatus.textContent=enabled?
+    firstLine===undefined?"Stop emulation enabled; exit() has no commands.":
+      "Stop requested. Use the execution controls to debug exit().":
+    firstLine===undefined?"Stop emulation disabled; loop() has no commands.":
+      "Stop emulation disabled. Execution will remain in loop().";
+}
+function selectScriptLine(editor,lineIndex){
+  const textarea=editor.querySelector(".script-input");
+  const lineStart=textarea.value.split(/\r?\n/).slice(0,lineIndex)
+    .reduce((offset,line)=>offset+line.length+1,0);
+  const lineEnd=textarea.value.indexOf("\n",lineStart);
+  const contentEnd=lineEnd<0?textarea.value.length:lineEnd;
+  const indentation=textarea.value.slice(lineStart,contentEnd).match(/^\s*/)[0].length;
+  const caret=lineStart+indentation;
+  textarea.focus();textarea.setSelectionRange(caret,caret);
+  renderScriptEditor(editor,false);
+  const lineHeight=parseFloat(getComputedStyle(textarea).lineHeight)||25.6;
+  const lineTop=editor.querySelector(".script-grid").getBoundingClientRect().top+
+    8+lineIndex*lineHeight-textarea.scrollTop;
+  const margin=32;
+  if(lineTop<margin)window.scrollBy({top:lineTop-margin,behavior:"smooth"});
+  else if(lineTop+lineHeight>window.innerHeight-margin)
+    window.scrollBy({top:lineTop+lineHeight-window.innerHeight+margin,behavior:"smooth"});
+}
+function executeNextScriptLine(editor){
+  const textarea=editor.querySelector(".script-input");
+  const result=renderScriptEditor(editor,false);
+  if(!result.parsed)return;
+  const currentLine=textarea.value.slice(0,textarea.selectionStart).split(/\r?\n/).length-1;
+  const nextLine=nextScriptExecutionCommandLine(
+    result.parsed,currentLine,textarea.value,scriptStopEmulated);
+  if(nextLine<0)return;
+  selectScriptLine(editor,nextLine);
+  executeScriptLine(nextLine);
+}
+async function waitForScriptPreview(generation,sequence){
+  while(sequence===scriptRunSequence&&generation===playback.generation&&playback.index>=0){
+    await updateActionStatus();
+    if(sequence!==scriptRunSequence||generation!==playback.generation)return false;
+    if(playback.index<0)return true;
+    if(!statusFresh){
+      actionStatus.textContent="Robot status is unavailable while running the script. Use Stop and check the robot.";
+      return false;
+    }
+    await new Promise(resolve=>setTimeout(resolve,500));
+  }
+  return sequence===scriptRunSequence&&generation===playback.generation;
+}
+function scriptRowsForLines(program,lines){
+  return lines.map(lineIndex=>{
+    const target=program.lineEntries[lineIndex];
+    const root=target&&document.querySelector('[data-routine="'+target.routine+'"] .commands');
+    const row=root&&root.children[target.entryIndex];
+    if(!row||row.dataset.separator)throw new Error("A script command could not be prepared.");
+    return row;
+  });
+}
+async function executeScriptLines(editor,result,lines,stopLine,emptyMessage,completeMessage,errorPrefix,repeatLines=[]){
+  if(scriptRunUntilActive)return;
+  if(!result.parsed)return;
+  if(!lines.length){
+    if(stopLine>=0)selectScriptLine(editor,stopLine);
+    actionStatus.textContent=emptyMessage;
+    return;
+  }
+  let rows,repeatRows;
+  try{
+    applyActionProgram(result.parsed);
+    rows=scriptRowsForLines(result.parsed,lines);
+    repeatRows=scriptRowsForLines(result.parsed,repeatLines);
+  }catch(error){actionStatus.textContent="Cannot run script: "+error.message;return;}
+  const sequence=++scriptRunSequence;
+  scriptRunUntilActive=true;updateRunButtons();
+  try{
+    let batchRows=rows;
+    while(batchRows.length){
+      for(let offset=0;offset<batchRows.length;offset+=12){
+        if(sequence!==scriptRunSequence)return;
+        const generation=await previewCommands(batchRows.slice(offset,offset+12),true);
+        if(generation===null||!await waitForScriptPreview(generation,sequence))return;
+      }
+      if(!repeatRows.length)break;
+      batchRows=repeatRows;
+    }
+    if(sequence!==scriptRunSequence)return;
+    selectScriptLine(editor,stopLine>=0?stopLine:lines[lines.length-1]);
+    actionStatus.textContent=completeMessage;
+  }catch(error){actionStatus.textContent=errorPrefix+error.message;}
+  finally{
+    if(sequence===scriptRunSequence)scriptRunUntilActive=false;
+    updateRunButtons();
+  }
+}
+async function executeScriptUntilBreakpoint(editor){
+  const result=renderScriptEditor(editor,false);
+  if(!result.parsed)return;
+  const textarea=editor.querySelector(".script-input");
+  const currentLine=scriptCurrentLineIndex(textarea.value,textarea.selectionStart);
+  const plan=scriptRunUntilBreakpointLines(
+    result.parsed,currentLine,scriptBreakpoints,textarea.value,scriptStopEmulated);
+  const completeMessage=plan.breakpointLine>=0?
+    "Paused at breakpoint on line "+(plan.breakpointLine+1)+".":
+    "Reached the end of the script; no more breakpoints.";
+  await executeScriptLines(editor,result,plan.lines,plan.breakpointLine,
+    plan.breakpointLine>=0?"Paused at breakpoint on line "+(plan.breakpointLine+1)+".":
+      "There are no executable commands after this line.",
+    completeMessage,"Run to breakpoint failed: ",plan.repeatLines);
+}
+async function executeScriptUntilBlocking(editor){
+  const result=renderScriptEditor(editor,false);
+  if(!result.parsed)return;
+  const textarea=editor.querySelector(".script-input");
+  const currentLine=scriptCurrentLineIndex(textarea.value,textarea.selectionStart);
+  const plan=scriptRunUntilBlockingLines(
+    result.parsed,currentLine,textarea.value,scriptStopEmulated);
+  const completeMessage=plan.blockingLine>=0?
+    "Paused after blocking command on line "+(plan.blockingLine+1)+".":
+    "Reached the end of the script; no blocking command remains.";
+  await executeScriptLines(editor,result,plan.lines,plan.blockingLine,
+    "There are no executable commands after this line.",
+    completeMessage,"Run to blocking command failed: ",plan.repeatLines);
+}
+function scriptRoutineAtLine(source,lineIndex){
+  let active=null;
+  source.split(/\r?\n/).some((line,index)=>{
+    if(index>lineIndex)return true;
+    const trimmed=line.trim();
+    const header=trimmed.match(/^function\s+(enter|loop|exit)\s*\(\s*\)\s*\{\s*$/);
+    if(header)active=header[1];
+    else if(trimmed==="}")active=null;
+    return false;
+  });
+  return active;
+}
+function scriptIndentForNextLine(source,cursor){
+  const lineStart=source.lastIndexOf("\n",cursor-1)+1;
+  const prefix=source.slice(lineStart,cursor);
+  const indentation=prefix.match(/^\s*/)[0];
+  const trimmed=prefix.trim();
+  if(trimmed.startsWith("}"))return indentation.slice(0,Math.max(0,indentation.length-2));
+  if(trimmed.endsWith("{"))return indentation+"  ";
+  if(!trimmed&&scriptRoutineAtLine(source,source.slice(0,cursor).split(/\r?\n/).length-1))
+    return "  ";
+  return indentation;
+}
+function makeActionScriptEditor(){
+  const editor=document.createElement("section");editor.className="action-script-editor script-editor";
+  const heading=document.createElement("div");heading.className="script-editor-heading";
+  const title=document.createElement("strong");title.textContent="Action script";
+  const controls=document.createElement("div");controls.className="script-editor-commands";
+  const addTool=(icon,label,handler,className)=>{
+    const button=document.createElement("button");button.type="button";
+    button.className=className;button.title=label;
+    button.setAttribute("aria-label",label);
+    button.innerHTML=window.ChikoIcons.svg(icon);
+    button.addEventListener("click",handler);
+    controls.appendChild(button);
+    return button;
+  };
+  const stopEmulation=addTool("stop","Emulate stop command",
+    ()=>toggleScriptStopEmulation(editor),"script-emulate-stop");
+  stopEmulation.setAttribute("aria-pressed","false");
+  const runLine=addTool("playLine","Execute line",
+    ()=>executeCurrentScriptLine(editor),"script-run-step");
+  runLine.disabled=true;
+  const nextStep=addTool("runNextLine","Execute step",()=>executeNextScriptLine(editor),
+    "script-next-step");
+  nextStep.disabled=true;
+  const runBlocking=addTool("playBlocking","Execute till blocking command",
+    ()=>executeScriptUntilBlocking(editor),"script-run-blocking");
+  runBlocking.disabled=true;
+  const runUntil=addTool("playBreakpoint","Execute till breakpoint",
+    ()=>executeScriptUntilBreakpoint(editor),"script-run-until");
+  runUntil.disabled=true;
+  heading.append(title,controls);
+  const grid=document.createElement("div");grid.className="script-grid";
+  const gutter=document.createElement("div");gutter.className="script-gutter";
+  gutter.setAttribute("aria-label","Toggle breakpoints by line number");
+  const code=document.createElement("div");code.className="script-code";
+  const breakpointHighlights=document.createElement("div");breakpointHighlights.className="script-breakpoint-highlights";
+  breakpointHighlights.setAttribute("aria-hidden","true");
+  const currentLine=document.createElement("div");currentLine.className="script-current-line";
+  currentLine.setAttribute("aria-hidden","true");
+  const highlight=document.createElement("pre");highlight.className="script-highlight";
+  highlight.setAttribute("aria-hidden","true");
+  const highlightedCode=document.createElement("code");highlight.appendChild(highlightedCode);
+  const textarea=document.createElement("textarea");textarea.className="script-input";
+  textarea.setAttribute("aria-label","Action script with enter, loop and exit functions");
+  textarea.setAttribute("aria-autocomplete","list");
+  textarea.setAttribute("aria-controls","action-script-completions");
+  textarea.setAttribute("spellcheck","false");textarea.setAttribute("autocapitalize","off");
+  textarea.setAttribute("autocomplete","off");
+  textarea.value=routineNames.map(name=>"function "+name+"() {\n}").join("\n\n");
+  editor.dataset.lineCount=String(scriptLineCount(textarea.value));
+  editor.dataset.lastLineLimitedSource=textarea.value;
+  editor.dataset.lineLimitExceeded="false";
+  textarea.addEventListener("input",()=>{
+    editor.dataset.forceSuggestions="false";
+    const previousLineCount=Number(editor.dataset.lineCount);
+    const lineCount=scriptLineCount(textarea.value);
+    if(wouldExceedScriptLineLimit(lineCount,previousLineCount)){
+      const previousSource=editor.dataset.lastLineLimitedSource;
+      const caret=Math.min(textarea.selectionStart,previousSource.length);
+      textarea.value=previousSource;
+      textarea.setSelectionRange(caret,caret);
+      editor.dataset.lineLimitExceeded="true";
+      renderScriptEditor(editor,false);
+      return;
+    }
+    editor.dataset.lineLimitExceeded="false";
+    editor.dataset.lineCount=String(lineCount);
+    editor.dataset.lastLineLimitedSource=textarea.value;
+    const result=renderScriptEditor(editor,true);
+    if(result.parsed)applyActionProgram(result.parsed);
+  });
+  textarea.addEventListener("focus",()=>renderScriptEditor(editor,true));
+  textarea.addEventListener("click",()=>renderScriptEditor(editor,true));
+  textarea.addEventListener("keyup",event=>{
+    if(!["Tab","Control","Shift","Alt"].includes(event.key))renderScriptEditor(editor,true);
+  });
+  textarea.addEventListener("keydown",event=>{
+    if(event.key===" "&&event.ctrlKey){
+      event.preventDefault();editor.dataset.forceSuggestions="true";
+      renderScriptEditor(editor,true);return;
+    }
+    if(event.key==="Enter"&&event.ctrlKey){
+      event.preventDefault();executeCurrentScriptLine(editor);return;
+    }
+    if(event.key==="Enter"||event.key==="Next"){
+      const completion=editor.querySelector(".script-suggestion[aria-selected='true']");
+      if(completion){event.preventDefault();completion.click();return;}
+      const cursor=textarea.selectionStart;
+      const lineStart=textarea.value.lastIndexOf("\n",cursor-1)+1;
+      const lineEnd=textarea.value.indexOf("\n",cursor);
+      const line=textarea.value.slice(lineStart,lineEnd<0?textarea.value.length:lineEnd);
+      const cursorColumn=cursor-lineStart;
+      const context=scriptArgumentContext(line,cursorColumn);
+      if(context&&context.command==="move"&&context.argumentIndex>=1&&context.argumentIndex<=4){
+        event.preventDefault();
+        if(!/^-?\d+$/.test(context.current)||line.slice(cursorColumn,context.end).trim())return;
+        const after=textarea.value.slice(cursor);
+        const delimiter=after.match(/^\s*,\s*/);
+        if(delimiter){
+          const next=cursor+delimiter[0].length;
+          textarea.setSelectionRange(next,next);
+        }else textarea.setRangeText(", ",cursor,cursor,"end");
+        textarea.dispatchEvent(new Event("input",{bubbles:true}));
+        return;
+      }
+      event.preventDefault();
+      const source=textarea.value;
+      const start=textarea.selectionStart,end=textarea.selectionEnd;
+      textarea.setRangeText("\n"+scriptIndentForNextLine(source,start),start,end,"end");
+      textarea.dispatchEvent(new Event("input",{bubbles:true}));
+      return;
+    }
+    if(event.key==="Tab"){
+      event.preventDefault();
+      const completion=editor.querySelector(".script-suggestion[aria-selected='true']");
+      if(completion){completion.click();return;}
+      const start=textarea.selectionStart,end=textarea.selectionEnd;
+      textarea.setRangeText("  ",start,end,"end");
+      textarea.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+      const options=editor.querySelectorAll(".script-suggestion");
+      if(!options.length)return;
+      event.preventDefault();
+      const direction=event.key==="ArrowDown"?1:-1;
+      const next=(Number(editor.dataset.suggestionIndex||0)+direction+options.length)%options.length;
+      editor.dataset.suggestionIndex=String(next);
+      renderScriptEditor(editor,true);
+    }
+  });
+  textarea.addEventListener("scroll",()=>{
+    highlight.scrollTop=textarea.scrollTop;highlight.scrollLeft=textarea.scrollLeft;
+    gutter.scrollTop=textarea.scrollTop;
+    updateScriptCurrentLine(editor);
+    positionScriptSuggestions(editor);
+  });
+  gutter.addEventListener("wheel",event=>{
+    const maxScroll=textarea.scrollHeight-textarea.clientHeight;
+    const canScroll=event.deltaY<0?textarea.scrollTop>0:
+      event.deltaY>0&&textarea.scrollTop<maxScroll;
+    if(maxScroll>1&&canScroll){
+      textarea.scrollTop+=event.deltaY;
+      event.preventDefault();
+    }
+  },{passive:false});
+  code.append(breakpointHighlights,currentLine,highlight,textarea);grid.append(gutter,code);
+  const suggestions=document.createElement("div");suggestions.className="script-suggestions";
+  suggestions.id="action-script-completions";
+  suggestions.setAttribute("role","listbox");suggestions.setAttribute("aria-label","Code completions");
+  code.appendChild(suggestions);
+  const error=document.createElement("p");error.className="script-error";
+  error.setAttribute("role","status");
+  const help=document.createElement("p");help.className="script-help";
+  help.textContent='Use function enter() { ... }, function loop() { ... }, and function exit() { ... }. Commands: move("Left foot", angle, speed, easeIn, easeOut, blocking); eyes("Happy"); face(1). Use // group: title for a visual group.';
+  editor.append(heading,grid,error,help);
+  renderScriptEditor(editor,false);
+  return editor;
+}
+function syncScriptEditor(){
+  const editor=document.querySelector(".action-script-editor");
+  const result=renderScriptEditor(editor,false);
+  if(!result.parsed)throw new Error(result.error);
+  applyActionProgram(result.parsed);
+}
+function refreshScriptsFromVisual(){
+  const source=routineNames.map(routine=>{
+    const body=scriptFromVisual(routine);
+    return "function "+routine+"() {\n"+
+      (body?body.split("\n").map(line=>"  "+line).join("\n")+"\n":"")+"}";
+  }).join("\n\n");
+  const editor=document.querySelector(".action-script-editor");
+  editor.dataset.lineCount=String(scriptLineCount(source));
+  editor.dataset.lastLineLimitedSource=source;
+  editor.dataset.lineLimitExceeded="false";
+  editor.querySelector(".script-input").value=source;
+  renderScriptEditor(editor,false);
+}
+function setEditorMode(mode){
+  if(mode==="visual"){
+    try{syncScriptEditor();}
+    catch(error){actionStatus.textContent=error.message;return;}
+  }else refreshScriptsFromVisual();
+  editorMode=mode;
+  const root=document.getElementById("routines");root.dataset.editorMode=mode;
+  document.getElementById("scriptMode").setAttribute("aria-pressed",String(mode==="script"));
+  document.getElementById("visualMode").setAttribute("aria-pressed",String(mode==="visual"));
+  syncActionDirty();
 }
 
 function motionControlValues(easeIn,easeOut){
@@ -458,7 +1493,7 @@ function makeCommandRow(routine,type,command,comment){
   const typeIcon=document.createElement("span");typeIcon.className="command-type-icon";
   typeIcon.setAttribute("role","img");
   typeIcon.setAttribute("aria-label",({joint:"Joint",eyes:"Eyes",face:"Face"})[type]+" command");
-  typeIcon.innerHTML=window.ChikoIcons.svg(({joint:"joint",eyes:"eyes",face:"addFace"})[type]);
+  typeIcon.innerHTML=window.ChikoIcons.svg(({joint:"joint",eyes:"eyes",face:"face"})[type]);
   const blockingState=document.createElement("span");
   blockingState.className="blocking-state";
   const root=document.querySelector('[data-routine="'+routine+'"] .commands');
@@ -583,8 +1618,10 @@ function updateRoutineNumbers(routine){
   syncActionDirty();
 }
 function actionSnapshot(){
+  const fields=["actionName","doubleTapEnabled"].map(id=>document.getElementById(id));
+  if(editorMode==="script")fields.push(...document.querySelectorAll(".script-input"));
   return window.ChikoEditorSnapshot(
-    ["actionName","doubleTapEnabled"].map(id=>document.getElementById(id)),
+    fields,
     routineNames.map(name=>document.querySelector('[data-routine="'+name+'"] .commands')));
 }
 function syncActionDirty(){
@@ -616,8 +1653,12 @@ function setRoutineExpanded(routine,expanded){
 }
 function initializeRoutines(){
   const root=document.getElementById("routines");
+  root.dataset.editorMode=editorMode;
   flowCleanups.forEach(cleanup=>cleanup());flowCleanups=[];
   root.replaceChildren();
+  scriptBreakpoints.clear();
+  scriptStopEmulated=false;
+  root.appendChild(makeActionScriptEditor());
   routineNames.forEach(name=>{
     const section=document.createElement("section");
     section.className="routine";section.dataset.routine=name;
@@ -699,12 +1740,14 @@ async function loadActions(){
   const list=document.getElementById("savedActions");list.replaceChildren();
   if(!result.actions.length){list.textContent="No custom actions yet.";return result.actions;}
   result.actions.forEach((action,index)=>{
-    const item=document.createElement("div");item.className="saved";
-    const title=document.createElement("strong");
+    const item=document.createElement("div");item.className="saved library-entry";
+    const heading=document.createElement("div");heading.className="library-entry-heading";
+    const title=document.createElement("strong");title.className="library-entry-title";
     const categoryIcon=document.createElement("span");
     window.ChikoIcons.setContentIcon(categoryIcon,"actions");
-    title.append(categoryIcon,document.createTextNode(action.name));item.appendChild(title);
-    const controls=document.createElement("div");controls.className="action-controls";
+    title.append(categoryIcon,document.createTextNode(action.name));heading.appendChild(title);
+    item.appendChild(heading);
+    const controls=document.createElement("div");controls.className="action-controls library-entry-actions";
     const running=playback.active(index,runningActionIndex);
     const run=makeActionIconButton(running?"stop":"run",
       (running?"Stop ":"Run ")+action.name,()=>runAction(index));
@@ -737,6 +1780,7 @@ function editAction(index,action){
   routineNames.forEach(name=>window.ChikoSeparators.restore(action[name]||[],notes[name]||[],
     (command,index)=>addCommand(name,command.type,command,window.ChikoSeparators.commentAt(notes,name,index)),
     text=>addRoutineSeparator(name,text)));
+  refreshScriptsFromVisual();
   document.getElementById("cancelEdit").hidden=false;
   actionStatus.textContent="Editing "+action.name;
   actionBaseline=index<0?null:actionSnapshot();
@@ -790,6 +1834,7 @@ document.getElementById("saveAction").addEventListener("click",async()=>{
   if(!name){actionStatus.textContent="Enter an action name.";return;}
   const button=document.getElementById("saveAction");
   try{
+    if(editorMode==="script")syncScriptEditor();
     const notes=window.ChikoSeparators.collect(Object.fromEntries(routineNames.map(name=>
       [name,document.querySelector('[data-routine="'+name+'"] .commands')])));
     const routines=Object.fromEntries(routineNames.map(name=>[name,routinePayload(name)]));
@@ -833,10 +1878,15 @@ document.getElementById("newAction").addEventListener("click",()=>{
   actionStatus.textContent="New action.";
   document.getElementById("create-actions").scrollIntoView({behavior:"smooth"});
 });
+document.getElementById("scriptMode").addEventListener("click",()=>setEditorMode("script"));
+document.getElementById("visualMode").addEventListener("click",()=>setEditorMode("visual"));
 document.getElementById("cancelEdit").addEventListener("click",()=>{
   clearEditor();actionStatus.textContent="Edit cancelled.";
 });
 async function runAction(index){
+  if(scriptRunUntilActive){
+    actionStatus.textContent="Stop the script run before starting a saved action.";return;
+  }
   if(playback.active(index,runningActionIndex)||playback.stopping){
     await stopActiveAction();return;
   }
@@ -857,31 +1907,38 @@ async function runAction(index){
   }catch(error){playback.startFailed(generation,error.message);}
   updateRunButtons();actionStatus.textContent=playback.message;
 }
-async function previewCommands(rows){
+async function previewCommands(rows,scriptRun=false){
+  if(scriptRunUntilActive&&!scriptRun){
+    actionStatus.textContent="A script run is active. Stop it before playing another selection.";return null;
+  }
   if(!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0){
-    actionStatus.textContent="Check robot status and stop the active routine before playing a selection.";return;
+    actionStatus.textContent="Check robot status and stop the active routine before playing a selection.";return null;
   }
   let commands;
   try{
     if(!rows.length)throw new Error("This group has no commands.");
     commands=routinePayload("",rows);
-  }catch(error){actionStatus.textContent="Cannot play selection: "+error.message;return;}
+  }catch(error){actionStatus.textContent="Cannot play selection: "+error.message;return null;}
   const generation=playback.start(MAX_ACTIONS);
   updateRunButtons();actionStatus.textContent=playback.message;
   try{
     const result=await postAction("/api/actions/preview",{commands});
     playback.started(generation,result);
-  }catch(error){playback.startFailed(generation,error.message);}
+  }catch(error){playback.startFailed(generation,error.message);updateRunButtons();
+    actionStatus.textContent=playback.message;return null;}
   updateRunButtons();actionStatus.textContent=playback.message;
+  return generation;
 }
 async function stopActiveAction(){
+  scriptRunSequence++;scriptRunUntilActive=false;
   const generation=playback.stop();
   updateRunButtons();actionStatus.textContent=playback.message;
   try{
     const result=await postAction("/api/actions/stop",{});
     playback.stopped(generation,result);
-  }catch(error){playback.stopFailed(generation,error.message);}
-  updateRunButtons();actionStatus.textContent=playback.message;
+  }catch(error){playback.stopFailed(generation,error.message);
+    updateRunButtons();actionStatus.textContent=playback.message;return false;}
+  updateRunButtons();actionStatus.textContent=playback.message;return true;
 }
 async function resetActionPose(){
   if(actionResetPending)return;
@@ -908,20 +1965,41 @@ function updateRunButtons(){
     button.disabled=!running&&((index===editingIndex&&actionDirty)||!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0);
   });
   const button=document.getElementById("runEditedAction");
-  const running=!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  const running=scriptRunUntilActive||!statusFresh||playback.uncertain()||
+    runningActionIndex>=0||runningActIndex>=0;
   const icon=running?"stop":"play";
   button.dataset.icon=icon;
-  window.ChikoIcons.set(button,icon,running?"Stop active routine":actionDirty?"Save changes before playing":"Play saved action");
+  window.ChikoIcons.set(button,icon,scriptRunUntilActive?"Stop script run":
+    running?"Stop active routine":actionDirty?"Save changes before playing":"Play saved action");
   button.disabled=!running&&(editingIndex<0||actionDirty||actionSaving||actionRefreshNeeded||!statusFresh);
   document.getElementById("resetActionPose").disabled=actionResetPending;
+  document.querySelectorAll(".script-emulate-stop").forEach(control=>{
+    control.disabled=actionSaving||runningActionIndex>=0||runningActIndex>=0;
+  });
   document.querySelectorAll(".editor-preview").forEach(control=>{
     const group=control.closest(".editor-separator");
     control.disabled=actionSaving||!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0||
       Boolean(group&&!window.ChikoSeparators.groupRows(group.parentElement,group).length);
   });
+  document.querySelectorAll(".script-run-step").forEach(control=>{
+    control.disabled=control.dataset.runnable!=="true"||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  });
+  document.querySelectorAll(".script-run-until").forEach(control=>{
+    control.disabled=control.dataset.runnable!=="true"||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  });
+  document.querySelectorAll(".script-run-blocking").forEach(control=>{
+    control.disabled=control.dataset.runnable!=="true"||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  });
+  document.querySelectorAll(".script-next-step").forEach(control=>{
+    control.disabled=Number(control.dataset.nextLine)<0||actionSaving||scriptRunUntilActive||!statusFresh||
+      playback.uncertain()||runningActionIndex>=0||runningActIndex>=0;
+  });
 }
 document.getElementById("runEditedAction").addEventListener("click",()=>{
-  if(!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0)stopActiveAction();
+  if(scriptRunUntilActive||!statusFresh||playback.uncertain()||runningActionIndex>=0||runningActIndex>=0)stopActiveAction();
   else runAction(editingIndex);
 });
 document.getElementById("resetActionPose").addEventListener("click",resetActionPose);
@@ -995,6 +2073,10 @@ document.getElementById("applyGlobalSpeedScale").addEventListener("click",()=>{
     actionStatus.textContent="Speed scale must be between 10% and 200%.";
     return;
   }
+  if(editorMode==="script"){
+    try{syncScriptEditor();}
+    catch(error){actionStatus.textContent=error.message;return;}
+  }
   const jointCommands=document.querySelectorAll('.command[data-type="joint"]');
   if(!jointCommands.length){
     actionStatus.textContent="Add joint commands before applying a speed scale.";
@@ -1007,6 +2089,7 @@ document.getElementById("applyGlobalSpeedScale").addEventListener("click",()=>{
     speedInput.dispatchEvent(new Event("input",{bubbles:true}));
   });
   routineNames.forEach(updateRoutineNumbers);
+  if(editorMode==="script")refreshScriptsFromVisual();
   actionStatus.textContent="Scaled "+jointCommands.length+" joint command(s) by "+scale+"%.";
 });
 async function loadJointAngleLimits(){

@@ -52,7 +52,6 @@
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <label id="chiko-confirm-label" hidden>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password"></label>
       <button id="chiko-email-submit" data-intent="proceed" type="submit">Sign in</button>
-      <button id="chiko-google-sign-in" class="chiko-secondary" data-intent="proceed" type="button">Continue with Google</button>
       <button id="chiko-toggle-account" class="chiko-link" data-intent="positive" type="button">Create an account</button>
       <p id="chiko-login-error" role="status"></p>
     </form>
@@ -2635,14 +2634,12 @@
 
   const loginForm = gate.querySelector("#chiko-login");
   const emailSubmit = gate.querySelector("#chiko-email-submit");
-  const googleButton = gate.querySelector("#chiko-google-sign-in");
   const toggleAccount = gate.querySelector("#chiko-toggle-account");
   const loginStatus = gate.querySelector("#chiko-login-error");
   let creatingAccount = false;
 
   function setLoginBusy(busy) {
     emailSubmit.disabled = busy;
-    googleButton.disabled = busy;
     toggleAccount.disabled = busy;
   }
 
@@ -2652,10 +2649,6 @@
         return "An account already uses this email with another sign-in method. Sign in using that method.";
       case "auth/email-already-in-use":
         return "An account already uses this email. Sign in instead.";
-      case "auth/popup-closed-by-user":
-        return "Google sign-in was cancelled.";
-      case "auth/popup-blocked":
-        return "Your browser blocked the Google sign-in window. Allow pop-ups and try again.";
       case "auth/operation-not-allowed":
         return "This sign-in method is not enabled. Contact the site administrator.";
       case "auth/unauthorized-domain":
@@ -2706,18 +2699,6 @@
       } else {
         await auth.signInWithEmailAndPassword(form.get("email"), form.get("password"));
       }
-      window.location.reload();
-    } catch (error) {
-      loginStatus.textContent = loginError(error);
-      setLoginBusy(false);
-    }
-  });
-
-  googleButton.addEventListener("click", async () => {
-    setLoginBusy(true);
-    loginStatus.textContent = "Opening Google sign-in...";
-    try {
-      await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
       window.location.reload();
     } catch (error) {
       loginStatus.textContent = loginError(error);

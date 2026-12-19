@@ -218,6 +218,7 @@ async function main() {
   assert.match(gate.html, /<form id="chiko-login" hidden aria-labelledby="chiko-login-intro">/);
   const loginMarkup = gate.html.match(/<form id="chiko-login"[\s\S]*?<\/form>/)[0];
   assert.doesNotMatch(loginMarkup, /Chikobot Cloud|Robot credentials are managed separately/);
+  assert.doesNotMatch(loginMarkup, /Google/i);
   assert.match(gate.html, /<div id="chiko-loading">/);
   assert.doesNotMatch(bar.html, /chiko-account-email/);
   assert.match(bar.html, /id="chiko-user-menu-button"[^>]*aria-label="User menu"/);

@@ -1101,13 +1101,16 @@
     let restoreFocus = null;
     $("faceSyncList").replaceChildren();
     faces.forEach((saved, index) => {
-      const row = document.createElement("li"), name = document.createElement("span");
-      name.className = "face-slot-name";
+      const row = document.createElement("li"), heading = document.createElement("div");
+      row.className = "library-entry";
+      heading.className = "library-entry-heading";
+      const name = document.createElement("span");
+      name.className = "face-slot-name library-entry-title";
       const categoryIcon = document.createElement("span");
       window.ChikoIcons.setContentIcon(categoryIcon, "faces");
       name.append(categoryIcon, document.createTextNode(
         `${index + 1}: ${saved ? saved.name : syncAvailable ? "Empty" : "Unavailable"}`));
-      row.appendChild(name);
+      heading.appendChild(name);
       if (saved) {
         const state = !syncAvailable ? "Sync status unavailable" : saved.synced ? "Synced" : "Pending sync";
         const icon = document.createElement("span");
@@ -1116,10 +1119,11 @@
         if (window.ChikoIcons) icon.innerHTML = window.ChikoIcons.svg(
           !syncAvailable ? "syncUnknown" : saved.synced ? "syncSynced" : "syncPending");
         else icon.textContent = state;
-        row.appendChild(icon);
+        heading.appendChild(icon);
       }
+      row.appendChild(heading);
       const actions = document.createElement("div");
-      actions.className = "face-slot-actions";
+      actions.className = "face-slot-actions library-entry-actions";
       function addAction(action, icon, label, handler, disabled) {
         const button = layerButton(icon, `${label} (slot ${index + 1})`, handler);
         if (!window.ChikoIcons) button.textContent = label;
