@@ -27,6 +27,34 @@ class FirmwareArtifactsTests(unittest.TestCase):
             self.assertEqual(manifest["size"], len(image))
             self.assertEqual(manifest["sha256"], hashlib.sha256(image).hexdigest())
 
+    def test_retains_three_versioned_artifacts_and_publishes_a_catalog(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build = root / "build"
+            build.mkdir()
+            firmware_dir = root / "WebServer" / "public" / "firmware" / "release"
+
+            for counter in range(1, 5):
+                image = ("firmware-{}".format(counter)).encode()
+                (build / "firmware.bin").write_bytes(image)
+                publish_firmware(
+                    root, build, "r", "r20261210{:04d}".format(counter))
+
+            catalog = json.loads((firmware_dir / "catalog.json").read_text())
+            versions = [entry["version"] for entry in catalog["versions"]]
+            self.assertEqual(versions, [
+                "r202612100004", "r202612100003", "r202612100002"])
+            self.assertEqual(len(list(firmware_dir.glob("*.bin"))), 3)
+            self.assertEqual(len(list((firmware_dir / "versions").glob("*.json"))), 3)
+            for entry in catalog["versions"]:
+                image = (firmware_dir / entry["binary"]).read_bytes()
+                self.assertEqual(entry["sha256"], hashlib.sha256(image).hexdigest())
+                version_manifest = json.loads(
+                    (firmware_dir / "versions" / (entry["version"] + ".json")).read_text())
+                self.assertEqual(version_manifest, entry)
+            legacy_manifest = json.loads((firmware_dir / "manifest.json").read_text())
+            self.assertEqual(legacy_manifest["version"], versions[0])
+
     def test_rejects_images_larger_than_the_ota_app_partition(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

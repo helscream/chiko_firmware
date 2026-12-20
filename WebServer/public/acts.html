@@ -3,7 +3,7 @@
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Acts | Chikobot</title>
 <link rel="stylesheet" href="/brand.css">
-<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/site.css?v=library-layout">
 <style>
 :root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
@@ -41,10 +41,13 @@ gap:12px;padding:12px 0;border-bottom:1px solid var(--border-subtle)}.saved stro
 stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 .icon-button[data-action="stop"] svg{fill:currentColor;stroke:none}
 .status{text-align:center;min-height:24px}.hint{font-size:.87rem}
-</style></head><body><main class="acts">
+</style></head><body>
+<span id="actSyncIndicator" class="collection-sync-indicator" data-state="unavailable"
+role="img" aria-label="Acts sync status unavailable" title="Acts sync status unavailable"></span>
+<main class="acts">
 <h1><span data-content-icon="acts"></span>Acts</h1>
 <p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
-<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs">Loading...</div></section>
+<section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs" class="library-items">Loading...</div></section>
 <section class="panel" id="actEditor"><div class="section-heading"><h2>Act editor</h2>
 <button id="newAct" data-icon="new" type="button">New Act</button></div>
 <div id="actEditorFields" class="editor-fields" hidden>
@@ -81,6 +84,40 @@ let actions=[],acts=[],faces=[],editingIndex=-1,runningActIndex=-1,runningAction
 let saving=false,refreshNeeded=false,statusFresh=false,resetPending=false;
 let actBaseline=null,actDirty=false;
 const playback=new window.ChikoEditorPlayback();
+let actSyncStatus={available:false,synced:false};
+let awaitingActSync=false,actSyncNotificationQueued=true;
+function renderActSyncIndicator(){
+  const label=!actSyncStatus.available?"Sync status unavailable":
+    actSyncStatus.synced?"Synced":"Pending sync";
+  const icon=!actSyncStatus.available?"syncUnknown":
+    actSyncStatus.synced?"syncSynced":"syncPending";
+  const element=document.getElementById("actSyncIndicator");
+  element.dataset.state=!actSyncStatus.available?"unavailable":
+    actSyncStatus.synced?"synced":"pending";
+  element.setAttribute("aria-label","Acts sync status: "+label);
+  element.title="Acts sync status: "+label;
+  element.innerHTML=window.ChikoIcons.svg(icon);
+}
+function trackActSync(result,verb="saved"){
+  if(result?.section!=="acts")return;
+  awaitingActSync=Boolean(result.revision);
+  actSyncNotificationQueued=result.notificationQueued!==false;
+  actSyncStatus={...actSyncStatus,synced:false};
+  renderActSyncIndicator();
+  actStatus.textContent=!actSyncNotificationQueued?
+    "Act "+verb+". Live notification failed; waiting for fallback sync.":
+    "Act "+verb+". Waiting for robot confirmation.";
+}
+function actSyncResultMessage(verb){
+  if(actSyncStatus.synced&&!awaitingActSync)
+    return "Act "+verb+" and synchronized to the robot.";
+  if(!awaitingActSync)return "Act "+verb+".";
+  if(!actSyncStatus.available)
+    return "Act "+verb+". Robot sync status is unavailable.";
+  return actSyncNotificationQueued?
+    "Act "+verb+". Waiting for robot confirmation.":
+    "Act "+verb+". Live notification failed; waiting for fallback sync.";
+}
 function iconButton(kind,label,handler){
   const button=document.createElement("button");
   button.type="button";button.className="icon-button";
@@ -241,15 +278,17 @@ function renderActs(){
   updateFloatingRun();
   if(!acts.length){root.textContent="No Acts yet.";return;}
   acts.forEach((act,index)=>{
-    const row=document.createElement("div");row.className="saved";
-    const title=document.createElement("strong");
+    const row=document.createElement("div");row.className="saved library-entry";
+    const heading=document.createElement("div");heading.className="library-entry-heading";
+    const title=document.createElement("strong");title.className="library-entry-title";
     const categoryIcon=document.createElement("span");
     window.ChikoIcons.setContentIcon(categoryIcon,"acts");
     title.append(categoryIcon,document.createTextNode(act.name));
     const detail=document.createElement("small");
     detail.textContent=act.steps.length+" ordered action(s)";
     title.appendChild(detail);
-    const controls=document.createElement("div");controls.className="saved-controls";
+    heading.appendChild(title);
+    const controls=document.createElement("div");controls.className="saved-controls library-entry-actions";
     const running=playback.active(index,runningActIndex);
     const copy=iconButton("copy","Copy "+act.name,()=>copyAct(act));
     copy.disabled=acts.length>=MAX_ACTS;
@@ -259,7 +298,7 @@ function renderActs(){
     const run=iconButton(running?"stop":"run",(running?"Stop ":"Run ")+act.name,()=>runAct(index));
     run.disabled=!running&&((index===editingIndex&&actDirty)||!statusFresh||playback.uncertain()||runningActIndex>=0||runningActionIndex>=0);
     controls.append(run,edit,copy,remove);
-    row.append(title,controls);root.appendChild(row);
+    row.append(heading,controls);root.appendChild(row);
   });
 }
 function editAct(index,act){
@@ -306,6 +345,18 @@ async function refreshStatus(){
     const wasUncertain=playback.uncertain();
     runningActIndex=result.runningIndex;runningActionIndex=result.runningActionIndex;
     statusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000;
+    actSyncStatus={
+      available:result.actSyncAvailable===true,
+      synced:result.actSyncAvailable===true&&
+        result.desiredActRevision===result.appliedActRevision,
+    };
+    renderActSyncIndicator();
+    if(awaitingActSync&&actSyncStatus.synced){
+      awaitingActSync=false;
+      actStatus.textContent="Act saved and synchronized to the robot.";
+    }else if(awaitingActSync){
+      actStatus.textContent=actSyncResultMessage("saved");
+    }
     playback.observe(Number(result.lastSeen),runningActIndex,runningActionIndex);
     renderActs();
     if(saving||refreshNeeded)return;
@@ -318,6 +369,8 @@ async function refreshStatus(){
     else if(wasUncertain)actStatus.textContent="Act stopped.";
   }catch(error){
     statusFresh=false;renderActs();
+    actSyncStatus={available:false,synced:false};
+    renderActSyncIndicator();
     if(!saving&&!refreshNeeded)
       actStatus.textContent=(playback.message?playback.message+" ":"")+"Unable to check run status: "+error.message;
   }
@@ -401,10 +454,11 @@ document.getElementById("resetActPose").addEventListener("click",resetActPose);
 async function deleteAct(index,name){
   if(!confirm("Delete Act \""+name+"\"?"))return;
   try{
-    await requestJson("/api/acts/delete",{index:String(index)});
+    const deleted=await requestJson("/api/acts/delete",{index:String(index)});
+    trackActSync(deleted,"deleted");
     if(editingIndex===index)clearEditor();
     else if(editingIndex>index)editingIndex--;
-    await loadActs();actStatus.textContent="Act deleted.";
+    await loadActs();actStatus.textContent=actSyncResultMessage("deleted");
   }catch(error){actStatus.textContent="Unable to delete Act: "+error.message;}
 }
 document.getElementById("addStep").addEventListener("click",()=>makeStep());
@@ -419,14 +473,15 @@ document.getElementById("saveAct").addEventListener("click",async()=>{
     document.getElementById("actLibrary").inert=true;
     document.getElementById("actEditor").inert=true;
     renderActs();actStatus.textContent="Saving Act...";
-    await requestJson("/api/acts",{index:String(editingIndex),name,steps,notes});
+    const saved=await requestJson("/api/acts",{index:String(editingIndex),name,steps,notes});
+    trackActSync(saved);
     try{
       await loadActs();
       editingIndex=acts.findIndex(act=>act.name===name);
       if(editingIndex<0)throw new Error("Saved Act is no longer in the library.");
       actBaseline=actSnapshot();syncActDirty();
       document.getElementById("cancelEdit").hidden=false;
-      actStatus.textContent="Act saved.";
+      actStatus.textContent=actSyncResultMessage("saved");
     }catch(error){
       refreshNeeded=true;
       actStatus.textContent="Act saved, but the library could not be refreshed. Reload before saving again: "+error.message;

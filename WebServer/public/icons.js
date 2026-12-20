@@ -5,14 +5,15 @@
     "draw", "edit", "erase", "fill", "add", "copy", "delete", "left", "right", "up", "down", "publish",
     "play", "stop", "exit", "load", "new", "save", "signOut", "cancel",
     "addRobot", "addEyes", "addFace", "link", "retry", "expand", "collapse",
-    "scale", "separator", "drag", "joint", "eyes", "resetPose", "settings",
+    "scale", "separator", "drag", "joint", "jointAdd", "playLine", "playBreakpoint",
+    "runNextLine", "playBlocking", "eyes", "resetPose", "settings",
     "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
     "face", "action", "act", "battery", "clock", "thumbsUp", "wifiStrong", "wifiFair", "wifiWeak",
     "wifiUnknown", "wifiOff", "powerOn", "powerOff",
     "line", "spline", "ellipse", "select", "layers", "image", "visible", "hidden", "check",
     "undo", "redo", "syncPending", "syncSynced", "syncUnknown",
   ]);
-  const aliases = { clear: "delete", remove: "delete", run: "play", addJoint: "add" };
+  const aliases = { clear: "delete", remove: "delete", run: "play", addJoint: "jointAdd" };
   const contentIcons = {faces: "face", actions: "action", acts: "act"};
 
   function svg(icon) {

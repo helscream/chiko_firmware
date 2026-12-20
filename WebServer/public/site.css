@@ -112,6 +112,23 @@ button.chiko-icon svg {
 .chiko-content-icon[data-content-type="actions"] { color: var(--battery-green); }
 .chiko-content-icon[data-content-type="acts"] { color: var(--battery-yellow-outline); }
 button .chiko-ui-icon { color: currentColor; }
+.library-items { container: library-items / inline-size; }
+.library-items .library-entry {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-width: 0;
+}
+.library-entry-heading {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+}
+.library-entry-title { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.library-items .library-entry-actions {
+  display: flex; align-items: center; gap: 7px; flex: 0 0 auto;
+}
+@container library-items (max-width: 360px) {
+  .library-items .library-entry { flex-direction: column; align-items: stretch; }
+  .library-entry-heading, .library-items .library-entry-actions { width: 100%; }
+  .library-items .library-entry-actions { justify-content: flex-start; flex-wrap: wrap; }
+}
 svg.inline-icon {
   width: 1em; height: 1em; vertical-align: -.1em; fill: none; stroke: currentColor;
   stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
@@ -203,6 +220,19 @@ svg.inline-icon {
 #chiko-robot-status {
   display: flex; flex: 0 1 auto; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 8px; min-width: 0;
+}
+.collection-sync-indicator {
+  position: fixed; top: var(--chiko-sync-indicator-top, 120px);
+  right: max(16px, env(safe-area-inset-right)); z-index: 39;
+  display: grid; place-items: center; width: 42px; height: 42px;
+  border: 1px solid var(--border-subtle); border-radius: 50%;
+  background: var(--surface); color: var(--muted); box-shadow: var(--shadow);
+}
+.collection-sync-indicator[data-state="pending"] { color: var(--warning); }
+.collection-sync-indicator[data-state="synced"] { color: var(--intent-positive); }
+.collection-sync-indicator svg {
+  width: 23px; height: 23px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
 #chiko-online {
   position: absolute; z-index: 1; left: 13px; top: 50%; width: 8px; height: 8px;

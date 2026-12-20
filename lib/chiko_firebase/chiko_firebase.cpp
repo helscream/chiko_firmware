@@ -6,8 +6,11 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <StreamString.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_crt_bundle.h>
+#include <esp_system.h>
 #include <time.h>
 
 #include <memory>
@@ -40,88 +43,19 @@ const char PENDING_COMMAND_KEY[] = "pendingCommand";
 const char PENDING_STOP_KEY[] = "pendingStop";
 const uint32_t COMMAND_POLL_INTERVAL_MS = 2500;
 const uint32_t STREAM_RETRY_INTERVAL_MS = 5000;
-const uint32_t CONFIG_POLL_INTERVAL_MS = 30000;
+const uint32_t STREAM_RETRY_MAX_INTERVAL_MS = 60000;
+const uint32_t CONFIG_POLL_INTERVAL_MS = 15000;
+const uint32_t CONFIG_RECONCILE_INTERVAL_MS = 60000;
+const uint32_t CONFIG_RETRY_INTERVAL_MS = 2000;
+const uint32_t CONFIG_RETRY_MAX_INTERVAL_MS = 15000;
 const uint32_t STATE_PUBLISH_INTERVAL_MS = 15000;
 const uint32_t FACE_POLL_INTERVAL_MS = 30000;
 const uint32_t FACE_STEP_INTERVAL_MS = 1000;
+const uint32_t HTTPS_REQUEST_TIMEOUT_MS = 12000;
+const time_t MINIMUM_TLS_TIME = 1704067200;
 char robotIdForDisplay[40] = {};
 portMUX_TYPE robotIdMux = portMUX_INITIALIZER_UNLOCKED;
-// WR1 reduces peak verification memory; keep the roots for other Google chains.
-const char ROOT_CA[] PROGMEM = R"PEM(
------BEGIN CERTIFICATE-----
-MIIFCzCCAvOgAwIBAgIQf9niwtIEigR0tieibQhopzANBgkqhkiG9w0BAQsFADBH
-MQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExM
-QzEUMBIGA1UEAxMLR1RTIFJvb3QgUjEwHhcNMjMxMjEzMDkwMDAwWhcNMjkwMjIw
-MTQwMDAwWjA7MQswCQYDVQQGEwJVUzEeMBwGA1UEChMVR29vZ2xlIFRydXN0IFNl
-cnZpY2VzMQwwCgYDVQQDEwNXUjEwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEK
-AoIBAQDPbjYWircr7kaYAx1TcA937qNLoHK+jyMtwkfGj1yN+T3mGo7uMyINyRFI
-uLBizvRpDXICfd7VJg/DbpvPfg7XIM/GkDujggbaOp3/bFa/3OlhlEXkabxPD8kT
-wK1hRHIggdAPK55oamJqj4oiV3lpK+IkM352YyxdvFFpfiMHsf92gfHuuFi1azUV
-76HmSCg5lzHZBx+Vp56uz5i8no2KA+Gwl01Qb5NMSh/4233xkJkVf+OW7e4xgepy
-PVId3yVkpQtwqp7oqLlHyKdaECVgb0Lh1z/njwzwwoNGMyDmS3cEdqFop10VGO/Y
-KHc1rQ6tRuRibuKq+MzvN34PJrMHAgMBAAGjgf4wgfswDgYDVR0PAQH/BAQDAgGG
-MB0GA1UdJQQWMBQGCCsGAQUFBwMBBggrBgEFBQcDAjASBgNVHRMBAf8ECDAGAQH/
-AgEAMB0GA1UdDgQWBBRmaUnU3iqckQPPiQ4kuA4wA26ILjAfBgNVHSMEGDAWgBTk
-rysmcRorSCeFL1JmLO/wiRNxPjA0BggrBgEFBQcBAQQoMCYwJAYIKwYBBQUHMAKG
-GGh0dHA6Ly9pLnBraS5nb29nL3IxLmNydDArBgNVHR8EJDAiMCCgHqAchhpodHRw
-Oi8vYy5wa2kuZ29vZy9yL3IxLmNybDATBgNVHSAEDDAKMAgGBmeBDAECATANBgkq
-hkiG9w0BAQsFAAOCAgEATuazCBEgkWAn+VGQTQIY7rjBidUihJfm1t/mTjo7KQR+
-3iDx4o2L06oeF0Q3wpKYpQgI/TeMqUlYMWQmZbWPE0PX8pfsVAE5E5tVOjh34bNA
-JwDPVnsZVJwzN3nw5BGQ7sxRspFzIcM/qbbTpNeXf9II4Wsk2+Tv6FSVFZUL3/0u
-HradbruDWjRQ4IZ7mYqKiEqk08dpOZ+TmBzwykEGy1/IXberb6Ap1SSnn2+RI7t6
-N/fqPCrwwFjp8kg1G6etRATGBaPYCx+GjJMFPX+k97Alvoj3/98SvqdegLPYEPjv
-xUclHpiKLD63NMmVarVQddIL6kOvTe5k0pnxRnR+mndGHIQc77TLbcZFeja56Pyn
-lSqmer578c7CBrPqo1BVmPyWUK+v6sGuzs7Mq7QQaxVs4710cI/MpPp1ovxMVt17
-ENKxLk34LpEKAKVmqwnzbHHRjhXNeCC984XDOwLEp0K4MzHl8ZOWJQAakCdVlFC+
-PyA3GP2JX/QLoqWNHGuN9c9vLObDhHVs/L+65De+OdnnjpFGI9xxtsNyRsyaHdFA
-f5z7ulOoXDXkHCCej/Ehs5docReNt16W2xbH/EBuirJrOzFE2rtALxksl1TdEjOf
-IKXOJfUqQeVI5+hA7V+n1+A/n7Npg0S+5ODytWh5XW54ccN1drJnMK54ttozh0c=
------END CERTIFICATE-----
------BEGIN CERTIFICATE-----
-MIIFVzCCAz+gAwIBAgINAgPlk28xsBNJiGuiFzANBgkqhkiG9w0BAQwFADBHMQsw
-CQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEU
-MBIGA1UEAxMLR1RTIFJvb3QgUjEwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAw
-MDAwWjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZp
-Y2VzIExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjEwggIiMA0GCSqGSIb3DQEBAQUA
-A4ICDwAwggIKAoICAQC2EQKLHuOhd5s73L+UPreVp0A8of2C+X0yBoJx9vaMf/vo
-27xqLpeXo4xL+Sv2sfnOhB2x+cWX3u+58qPpvBKJXqeqUqv4IyfLpLGcY9vXmX7w
-Cl7raKb0xlpHDU0QM+NOsROjyBhsS+z8CZDfnWQpJSMHobTSPS5g4M/SCYe7zUjw
-TcLCeoiKu7rPWRnWr4+wB7CeMfGCwcDfLqZtbBkOtdh+JhpFAz2weaSUKK0Pfybl
-qAj+lug8aJRT7oM6iCsVlgmy4HqMLnXWnOunVmSPlk9orj2XwoSPwLxAwAtcvfaH
-szVsrBhQf4TgTM2S0yDpM7xSma8ytSmzJSq0SPly4cpk9+aCEI3oncKKiPo4Zor8
-Y/kB+Xj9e1x3+naH+uzfsQ55lVe0vSbv1gHR6xYKu44LtcXFilWr06zqkUspzBmk
-MiVOKvFlRNACzqrOSbTqn3yDsEB750Orp2yjj32JgfpMpf/VjsPOS+C12LOORc92
-wO1AK/1TD7Cn1TsNsYqiA94xrcx36m97PtbfkSIS5r762DL8EGMUUXLeXdYWk70p
-aDPvOmbsB4om3xPXV2V4J95eSRQAogB/mqghtqmxlbCluQ0WEdrHbEg8QOB+DVrN
-VjzRlwW5y0vtOUucxD/SVRNuJLDWcfr0wbrM7Rv1/oFB2ACYPTrIrnqYNxgFlQID
-AQABo0IwQDAOBgNVHQ8BAf8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4E
-FgQU5K8rJnEaK0gnhS9SZizv8IkTcT4wDQYJKoZIhvcNAQEMBQADggIBAJ+qQibb
-C5u+/x6Wki4+omVKapi6Ist9wTrYggoGxval3sBOh2Z5ofmmWJyq+bXmYOfg6LEe
-QkEzCzc9zolwFcq1JKjPa7XSQCGYzyI0zzvFIoTgxQ6KfF2I5DUkzps+GlQebtuy
-h6f88/qBVRRiClmpIgUxPoLW7ttXNLwzldMXG+gnoot7TiYaelpkttGsN/H9oPM4
-7HLwEXWdyzRSjeZ2axfG34arJ45JK3VmgRAhpuo+9K4l/3wV3s6MJT/KYnAK9y8J
-ZgfIPxz88NtFMN9iiMG1D53Dn0reWVlHxYciNuaCp+0KueIHoI17eko8cdLiA6Ef
-MgfdG+RCzgwARWGAtQsgWSl4vflVy2PFPEz0tv/bal8xa5meLMFrUKTX5hgUvYU/
-Z6tGn6D/Qqc6f1zLXbBwHSs09dR2CQzreExZBfMzQsNhFRAbd03OIozUhfJFfbdT
-6u9AWpQKXCBfTkBdYiJ23//OYb2MI3jSNwLgjt7RETeJ9r/tSQdirpLsQBqvFAnZ
-0E6yove+7u7Y/9waLd64NnHi/Hm3lCXRSHNboTXns5lndcEZOitHTtNCjv0xyBZm
-2tIMPNuzjsmhDYAPexZ3FL//2wmUspO8IFgV6dtxQ/PeEMMA3KgqlbbC1j+Qa3bb
-bP6MvPJwNQzcmRk13NfIRmPVNnGuV/u3gm3c
------END CERTIFICATE-----
------BEGIN CERTIFICATE-----
-MIICCTCCAY6gAwIBAgINAgPlwGjvYxqccpBQUjAKBggqhkjOPQQDAzBHMQswCQYD
-VQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEUMBIG
-A1UEAxMLR1RTIFJvb3QgUjQwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAwMDAw
-WjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2Vz
-IExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjQwdjAQBgcqhkjOPQIBBgUrgQQAIgNi
-AATzdHOnaItgrkO4NcWBMHtLSZ37wWHO5t5GvWvVYRg1rkDdc/eJkTBa6zzuhXyi
-QHY7qca4R9gq55KRanPpsXI5nymfopjTX15YhmUPoYRlBtHci8nHc8iMai/lxKvR
-HYqjQjBAMA4GA1UdDwEB/wQEAwIBhjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQW
-BBSATNbrdP9JNqPV2Py1PsVq8JQdjDAKBggqhkjOPQQDAwNpADBmAjEA6ED/g94D
-9J+uHXqnLrmvT/aDHQ4thQEd0dlq7A/Cr8deVl5c1RxYIigL9zC2L7F8AjEA8GE8
-p/SgguMh1YQdc4acLa/KNJvxn7kjNuK8YAOdgLOaVsjh4rsUecrNIdSUtUlD
------END CERTIFICATE-----
-)PEM";
+
 
 ChikoFirebaseCommandHandler commandHandler = nullptr;
 ChikoFirebaseConfigHandler configHandler = nullptr;
@@ -135,10 +69,16 @@ String refreshToken;
 unsigned long tokenExpiresAt = 0;
 unsigned long lastCommandPoll = 0;
 unsigned long lastConfigPoll = 0;
+unsigned long lastConfigReconcile = 0;
+uint32_t configPollIntervalMs = CONFIG_POLL_INTERVAL_MS;
+uint32_t configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
 unsigned long lastStatePublish = 0;
 portMUX_TYPE statePublishMux = portMUX_INITIALIZER_UNLOCKED;
 bool statePublishRequested = false;
-String syncedConfig;
+uint64_t syncedConfigFingerprint = 0;
+bool hasSyncedConfigFingerprint = false;
+ChikoFirebaseConfigRevisions syncedConfigRevisions;
+bool hasSyncedConfigRevisions = false;
 struct PendingCommand {
   const char* key;
   String id;
@@ -165,10 +105,30 @@ uint16_t faceSyncSlotCompletedWork = 0;
 unsigned long faceSyncProgressHideAt = 0;
 bool faceSyncProgressHidePending = false;
 
+uint32_t streamRetryDelayWithJitter(uint32_t baseDelayMs) {
+  const uint32_t jitterRange = baseDelayMs / 5 + 1;
+  return baseDelayMs + esp_random() % jitterRange;
+}
+
+uint64_t configFingerprint(const String& config) {
+  uint64_t fingerprint = 14695981039346656037ULL;
+  for (size_t index = 0; index < config.length(); ++index) {
+    fingerprint ^= static_cast<uint8_t>(config[index]);
+    fingerprint *= 1099511628211ULL;
+  }
+  return fingerprint;
+}
+
 void requestStatePublish() {
   portENTER_CRITICAL(&statePublishMux);
   statePublishRequested = true;
   portEXIT_CRITICAL(&statePublishMux);
+}
+
+void scheduleConfigRetrySoon() {
+  configPollIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  lastConfigPoll = millis();
 }
 
 bool hasRequestedStatePublish() {
@@ -250,32 +210,6 @@ void planFaceSyncProgress() {
   faceSyncProgressHidePending = false;
   setChikoFaceSyncProgress(faceSyncTotalWork > 0, 0);
 }
-
-class FirebaseSecureClient : public WiFiClientSecure {
- public:
-  void stop() override {
-    if (!certificateFailureLogged &&
-        sslclient->last_error == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
-      certificateFailureLogged = true;
-      const uint32_t flags = mbedtls_ssl_get_verify_result(&sslclient->ssl_ctx);
-      if (flags == UINT32_MAX) {
-        chikoLog(LOG_TAG, "TLS certificate verification details unavailable.");
-      } else {
-        char details[256] = {};
-        mbedtls_x509_crt_verify_info(details, sizeof(details), "", flags);
-        chikoLog(LOG_TAG, "TLS certificate verification flags: 0x%08x %s",
-                 static_cast<unsigned>(flags), details);
-      }
-      chikoLog(LOG_TAG, "TLS failure heap %u, largest block %u.",
-               static_cast<unsigned>(ESP.getFreeHeap()),
-               static_cast<unsigned>(ESP.getMaxAllocHeap()));
-    }
-    WiFiClientSecure::stop();
-  }
-
- private:
-  bool certificateFailureLogged = false;
-};
 
 bool firebaseConfigured() {
   return CHIKO_FIREBASE_API_KEY[0] != '\0' &&
@@ -418,15 +352,23 @@ String databaseUrl(const String& path) {
 
 bool request(const char* method, const String& url, const String& body,
              String* responseBody, int* statusCode,
-             const char* contentType = "application/json") {
-  FirebaseSecureClient client;
-  client.setCACert(ROOT_CA);
+             const char* contentType = "application/json",
+             int* responseSize = nullptr, const char* responsePrefix = nullptr,
+             const char* responseSuffix = nullptr) {
+  if (responseSize != nullptr) *responseSize = -1;
+  if (!isChikoFirebaseTlsTimeValid()) {
+    chikoLog(LOG_TAG, "HTTPS request postponed until system time is synchronized.");
+    if (statusCode != nullptr) *statusCode = 0;
+    return false;
+  }
+  ChikoSecureClient client;
   HTTPClient http;
   if (!http.begin(client, url)) {
     chikoLog(LOG_TAG, "Could not initialize HTTPS request.");
+    if (statusCode != nullptr) *statusCode = 0;
     return false;
   }
-  http.setTimeout(8000);
+  http.setTimeout(HTTPS_REQUEST_TIMEOUT_MS);
   http.addHeader("Content-Type", contentType);
   const uint32_t freeHeap = ESP.getFreeHeap();
   const uint32_t largestBlock = ESP.getMaxAllocHeap();
@@ -447,7 +389,115 @@ bool request(const char* method, const String& url, const String& body,
     *statusCode = status;
   }
   if (responseBody != nullptr && status > 0) {
-    *responseBody = http.getString();
+    const int contentLength = http.getSize();
+    if (responseSize != nullptr) *responseSize = contentLength;
+    const uint32_t readFreeHeap = ESP.getFreeHeap();
+    const uint32_t readLargestBlock = ESP.getMaxAllocHeap();
+    const size_t prefixLength =
+        responsePrefix != nullptr ? strlen(responsePrefix) : 0;
+    const size_t suffixLength =
+        responseSuffix != nullptr ? strlen(responseSuffix) : 0;
+    StreamString responseBuffer;
+    const bool bufferAllocated =
+        contentLength <= 0 ||
+        responseBuffer.reserve(static_cast<unsigned int>(contentLength) +
+                               prefixLength + suffixLength + 1);
+    const bool prefixWritten =
+        bufferAllocated &&
+        (prefixLength == 0 ||
+         responseBuffer.write(
+             reinterpret_cast<const uint8_t*>(responsePrefix),
+             prefixLength) == prefixLength);
+    const bool bufferReserved = bufferAllocated && prefixWritten;
+    int readResult = -1;
+    if (bufferReserved && contentLength >= 0) {
+      NetworkClient* stream = http.getStreamPtr();
+      if (contentLength == 0) {
+        readResult = 0;
+      } else if (stream == nullptr) {
+        readResult = HTTPC_ERROR_NOT_CONNECTED;
+      } else {
+        uint8_t readBuffer[512];
+        size_t bytesRead = 0;
+        unsigned long lastProgress = millis();
+        int streamError = 0;
+        while (bytesRead < static_cast<size_t>(contentLength)) {
+          const int available = stream->available();
+          if (available <= 0) {
+            if (!stream->connected()) {
+              streamError = HTTPC_ERROR_CONNECTION_LOST;
+              break;
+            }
+            if (millis() - lastProgress >= HTTPS_REQUEST_TIMEOUT_MS) {
+              streamError = HTTPC_ERROR_READ_TIMEOUT;
+              break;
+            }
+            delay(1);
+            continue;
+          }
+
+          size_t chunkSize = sizeof(readBuffer);
+          const size_t remaining =
+              static_cast<size_t>(contentLength) - bytesRead;
+          if (chunkSize > remaining) chunkSize = remaining;
+          if (chunkSize > static_cast<size_t>(available)) {
+            chunkSize = static_cast<size_t>(available);
+          }
+          const int received = stream->read(readBuffer, chunkSize);
+          if (received <= 0) {
+            if (!stream->connected()) {
+              streamError = HTTPC_ERROR_CONNECTION_LOST;
+              break;
+            }
+            if (millis() - lastProgress >= HTTPS_REQUEST_TIMEOUT_MS) {
+              streamError = HTTPC_ERROR_READ_TIMEOUT;
+              break;
+            }
+            delay(1);
+            continue;
+          }
+          const size_t written = responseBuffer.write(
+              readBuffer, static_cast<size_t>(received));
+          if (written != static_cast<size_t>(received)) {
+            streamError = HTTPC_ERROR_STREAM_WRITE;
+            break;
+          }
+          bytesRead += static_cast<size_t>(received);
+          lastProgress = millis();
+        }
+        readResult = streamError < 0 ? streamError
+                                     : static_cast<int>(bytesRead);
+      }
+    } else if (bufferReserved) {
+      readResult = http.writeToStream(&responseBuffer);
+    }
+    const unsigned int bytesBuffered = responseBuffer.length();
+    bool completeRead =
+        bufferReserved && readResult >= 0 &&
+        (contentLength < 0 || readResult == contentLength);
+    if (completeRead && suffixLength > 0 &&
+        responseBuffer.write(
+            reinterpret_cast<const uint8_t*>(responseSuffix),
+            suffixLength) != suffixLength) {
+      completeRead = false;
+    }
+    if (completeRead) {
+      *responseBody = static_cast<String&&>(responseBuffer);
+    } else {
+      responseBody->clear();
+    }
+    if (!completeRead) {
+      chikoLog(
+          LOG_TAG,
+          "HTTPS %s body read failed at %s: HTTP %d, Content-Length %d, "
+          "read result %d, bytes %u, heap %u, largest block %u.",
+          method, bufferReserved ? "stream read" : "buffer reserve", status,
+          contentLength, readResult, bytesBuffered,
+          static_cast<unsigned>(readFreeHeap),
+          static_cast<unsigned>(readLargestBlock));
+    }
+  } else if (responseSize != nullptr && status > 0) {
+    *responseSize = http.getSize();
   }
   http.end();
   if (status < 0) {
@@ -572,9 +622,14 @@ String robotPath(const String& suffix) {
 
 bool databaseRequest(const char* method, const String& path,
                      const String& body, String* responseBody,
-                     int* statusCode = nullptr) {
+                     int* statusCode = nullptr,
+                     int* responseSize = nullptr,
+                     const char* responsePrefix = nullptr,
+                     const char* responseSuffix = nullptr) {
   const String url = databaseUrl(path + ".json?auth=" + idToken);
-  return request(method, url, body, responseBody, statusCode);
+  return request(method, url, body, responseBody, statusCode,
+                 "application/json", responseSize, responsePrefix,
+                 responseSuffix);
 }
 
 bool registerRobotDevice() {
@@ -594,7 +649,8 @@ void publishState() {
     return;
   }
   char stateJson[4096] = {};
-  if (!stateHandler(stateJson, sizeof(stateJson))) {
+  if (!stateHandler(stateJson, sizeof(stateJson), &syncedConfigRevisions,
+                    hasSyncedConfigRevisions)) {
     chikoLog(LOG_TAG, "Unable to serialize robot state.");
     return;
   }
@@ -603,37 +659,252 @@ void publishState() {
   }
 }
 
-void syncConfig() {
+bool syncConfig() {
   String responseBody;
-  if (!databaseRequest("GET", robotPath("/config"), "", &responseBody)) {
-    chikoLog(LOG_TAG, "Failed to read remote configuration.");
-    return;
+  int statusCode = 0;
+  int responseSize = -1;
+  if (!databaseRequest("GET", robotPath("/config"), "", &responseBody,
+                       &statusCode, &responseSize)) {
+    chikoLog(LOG_TAG,
+             "Failed to read remote configuration (HTTP %d, Content-Length %d).",
+             statusCode, responseSize);
+    return false;
+  }
+  if (responseBody.isEmpty()) {
+    chikoLog(LOG_TAG,
+             "Remote configuration response was empty (HTTP %d, Content-Length %d, heap %u, largest block %u); retrying next poll.",
+             statusCode, responseSize, static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+    return false;
   }
   if (responseBody == "null") {
     if (exportConfigHandler == nullptr) {
-      return;
+      return true;
     }
     String configJson;
     if (!exportConfigHandler(configJson)) {
       chikoLog(LOG_TAG, "Unable to export current robot configuration.");
-      return;
+      return false;
     }
     if (!databaseRequest("PUT", robotPath("/config"), configJson, nullptr)) {
       chikoLog(LOG_TAG, "Unable to initialize remote configuration.");
+      return false;
     } else {
-      syncedConfig = configJson;
+      syncedConfigFingerprint = configFingerprint(configJson);
+      hasSyncedConfigFingerprint = true;
     }
-    return;
+    return true;
   }
-  if (responseBody == syncedConfig) {
-    return;
+  const uint64_t responseFingerprint = configFingerprint(responseBody);
+  if (hasSyncedConfigFingerprint &&
+      responseFingerprint == syncedConfigFingerprint) {
+    return true;
   }
-  if (configHandler != nullptr && configHandler(responseBody.c_str())) {
-    syncedConfig = responseBody;
+  const char* errorReason = nullptr;
+  const ChikoFirebaseConfigResult result =
+      configHandler != nullptr
+          ? configHandler(responseBody.c_str(), nullptr, &errorReason)
+          : ChikoFirebaseConfigResult::Rejected;
+  if (result == ChikoFirebaseConfigResult::Applied) {
+    syncedConfigFingerprint = responseFingerprint;
+    hasSyncedConfigFingerprint = true;
     chikoLog(LOG_TAG, "Applied updated cloud configuration.");
+  } else if (result == ChikoFirebaseConfigResult::Deferred) {
+    chikoLog(LOG_TAG, "Deferred cloud configuration: %s.",
+             errorReason != nullptr ? errorReason : "robot is busy");
+    return false;
   } else {
-    chikoLog(LOG_TAG, "Rejected invalid cloud configuration.");
+    chikoLog(LOG_TAG, "Rejected cloud configuration: %s.",
+             errorReason != nullptr ? errorReason : "invalid configuration");
+    return false;
   }
+  return true;
+}
+
+bool copyConfigRevision(JsonVariantConst source, char* destination,
+                        size_t destinationCapacity) {
+  if (source.isNull()) {
+    destination[0] = '\0';
+    return true;
+  }
+  if (!source.is<const char*>()) return false;
+  const char* revision = source.as<const char*>();
+  const size_t length = strlen(revision);
+  if (length == 0 || length >= destinationCapacity) return false;
+  for (size_t index = 0; index < length; ++index) {
+    const char character = revision[index];
+    if (!((character >= 'a' && character <= 'z') ||
+          (character >= 'A' && character <= 'Z') ||
+          (character >= '0' && character <= '9') || character == '-' ||
+          character == '_')) {
+      return false;
+    }
+  }
+  memcpy(destination, revision, length + 1);
+  return true;
+}
+
+bool readConfigRevisionSet(ChikoFirebaseConfigRevisions* revisions) {
+  String responseBody;
+  int statusCode = 0;
+  int responseSize = -1;
+  if (!databaseRequest("GET", robotPath("/configRevision"), "",
+                       &responseBody, &statusCode, &responseSize)) {
+    chikoLog(LOG_TAG,
+             "Failed to read configuration revisions (HTTP %d, Content-Length %d).",
+             statusCode, responseSize);
+    return false;
+  }
+  if (responseBody.isEmpty()) {
+    chikoLog(LOG_TAG,
+             "Configuration revision response was empty (HTTP %d, Content-Length %d).",
+             statusCode, responseSize);
+    return false;
+  }
+  JsonDocument document;
+  const DeserializationError parseError =
+      deserializeJson(document, responseBody);
+  if (parseError) {
+    chikoLog(LOG_TAG, "Configuration revision JSON parse failed: %s.",
+             parseError.c_str());
+    return false;
+  }
+  JsonVariantConst root = document.as<JsonVariantConst>();
+  if (!root.isNull() && !root.is<JsonObjectConst>()) {
+    chikoLog(LOG_TAG, "Configuration revision response has an invalid shape.");
+    return false;
+  }
+  ChikoFirebaseConfigRevisions parsed;
+  if (!root.isNull() &&
+      (!copyConfigRevision(root["settings"], parsed.settings,
+                           sizeof(parsed.settings)) ||
+       !copyConfigRevision(root["actions"], parsed.actions,
+                           sizeof(parsed.actions)) ||
+       !copyConfigRevision(root["acts"], parsed.acts,
+                           sizeof(parsed.acts)) ||
+       !copyConfigRevision(root["playground"], parsed.playground,
+                           sizeof(parsed.playground)))) {
+    chikoLog(LOG_TAG, "Configuration revision contains an invalid value.");
+    return false;
+  }
+  *revisions = parsed;
+  return true;
+}
+
+bool syncConfigSection(const char* section) {
+  String responseBody;
+  int statusCode = 0;
+  int responseSize = -1;
+  const String path = String("/config/") + section;
+  const bool collection =
+      strcmp(section, "actions") == 0 || strcmp(section, "acts") == 0;
+  const char* responsePrefix =
+      strcmp(section, "actions") == 0
+          ? "{\"collectionsVersion\":1,\"actions\":"
+          : strcmp(section, "acts") == 0
+                ? "{\"collectionsVersion\":1,\"acts\":"
+                : strcmp(section, "settings") == 0
+                      ? "{\"settings\":"
+                      : "{\"playground\":";
+  if (!databaseRequest("GET", robotPath(path), "", &responseBody,
+                       &statusCode, &responseSize, responsePrefix, "}")) {
+    chikoLog(LOG_TAG,
+             "Failed to read changed %s configuration (HTTP %d, Content-Length %d).",
+             section, statusCode, responseSize);
+    return false;
+  }
+  const size_t prefixLength = strlen(responsePrefix);
+  if (responseBody.length() <= prefixLength + 1) {
+    chikoLog(LOG_TAG,
+             "Changed %s configuration response was empty (HTTP %d, Content-Length %d).",
+             section, statusCode, responseSize);
+    return false;
+  }
+  const bool missingSection =
+      responseBody.length() == prefixLength + 5 &&
+      responseBody.startsWith(responsePrefix) && responseBody.endsWith("null}");
+  if (missingSection && !collection) {
+    chikoLog(LOG_TAG, "Changed %s configuration is unexpectedly missing.",
+             section);
+    return false;
+  }
+
+  const char* errorReason = nullptr;
+  const ChikoFirebaseConfigResult result =
+      configHandler != nullptr
+          ? configHandler(responseBody.c_str(), section, &errorReason)
+          : ChikoFirebaseConfigResult::Rejected;
+  if (result == ChikoFirebaseConfigResult::Applied) {
+    hasSyncedConfigFingerprint = false;
+    chikoLog(LOG_TAG, "Applied changed %s configuration.", section);
+    return true;
+  }
+  if (result == ChikoFirebaseConfigResult::Deferred) {
+    chikoLog(LOG_TAG, "Deferred changed %s configuration: %s.", section,
+             errorReason != nullptr ? errorReason : "robot is busy");
+  } else {
+    chikoLog(LOG_TAG, "Rejected changed %s configuration: %s.", section,
+             errorReason != nullptr ? errorReason : "invalid configuration");
+  }
+  return false;
+}
+
+char* configRevisionForSection(ChikoFirebaseConfigRevisions* revisions,
+                               const char* section) {
+  if (strcmp(section, "settings") == 0) return revisions->settings;
+  if (strcmp(section, "actions") == 0) return revisions->actions;
+  if (strcmp(section, "acts") == 0) return revisions->acts;
+  if (strcmp(section, "playground") == 0) return revisions->playground;
+  return nullptr;
+}
+
+bool syncConfigRevisions() {
+  ChikoFirebaseConfigRevisions remoteRevisions;
+  if (!readConfigRevisionSet(&remoteRevisions)) return false;
+  if (!hasSyncedConfigRevisions) {
+    if (!syncConfig()) return false;
+    syncedConfigRevisions = remoteRevisions;
+    hasSyncedConfigRevisions = true;
+    lastConfigReconcile = millis();
+    return true;
+  }
+
+  if (strcmp(remoteRevisions.settings, syncedConfigRevisions.settings) != 0) {
+    if (!syncConfigSection("settings")) return false;
+    memcpy(syncedConfigRevisions.settings, remoteRevisions.settings,
+           sizeof(syncedConfigRevisions.settings));
+    requestStatePublish();
+  }
+  if (strcmp(remoteRevisions.actions, syncedConfigRevisions.actions) != 0) {
+    if (!syncConfigSection("actions")) return false;
+    memcpy(syncedConfigRevisions.actions, remoteRevisions.actions,
+           sizeof(syncedConfigRevisions.actions));
+    requestStatePublish();
+  }
+  if (strcmp(remoteRevisions.acts, syncedConfigRevisions.acts) != 0) {
+    if (!syncConfigSection("acts")) return false;
+    memcpy(syncedConfigRevisions.acts, remoteRevisions.acts,
+           sizeof(syncedConfigRevisions.acts));
+    requestStatePublish();
+  }
+  if (strcmp(remoteRevisions.playground,
+             syncedConfigRevisions.playground) != 0) {
+    if (!syncConfigSection("playground")) return false;
+    memcpy(syncedConfigRevisions.playground, remoteRevisions.playground,
+           sizeof(syncedConfigRevisions.playground));
+    requestStatePublish();
+  }
+  return true;
+}
+
+bool reconcileConfig() {
+  ChikoFirebaseConfigRevisions remoteRevisions;
+  if (!readConfigRevisionSet(&remoteRevisions) || !syncConfig()) return false;
+  syncedConfigRevisions = remoteRevisions;
+  hasSyncedConfigRevisions = true;
+  lastConfigReconcile = millis();
+  requestStatePublish();
+  return true;
 }
 
 bool parseFaceManifest(JsonVariantConst value, PaintedFaceManifest* manifest) {
@@ -876,8 +1147,73 @@ void finishPendingCommand(PendingCommand& pending) {
   pending.postCommand = nullptr;
   clearPendingCommand(pending);
   if (postCommand && commandCompletionHandler) {
+    if (strcmp(postCommand, "updateFirmware") == 0) {
+      takeRequestedStatePublish();
+      lastStatePublish = millis();
+      publishState();
+    }
     commandCompletionHandler(postCommand);
   }
+}
+
+bool isConfigSyncCommand(JsonVariantConst command) {
+  return command.is<JsonObjectConst>() &&
+         strcmp(command["type"] | "", "syncConfig") == 0;
+}
+
+bool applyConfigSyncCommand(JsonVariantConst command, char* resultJson,
+                            size_t resultCapacity) {
+  const char* section = command["section"].as<const char*>();
+  char notificationRevision[33] = {};
+  if (section == nullptr ||
+      configRevisionForSection(&syncedConfigRevisions, section) == nullptr ||
+      !copyConfigRevision(command["revision"], notificationRevision,
+                          sizeof(notificationRevision))) {
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"invalid config sync notification\"}");
+    return false;
+  }
+
+  ChikoFirebaseConfigRevisions remoteRevisions;
+  if (!readConfigRevisionSet(&remoteRevisions)) {
+    scheduleConfigRetrySoon();
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"could not read config revision\"}");
+    return false;
+  }
+  char* remoteRevision = configRevisionForSection(&remoteRevisions, section);
+  char* appliedRevision =
+      configRevisionForSection(&syncedConfigRevisions, section);
+  if (remoteRevision == nullptr || appliedRevision == nullptr) {
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"config section is invalid\"}");
+    return false;
+  }
+  if (hasSyncedConfigRevisions &&
+      strcmp(remoteRevision, appliedRevision) == 0) {
+    snprintf(resultJson, resultCapacity, "{\"ok\":true}");
+    return true;
+  }
+  if (!syncConfigSection(section)) {
+    scheduleConfigRetrySoon();
+    snprintf(resultJson, resultCapacity,
+             "{\"ok\":false,\"error\":\"config section could not be applied\"}");
+    return false;
+  }
+
+  if (strcmp(notificationRevision, remoteRevision) != 0) {
+    chikoLog(LOG_TAG,
+             "Config sync notification for %s was superseded; applied latest revision.",
+             section);
+  }
+  memcpy(appliedRevision, remoteRevision, 33);
+  hasSyncedConfigFingerprint = false;
+  configPollIntervalMs = CONFIG_POLL_INTERVAL_MS;
+  configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+  lastConfigPoll = millis();
+  requestStatePublish();
+  snprintf(resultJson, resultCapacity, "{\"ok\":true}");
+  return true;
 }
 
 void preparePendingCommand(PendingCommand& pending, const String& commandId,
@@ -889,7 +1225,8 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
   }
   pending.id = commandId;
   pending.postCommand = nullptr;
-  pending.discardResult = isFaceSyncCommand(queuedCommand);
+  pending.discardResult = isFaceSyncCommand(queuedCommand) ||
+                          isConfigSyncCommand(queuedCommand);
   if (pending.id != commandId || !persistPendingCommand(pending)) {
     pending.id = "";
     return;
@@ -910,6 +1247,9 @@ void preparePendingCommand(PendingCommand& pending, const String& commandId,
     lastFacePoll = millis() - FACE_POLL_INTERVAL_MS;
     snprintf(resultJson, sizeof(resultJson), "{\"ok\":true}");
     succeeded = true;
+  } else if (isConfigSyncCommand(queuedCommand)) {
+    succeeded = applyConfigSyncCommand(queuedCommand, resultJson,
+                                       sizeof(resultJson));
   } else {
     succeeded = commandHandler != nullptr &&
                 commandHandler(commandJson.c_str(), resultJson,
@@ -995,7 +1335,7 @@ bool commandStreamNeedsMaintenance() {
   const unsigned long now = millis();
   return WiFi.status() != WL_CONNECTED ||
          static_cast<int32_t>(now - tokenExpiresAt) >= 0 ||
-         now - lastConfigPoll >= CONFIG_POLL_INTERVAL_MS ||
+         now - lastConfigPoll >= configPollIntervalMs ||
          now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS ||
          hasRequestedStatePublish() ||
          (!faceSyncActive && now - lastFacePoll >= FACE_POLL_INTERVAL_MS) ||
@@ -1003,8 +1343,7 @@ bool commandStreamNeedsMaintenance() {
 }
 
 CommandStreamResult readCommandStream(String& eventName, String& eventData) {
-  FirebaseSecureClient client;
-  client.setCACert(ROOT_CA);
+  ChikoSecureClient client;
   HTTPClient http;
   String url = databaseUrl(robotPath("/commands") + ".json?auth=" + idToken);
   if (!trustedStreamUrl(url)) {
@@ -1060,7 +1399,9 @@ CommandStreamResult readCommandStream(String& eventName, String& eventData) {
   std::unique_ptr<FirebaseStreamParser> parser(
       new (std::nothrow) FirebaseStreamParser(transferEncoding == "chunked"));
   if (!parser) {
-    chikoLog(LOG_TAG, "Not enough memory for Firebase command stream.");
+    chikoLog(LOG_TAG, "Not enough memory for Firebase command stream; heap %u, block %u.",
+             static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
     return CommandStreamResult::Retry;
   }
   NetworkClient* stream = http.getStreamPtr();
@@ -1183,6 +1524,10 @@ void FirebaseTask(void*) {
   bool deviceRegistered = false;
   bool streamRetryPending = false;
   bool streamAuthRefreshAttempted = false;
+  bool waitingForClockLogged = false;
+  bool firmwareUpdateWasActive = false;
+  uint32_t streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
+  uint32_t streamRetryWaitMs = STREAM_RETRY_INTERVAL_MS;
   unsigned long lastStreamFailure = 0;
   while (true) {
     if (WiFi.status() != WL_CONNECTED) {
@@ -1190,9 +1535,29 @@ void FirebaseTask(void*) {
       faceUpdateStarted = false;
       faceSyncActive = false;
       clearFaceSyncProgress();
+      streamRetryPending = false;
+      streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
+    // Keep the OTA HTTPS stream as the only TLS client while it owns the heap.
+    if (isChikoFirmwareUpdateActive()) {
+      firmwareUpdateWasActive = true;
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (firmwareUpdateWasActive) {
+      vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    if (!isChikoFirebaseTlsTimeValid()) {
+      if (!waitingForClockLogged) {
+        chikoLog(LOG_TAG, "Waiting for valid system time before Firebase TLS.");
+        waitingForClockLogged = true;
+      }
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
+    waitingForClockLogged = false;
     if (idToken.isEmpty() ||
         static_cast<int32_t>(millis() - tokenExpiresAt) >= 0) {
       const bool authenticated =
@@ -1204,8 +1569,13 @@ void FirebaseTask(void*) {
       }
       deviceRegistered = false;
       streamRetryPending = false;
-      syncedConfig = "";
+      streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
+      hasSyncedConfigFingerprint = false;
+      hasSyncedConfigRevisions = false;
       lastConfigPoll = 0;
+      lastConfigReconcile = 0;
+      configPollIntervalMs = CONFIG_POLL_INTERVAL_MS;
+      configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
       lastStatePublish = 0;
       if (faceUpdateStarted) cancelPaintedFaceUpdate();
       faceUpdateStarted = false;
@@ -1220,14 +1590,11 @@ void FirebaseTask(void*) {
       }
       deviceRegistered = true;
     }
-    if (isChikoFirmwareUpdateActive()) {
-      const unsigned long now = millis();
-      if (takeRequestedStatePublish() ||
-          now - lastStatePublish >= STATE_PUBLISH_INTERVAL_MS) {
-        lastStatePublish = now;
-        publishState();
-      }
-      vTaskDelay(pdMS_TO_TICKS(100));
+    if (firmwareUpdateWasActive) {
+      firmwareUpdateWasActive = false;
+      takeRequestedStatePublish();
+      lastStatePublish = millis();
+      publishState();
       continue;
     }
     unsigned long now = millis();
@@ -1237,8 +1604,12 @@ void FirebaseTask(void*) {
         processOneCommand();
       }
       if (streamRetryPending &&
-          millis() - lastStreamFailure >= STREAM_RETRY_INTERVAL_MS) {
+          millis() - lastStreamFailure >= streamRetryWaitMs) {
         streamRetryPending = false;
+        streamRetryIntervalMs =
+            streamRetryIntervalMs >= STREAM_RETRY_MAX_INTERVAL_MS / 2
+                ? STREAM_RETRY_MAX_INTERVAL_MS
+                : streamRetryIntervalMs * 2;
       }
     } else {
       bool pollCommands = false;
@@ -1256,28 +1627,56 @@ void FirebaseTask(void*) {
           chikoLog(LOG_TAG, "Command stream authentication still rejected after refresh.");
           streamRetryPending = true;
           lastStreamFailure = millis();
+          streamRetryWaitMs =
+              streamRetryDelayWithJitter(streamRetryIntervalMs);
           lastCommandPoll = millis();
           pollCommands = true;
         } else if (result == CommandStreamResult::Command) {
           streamAuthRefreshAttempted = false;
+          streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
           lastCommandPoll = millis();
           pollCommands = !processStreamCommand(eventName, eventData);
         } else if (result == CommandStreamResult::Retry) {
           streamRetryPending = true;
           lastStreamFailure = millis();
+          streamRetryWaitMs =
+              streamRetryDelayWithJitter(streamRetryIntervalMs);
           lastCommandPoll = millis();
           pollCommands = true;
         } else {
           streamAuthRefreshAttempted = false;
+          streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
         }
       }
       if (pollCommands) processOneCommand();
       else if (!pendingCommand.id.isEmpty()) finishPendingCommand(pendingCommand);
     }
+    if (isChikoFirmwareUpdateActive()) {
+      firmwareUpdateWasActive = true;
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
     now = millis();
-    if (now - lastConfigPoll >= CONFIG_POLL_INTERVAL_MS) {
-      lastConfigPoll = now;
-      syncConfig();
+    if (now - lastConfigPoll >= configPollIntervalMs) {
+      const bool reconcileDue =
+          !hasSyncedConfigRevisions ||
+          now - lastConfigReconcile >= CONFIG_RECONCILE_INTERVAL_MS;
+      const bool configSyncSucceeded =
+          reconcileDue ? reconcileConfig() : syncConfigRevisions();
+      if (configSyncSucceeded) {
+        configPollIntervalMs = CONFIG_POLL_INTERVAL_MS;
+        configRetryIntervalMs = CONFIG_RETRY_INTERVAL_MS;
+      } else {
+        configPollIntervalMs =
+            streamRetryDelayWithJitter(configRetryIntervalMs);
+        configRetryIntervalMs =
+            configRetryIntervalMs >= CONFIG_RETRY_MAX_INTERVAL_MS / 2
+                ? CONFIG_RETRY_MAX_INTERVAL_MS
+                : configRetryIntervalMs * 2;
+        chikoLog(LOG_TAG, "Cloud configuration read retry scheduled in %u ms.",
+                 static_cast<unsigned>(configPollIntervalMs));
+      }
+      lastConfigPoll = millis();
     }
     now = millis();
     if (takeRequestedStatePublish() ||
@@ -1305,6 +1704,39 @@ void FirebaseTask(void*) {
 }
 
 }  // namespace
+
+ChikoSecureClient::ChikoSecureClient() {
+  if (sslclient != nullptr) {
+    attach_ssl_certificate_bundle(sslclient.get(), true);
+    _use_ca_bundle = true;
+  }
+  _use_insecure = false;
+  setHandshakeTimeout(15);
+}
+
+void ChikoSecureClient::stop() {
+  if (!certificateFailureLogged_ && sslclient != nullptr &&
+      sslclient->last_error == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
+    certificateFailureLogged_ = true;
+    const uint32_t flags = mbedtls_ssl_get_verify_result(&sslclient->ssl_ctx);
+    if (flags == UINT32_MAX) {
+      chikoLog(LOG_TAG, "TLS certificate verification details unavailable.");
+    } else {
+      char details[192] = {};
+      mbedtls_x509_crt_verify_info(details, sizeof(details), "", flags);
+      chikoLog(LOG_TAG, "TLS verification flags 0x%08x: %s",
+               static_cast<unsigned>(flags), details);
+    }
+    chikoLog(LOG_TAG, "TLS failure heap %u, largest block %u.",
+             static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  }
+  WiFiClientSecure::stop();
+}
+
+bool isChikoFirebaseTlsTimeValid() {
+  return time(nullptr) >= MINIMUM_TLS_TIME;
+}
 
 void notifyChikoFirebaseStateChanged() {
   requestStatePublish();
@@ -1355,10 +1787,6 @@ bool getChikoFirebaseRobotId(char* output, size_t outputCapacity) {
   }
   portEXIT_CRITICAL(&robotIdMux);
   return available;
-}
-
-const char* getChikoFirebaseRootCa() {
-  return ROOT_CA;
 }
 
 bool isChikoFirebaseConfigured() {

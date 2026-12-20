@@ -30,7 +30,8 @@
     #firmware-progress { width: 100%; height: 12px; accent-color: var(--primary); }
     .firmware-beta { margin: 8px 0; font-size: .86rem; }
     .firmware-actions { display: flex; align-items: center; gap: 8px; }
-    #firmware-action { min-height: 40px; padding: 8px 12px; }
+    #firmware-version { width: 100%; min-height: 40px; margin: 8px 0; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
+    .firmware-actions button { min-height: 40px; padding: 8px 12px; }
     #firmware-update-status { margin: 8px 0 0; font-size: .86rem; }
     #access-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 16px; }
     #access-form label { flex: 1; min-width: 180px; }
@@ -68,8 +69,11 @@
           <dd>
             <span id="settings-firmware">Loading…</span>
             <label class="check firmware-beta"><input id="firmware-channel" type="checkbox" disabled>Allow beta versions</label>
+            <label for="firmware-version">Available firmware</label>
+            <select id="firmware-version" disabled><option value="">Checking firmware catalog…</option></select>
             <div class="firmware-actions">
-              <button id="firmware-action" type="button" disabled><span data-ui-icon="retry"></span><span id="firmware-action-label">Check for updates</span></button>
+              <button id="firmware-check" type="button" disabled>Check again</button>
+              <button id="firmware-action" type="button" disabled>Install selected</button>
             </div>
             <progress id="firmware-progress" max="100" value="0" hidden></progress>
             <p id="firmware-update-status" role="status" aria-live="polite">Loading firmware update status…</p>
@@ -133,6 +137,17 @@
         </div>
       </section>
       <section class="setting-card">
+        <div class="setting-kicker">Device</div>
+        <h2>Status LED</h2>
+        <p>Use the LED to show access-point mode, connection problems, low battery, updates, and robot activity. Important status patterns are fixed so they stay recognizable.</p>
+        <label class="check"><input name="statusLedEnabled" type="checkbox"> Enable status LED</label>
+        <label>Maximum brightness (percent)
+          <input name="statusLedBrightnessPercent" type="range" min="5" max="100" step="5" value="70">
+        </label>
+        <label class="check"><input name="statusLedActivityEnabled" type="checkbox"> Show activity indication</label>
+        <p>Access-point mode is shown with continuous fast blinking. Disabling the LED turns off all patterns.</p>
+      </section>
+      <section class="setting-card">
         <div class="setting-kicker">Time</div>
         <h2><span data-ui-icon="clock"></span>Clock</h2>
         <p>Adjust the robot's local time.</p>
@@ -187,41 +202,80 @@
     const form=document.getElementById("settings-form");
     const statusText=document.getElementById("settings-status");
     const fieldNames=["robotName","servoIdleSeconds","maxJointSpeedDegreesPerSecond","batteryMinVoltage",
-      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds"];
+      "timezoneOffsetMinutes","daylightOffsetMinutes","powerButtonOffHoldSeconds","powerButtonOnHoldSeconds",
+      "statusLedBrightnessPercent"];
     const angleFields=["leftFootMaxAngle","rightFootMaxAngle","leftLegMaxAngle","rightLegMaxAngle"];
     let settingsCanManage=false;
     const firmwareChannel=document.getElementById("firmware-channel");
+    const firmwareVersionSelect=document.getElementById("firmware-version");
+    const firmwareCheckButton=document.getElementById("firmware-check");
     const firmwareActionButton=document.getElementById("firmware-action");
-    const firmwareActionLabel=document.getElementById("firmware-action-label");
     const firmwareStatusText=document.getElementById("firmware-update-status");
     const firmwareProgress=document.getElementById("firmware-progress");
     let firmwareState=null;
-    let firmwareCandidate=null;
+    let firmwareVersions=[];
     let firmwareMessage="";
     let firmwareBusy=false;
     let firmwareExpectedVersion="";
+    let firmwareVersionBeforeUpdate="";
+    let firmwareSawActiveUpdate=false;
+    function selectedFirmware(){
+      return firmwareVersions.find(manifest=>manifest.version===firmwareVersionSelect.value)||null;
+    }
+    function renderFirmwareVersions(preferredVersion=""){
+      firmwareVersionSelect.replaceChildren();
+      if(!firmwareVersions.length){
+        const option=document.createElement("option");
+        option.value="";option.textContent="No firmware versions loaded";
+        firmwareVersionSelect.appendChild(option);
+        return;
+      }
+      const currentVersion=firmwareState&&firmwareState.firmwareVersion;
+      const latest=firmwareVersions[0];
+      const selectable=firmwareState.otaCatalogSupported===true?
+        firmwareVersions:firmwareVersions.filter(manifest=>
+          manifest.channel===latest.channel&&manifest.version===latest.version);
+      firmwareVersions.forEach(manifest=>{
+        const option=document.createElement("option");
+        option.value=manifest.version;
+        option.textContent=`${manifest.version} (${manifest.channel})`+
+          (manifest.version===currentVersion?" — installed":"");
+        option.disabled=firmwareState.otaCatalogSupported!==true&&
+          (manifest.channel!==latest.channel||manifest.version!==latest.version);
+        firmwareVersionSelect.appendChild(option);
+      });
+      const preferred=selectable.find(manifest=>manifest.version===preferredVersion);
+      const current=selectable.find(manifest=>manifest.version===currentVersion);
+      firmwareVersionSelect.value=preferred?preferred.version:
+        current?current.version:latest.version;
+    }
     function renderFirmwareUpdate(){
       if(!firmwareState)return;
       const update=firmwareState.firmwareUpdate||{};
       const active=update.active===true;
-      firmwareChannel.disabled=!firmwareState.isAdmin||active||firmwareBusy;
-      firmwareActionLabel.textContent=firmwareCandidate?"Update firmware":"Check for updates";
-      firmwareActionButton.disabled=!firmwareState.isAdmin||!firmwareState.otaSupported||active||
-        firmwareBusy||Boolean(firmwareCandidate&&!firmwareState.online);
+      const awaitingUpdate=Boolean(firmwareExpectedVersion);
+      firmwareChannel.disabled=!firmwareState.isAdmin||active||firmwareBusy||awaitingUpdate;
+      firmwareVersionSelect.disabled=!firmwareState.isAdmin||active||firmwareBusy||awaitingUpdate||
+        firmwareVersions.length===0;
+      firmwareCheckButton.disabled=!firmwareState.isAdmin||active||firmwareBusy||awaitingUpdate;
+      firmwareActionButton.disabled=!firmwareState.isAdmin||!firmwareState.otaSupported||
+        active||firmwareBusy||awaitingUpdate||!selectedFirmware()||!firmwareState.online;
       firmwareProgress.hidden=!active;
-      firmwareProgress.value=Math.max(0,Math.min(100,Number(update.progress)||0));
+      if(active)firmwareProgress.removeAttribute("value");
+      else firmwareProgress.value=Math.max(0,Math.min(100,Number(update.progress)||0));
       if(active){
         const phase=update.phase==="downloading"?"Downloading":
           update.phase==="verifying"?"Verifying":update.phase==="installing"?"Installing":
           update.phase==="rebooting"?"Restarting":update.phase==="queued"?"Starting update":"Preparing update";
-        firmwareStatusText.textContent=`${phase} ${firmwareProgress.value}%. Keep the robot powered on.`;
+        firmwareStatusText.textContent=`${phase}. Keep the robot powered on; progress is shown on its display.`;
       }else if(update.phase==="failed"&&update.error){
         firmwareStatusText.textContent="Firmware update failed: "+update.error;
+      }else if(!firmwareState.otaSupported){
+        firmwareStatusText.textContent=(firmwareMessage?firmwareMessage+" ":"")+
+          "This firmware does not support OTA updates. Update the robot by USB first.";
       }else if(firmwareMessage){
         firmwareStatusText.textContent=firmwareMessage+
-          (firmwareCandidate&&!firmwareState.online?" Robot is offline; connect it before installing.":"");
-      }else if(!firmwareState.otaSupported){
-        firmwareStatusText.textContent="This firmware does not support OTA updates. Update the robot by USB first.";
+          (!firmwareState.online?" Robot is offline; installation is unavailable.":"");
       }else{
         firmwareStatusText.textContent=`Running firmware ${firmwareState.firmwareVersion}.`+
           (firmwareState.online?" Robot is connected.":" Robot is offline; installation is unavailable.");
@@ -233,10 +287,24 @@
       if(!response.ok)throw new Error(data.error||"Unable to load firmware status.");
       firmwareState=data;
       if(!firmwareBusy)firmwareChannel.checked=data.channel==="beta";
-      if(!firmwareState.isAdmin)firmwareCandidate=null;
-      if(firmwareExpectedVersion&&firmwareState.firmwareVersion===firmwareExpectedVersion){
+      if(!firmwareState.isAdmin){
+        firmwareVersions=[];
+        renderFirmwareVersions();
+      }
+      const update=data.firmwareUpdate||{};
+      if(firmwareExpectedVersion&&update.active===true)firmwareSawActiveUpdate=true;
+      if(firmwareExpectedVersion&&update.phase==="failed"&&update.active!==true){
+        firmwareMessage="Firmware update failed: "+(update.error||"The robot rejected the update.");
+        firmwareExpectedVersion="";
+        firmwareVersionBeforeUpdate="";
+        firmwareSawActiveUpdate=false;
+      }else if(firmwareExpectedVersion&&
+          firmwareState.firmwareVersion===firmwareExpectedVersion&&update.active!==true&&
+          (firmwareSawActiveUpdate||firmwareVersionBeforeUpdate!==firmwareExpectedVersion)){
         firmwareMessage=`Firmware ${firmwareExpectedVersion} installed successfully.`;
         firmwareExpectedVersion="";
+        firmwareVersionBeforeUpdate="";
+        firmwareSawActiveUpdate=false;
       }
       renderFirmwareUpdate();
     }
@@ -248,12 +316,18 @@
         const response=await fetch("/api/firmware/check",{method:"POST"});
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||"Unable to check for firmware updates.");
-        firmwareCandidate=result.available?result.manifest:null;
+        firmwareVersions=Array.isArray(result.versions)?result.versions:[];
+        renderFirmwareVersions(result.available&&result.manifest?
+          result.manifest.version:result.currentVersion);
         firmwareMessage=result.available?
-          `Version ${result.manifest.version} (${result.manifest.channel}) is available. Current version: ${result.currentVersion}.`:
-          `No newer ${result.preferredChannel==="beta"?"release or beta":"release"} firmware is available.`;
+          `New firmware ${result.manifest.version} (${result.manifest.channel}) is available. Select a version to install.`:
+          `No newer ${result.preferredChannel==="beta"?"release or beta":"release"} firmware is available. You can reinstall or select an older version.`;
+        if(firmwareState.otaCatalogSupported!==true&&firmwareVersions.length>1){
+          firmwareMessage+=" Historical versions require the latest OTA-capable firmware.";
+        }
       }catch(error){
-        firmwareCandidate=null;
+        firmwareVersions=[];
+        renderFirmwareVersions();
         firmwareMessage="Unable to check for updates: "+error.message;
       }finally{
         firmwareBusy=false;
@@ -263,7 +337,7 @@
     firmwareChannel.addEventListener("change",async()=>{
       const channel=firmwareChannel.checked?"beta":"release";
       firmwareBusy=true;
-      firmwareCandidate=null;firmwareMessage="Saving update channel…";
+      firmwareMessage="Saving update channel…";
       renderFirmwareUpdate();
       try{
         const response=await fetch("/api/firmware/channel",{method:"POST",
@@ -273,6 +347,7 @@
         if(!response.ok)throw new Error(result.error||"Unable to save update channel.");
         firmwareState.channel=result.channel;
         firmwareMessage=channel==="beta"?"Beta updates are allowed.":"Only release updates are allowed.";
+        await checkFirmwareUpdates();
       }catch(error){
         firmwareMessage="Unable to save update channel: "+error.message;
         firmwareChannel.checked=firmwareState.channel==="beta";
@@ -281,23 +356,35 @@
       }
       renderFirmwareUpdate();
     });
+    firmwareVersionSelect.addEventListener("change",()=>{
+      const selected=selectedFirmware();
+      if(selected)firmwareMessage=`Selected firmware ${selected.version} (${selected.channel}).`;
+      renderFirmwareUpdate();
+    });
+    firmwareCheckButton.addEventListener("click",checkFirmwareUpdates);
     firmwareActionButton.addEventListener("click",async()=>{
-      if(!firmwareCandidate){
-        await checkFirmwareUpdates();
-        return;
-      }
-      if(!confirm(`Install firmware ${firmwareCandidate.version} and restart the robot? Keep it powered on during the update.`))return;
+      const selected=selectedFirmware();
+      if(!selected)return;
+      const currentVersion=firmwareState.firmwareVersion;
+      const currentMatch=/^[abr][0-9]{12}$/.exec(currentVersion);
+      const selectedIsOlder=currentMatch&&selected.version.slice(1)<currentVersion.slice(1);
+      const selectedIsCurrent=selected.version===currentVersion;
+      const warning=selectedIsOlder?
+        " This is a downgrade and may make robot data incompatible.":
+        selectedIsCurrent?" This reinstalls the currently running version.":"";
+      if(!confirm(`Install firmware ${selected.version} and restart the robot?${warning} Keep the robot powered on during the update.`))return;
+      firmwareVersionBeforeUpdate=currentVersion;
+      firmwareSawActiveUpdate=false;
       firmwareBusy=true;
       firmwareMessage="Sending firmware update request…";
       renderFirmwareUpdate();
       try{
         const response=await fetch("/api/firmware/install",{method:"POST",
           headers:{"Content-Type":"application/x-www-form-urlencoded"},
-          body:new URLSearchParams({channel:firmwareCandidate.channel,version:firmwareCandidate.version})});
+          body:new URLSearchParams({channel:selected.channel,version:selected.version})});
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||"The robot rejected the firmware update.");
-        firmwareExpectedVersion=firmwareCandidate.version;
-        firmwareCandidate=null;
+        firmwareExpectedVersion=selected.version;
         firmwareMessage="Update accepted. Progress is shown on the robot screen.";
       }catch(error){
         firmwareMessage="Unable to start firmware update: "+error.message;
@@ -317,6 +404,11 @@
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
       Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
       fieldNames.forEach(name=>form.elements[name].value=settings[name]);
+      form.elements.statusLedEnabled.checked=settings.statusLedEnabled;
+      form.elements.statusLedActivityEnabled.checked=settings.statusLedActivityEnabled;
+      ["statusLedEnabled","statusLedBrightnessPercent","statusLedActivityEnabled"].forEach(name=>{
+        form.elements[name].disabled=!settings.isAdmin||!settings.statusLedSupported;
+      });
       if(!settings.servoIdleSupported){
         form.elements.robotName.disabled=true;
         form.elements.servoIdleSeconds.disabled=true;
@@ -328,6 +420,7 @@
       statusText.textContent=!settings.isAdmin?"Only admins can change settings or calibrate joints.":
         settings.settingsSync==="synchronized"?"Settings loaded and synchronized with the robot.":
         settings.settingsSync==="unavailable"?"Settings loaded. Robot status unavailable.":
+        !settings.statusLedSupported?"Settings loaded. Update the robot firmware to manage status LED settings.":
         settings.servoIdleSupported?"Settings loaded. Robot synchronization pending.":
         "Update the robot firmware to edit its name or servo idle timeout.";
     }
@@ -339,6 +432,8 @@
       [...fieldNames,...angleFields].forEach(name=>body.set(name,form.elements[name].value));
       body.set("powerButtonStopEnabled",form.elements.powerButtonStopEnabled.checked?"1":"0");
       body.set("powerButtonSleepEnabled",form.elements.powerButtonSleepEnabled.checked?"1":"0");
+      body.set("statusLedEnabled",form.elements.statusLedEnabled.checked?"1":"0");
+      body.set("statusLedActivityEnabled",form.elements.statusLedActivityEnabled.checked?"1":"0");
       try{
         const response=await fetch("/api/settings",{method:"POST",
           headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
@@ -404,7 +499,9 @@
       document.getElementById("settings-firmware").textContent="Unavailable";
       statusText.textContent="Unable to load settings: "+error.message;
     });
-    loadFirmwareStatus().catch(error=>{
+    loadFirmwareStatus().then(()=>{
+      if(firmwareState.isAdmin)return checkFirmwareUpdates();
+    }).catch(error=>{
       firmwareStatusText.textContent="Unable to load firmware status: "+error.message;
     });
     setInterval(()=>loadFirmwareStatus().catch(error=>{

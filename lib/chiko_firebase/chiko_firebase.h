@@ -2,15 +2,41 @@
 #define CHIKO_FIREBASE_H
 
 #include <stddef.h>
+#include <stdint.h>
+#include <WiFiClientSecure.h>
 
 class String;
 
+class ChikoSecureClient : public WiFiClientSecure {
+ public:
+  ChikoSecureClient();
+  void stop() override;
+
+ private:
+  bool certificateFailureLogged_ = false;
+};
+
 using ChikoFirebaseCommandHandler =
     bool (*)(const char* commandJson, char* resultJson, size_t resultCapacity);
-using ChikoFirebaseConfigHandler = bool (*)(const char* configJson);
+enum class ChikoFirebaseConfigResult : uint8_t {
+  Applied,
+  Deferred,
+  Rejected
+};
+struct ChikoFirebaseConfigRevisions {
+  char settings[33] = {};
+  char actions[33] = {};
+  char acts[33] = {};
+  char playground[33] = {};
+};
+using ChikoFirebaseConfigHandler =
+    ChikoFirebaseConfigResult (*)(const char* configJson, const char* section,
+                                  const char** errorReason);
 using ChikoFirebaseConfigExportHandler = bool (*)(String& configJson);
 using ChikoFirebaseStateHandler =
-    bool (*)(char* stateJson, size_t stateCapacity);
+    bool (*)(char* stateJson, size_t stateCapacity,
+             const ChikoFirebaseConfigRevisions* appliedRevisions,
+             bool configSyncReady);
 using ChikoFirebaseCommandCompletionHandler = void (*)(const char* commandType);
 
 void initializeChikoFirebase(ChikoFirebaseCommandHandler commandHandler,
@@ -21,7 +47,7 @@ void initializeChikoFirebase(ChikoFirebaseCommandHandler commandHandler,
 
 bool getChikoFirebaseRobotId(char* output, size_t outputCapacity);
 bool isChikoFirebaseConfigured();
-const char* getChikoFirebaseRootCa();
+bool isChikoFirebaseTlsTimeValid();
 void notifyChikoFirebaseStateChanged();
 
 #endif

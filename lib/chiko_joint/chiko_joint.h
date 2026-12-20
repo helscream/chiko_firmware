@@ -31,8 +31,8 @@ constexpr uint16_t DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND = 300;
 constexpr uint16_t MAX_JOINT_SPEED_DEGREES_PER_SECOND = 720;
 #define DEFAULT_JOINT_SPEED MAX_JOINT_SPEED_DEGREES_PER_SECOND
 
-// Update rate of joint setpoint
-#define JOINT_UPDATE_RATE    20 //[mS] 20 mS is 50 Hz
+// Joint motion-control tick; standard servo PWM remains at 50 Hz.
+#define JOINT_UPDATE_RATE    20 //[mS]
 
 
 // Leg Configuration
@@ -91,6 +91,15 @@ class Joint{
     private:
         ESP32Servo JointServo;  // Servo object to control the joint
         TaskHandle_t JointSweepTaskHandle = NULL; // RTOS task handle for sweeping motion
+        TaskHandle_t JointMovementTaskHandle = NULL;
+        float JointCurrentVelocity = 0;
+        bool JointImmediateWritePending = false;
+        uint32_t JointCommandSequence = 0;
+
+        static void movementTask(void *param);
+        void advanceMovement(float elapsedSeconds);
+        void writeServoOutput(float angle);
+        float maximumSpeedDegreesPerSecond(void);
     public:
         float JointOffset = 0;   // Measured offset of the joint
         float JointAngle = 0;    // Current angle of the joint
@@ -163,6 +172,12 @@ class Joint{
         void setAngle(float angle, int percentageSpeed = 20,
                       bool enable = true, uint8_t easeInPercent = 0,
                       uint8_t easeOutPercent = 0);
+        // Ease-in lowers acceleration; ease-out starts braking earlier.
+        void setAngleAtSpeed(float angle, float speedDegreesPerSecond,
+                             uint8_t easeInPercent = 0,
+                             uint8_t easeOutPercent = 0);
+        bool isBusy(void) const;
+        bool isSweepEnabled(void) const;
 
         void setMotionLimits(uint8_t maxAngle,
                              uint16_t speedLimitDegreesPerSecond);
@@ -239,7 +254,7 @@ bool areJointsActive(void);
  * @param joint The joint to check.
  * @return True if the joint is enabled/active, false otherwise.
  */
-bool getJointStatus(Joint joint);
+bool getJointStatus(const Joint *joint);
 
 /**
  * @brief Check if all joints are enabled/active.

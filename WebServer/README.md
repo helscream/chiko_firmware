@@ -21,14 +21,26 @@ Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
-Admins can toggle **Allow beta versions**, check for updates, and install
-compatible updates from the Firmware controls under Robot information in
-Settings. The robot displays download progress on its screen and verifies the
-HTTPS connection and image SHA-256 before installing to the inactive OTA
-partition. Robots without OTA-capable firmware or a compatible partition
-layout need a one-time USB/serial update first.
-Each successful `chiko_main` build publishes a versioned image and manifest
-under `public/firmware/`; deploy Hosting after building to make it available.
+Admins can enable or dim the status LED and disable its activity indication.
+The single-color LED uses fixed patterns: continuous fast blinking for
+access-point mode, grouped pulses for connection and low-battery warnings,
+and slow pulses during startup or firmware installation.
+Admins can toggle **Allow beta versions** and Settings checks for updates when
+opened. The version selector offers the latest three release builds and, when
+enabled, beta builds. Reinstalling or downgrading requires confirmation; older
+firmware may not understand data written by newer firmware. The robot displays
+download progress on its screen and verifies the HTTPS connection and image
+SHA-256 before installing to the inactive OTA partition. Robots without
+OTA-capable firmware or a compatible partition layout need a one-time USB/serial
+update first. Historical-version installs require firmware that supports the
+versioned OTA manifest path; older OTA firmware can still install the latest
+published version. Serial logs report OTA download throughput and free heap
+every ten seconds to help distinguish Wi-Fi/TLS delays from flash-write issues.
+
+Each successful `chiko_main` build publishes a versioned image, immutable
+version manifest, rolling channel catalog, and latest-version legacy manifest
+under `public/firmware/`. Three binaries and manifests are retained per channel;
+deploy Hosting after building to make them available.
 If an installed image fails to boot, this OTA flow does not automatically roll
 back, so retain a wired recovery path.
 With compatible firmware, admins can edit the robot name in Robot information
@@ -177,6 +189,29 @@ The dashboard and firmware validate the compressed face encoding; database
 rules cannot decode and verify its bitmap contents. Only share access with
 trusted people: a user bypassing the dashboard can submit malformed compressed
 frames, which the robot rejects during synchronization.
+Cloud configuration parse failures log the JSON parser error, payload size,
+and available heap without logging payload contents. An empty successful
+configuration response is logged with HTTP status, Content-Length, and heap
+metrics instead of being parsed as JSON. Transient config-read failures retry
+with bounded backoff from 2 to 15 seconds. HTTPS body-read failures report the
+buffer reservation or stream-read result, byte count, and heap available
+immediately before reading. Responses with a known Content-Length are read in
+512-byte chunks to avoid HTTPClient's temporary 4 KB receive-buffer allocation.
+The robot retains only a 64-bit fingerprint of the last-applied configuration
+instead of another full JSON copy, and publishes state immediately after
+applying settings.
+Configuration changes carry per-section revisions for settings, Actions, Acts
+and Playground. The dashboard sends a lightweight `syncConfig` notification on
+the existing command stream after updating a revision, so the robot fetches the
+changed section without opening a second TLS stream. Revision polling every 15
+seconds and full reconciliation every minute recover missed notifications and
+older dashboard writes. Settings and Playground writes update their data and
+revision atomically; Action and Act transactions publish the revision after the
+content write and retry transient revision/notification failures. The firmware
+publishes applied section revisions in robot state, and the Actions and Acts
+pages each show one floating, collection-level sync indicator. Unavailable or
+stale robot state is not shown as synchronized. If an existing collection has
+no revision marker, its status check creates one and queues a normal sync.
 
 ### Migration from the earlier backend
 
@@ -410,14 +445,18 @@ To limit peak TLS memory, the robot closes the stream before executing a
 command or making configuration, state, and result requests, then reconnects.
 The initial stream snapshot recovers commands queued while it was disconnected.
 If streaming fails or an event exceeds the bounded parser buffer, the robot
-falls back to polling and periodically retries streaming. A slow or failed
-HTTPS request can still delay commands; this is not a hard real-time transport.
+falls back to polling and retries streaming with bounded exponential backoff and
+jitter. The parser uses a bounded event buffer and avoids keeping a second
+full-size line buffer. A slow or failed HTTPS request can still delay commands;
+this is not a hard real-time transport.
 
-The firmware trusts Google's WR1 intermediate in addition to its roots to
-reduce peak TLS verification memory for the current database certificate chain.
-WR1 expires in February 2029, and Google can rotate intermediates earlier;
-maintainers should review the embedded trust certificates when chains change.
-The roots remain available for other chains, subject to the robot's memory.
+HTTPS clients use ESP-IDF's compiled-in CA bundle rather than pinning a Google
+intermediate, and refuse TLS connections until the system clock has a plausible
+UTC time. Keep the PlatformIO ESP32 framework current so its trust bundle
+receives root-certificate updates. Certificate verification is never disabled.
+Cloud configuration updates are validated with a specific rejection reason;
+collection changes are deferred while an Action or Act is running and retried
+on the next configuration poll.
 
 If the robot displays **ID not ready**, Wi-Fi alone does not establish its
 Firebase identity. **Firebase not set** means the firmware was built without

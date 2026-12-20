@@ -25,6 +25,9 @@ struct ChikoSettings {
   uint8_t powerButtonOffHoldSeconds;
   uint8_t powerButtonOnHoldSeconds;
   uint16_t servoIdleSeconds;
+  uint8_t statusLedEnabled;
+  uint8_t statusLedBrightnessPercent;
+  uint8_t statusLedActivityEnabled;
 };
 
 bool initializeChikoSettings(void);

@@ -4,6 +4,8 @@
 #include <stdio.h>
 
 using Result = FirebaseStreamParser::Result;
+static_assert(sizeof(FirebaseStreamParser) <= 2200,
+              "Firebase stream parser should remain heap-friendly");
 
 static Result feed(FirebaseStreamParser& parser, const char* input) {
   Result result = Result::Continue;
@@ -26,6 +28,11 @@ int main() {
          Result::Event);
   assert(strcmp(plain.event(), "patch") == 0);
   assert(strcmp(plain.data(), "first\nsecond") == 0);
+  plain.resetEvent();
+  assert(feed(plain, "id: 42\nretry: 1000\ndata: payload\n\n") ==
+         Result::Event);
+  assert(strcmp(plain.event(), "") == 0);
+  assert(strcmp(plain.data(), "payload") == 0);
   plain.resetEvent();
   assert(feed(plain, "event: put\rdata: value\r\r") == Result::Event);
   assert(strcmp(plain.data(), "value") == 0);

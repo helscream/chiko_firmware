@@ -158,11 +158,13 @@ function checkReference(markup) {
 for (const name of ["draw", "edit", "erase", "fill", "add", "copy", "delete", "left", "right", "up", "down",
   "face", "action", "act", "publish", "battery", "clock", "thumbsUp",
   "play", "stop", "exit", "load", "new", "save", "signOut", "cancel", "addRobot", "addEyes",
-  "addFace", "link", "retry", "expand", "collapse", "scale", "separator", "drag", "joint", "eyes", "resetPose",
+  "addFace", "link", "retry", "expand", "collapse", "scale", "separator", "drag", "joint", "jointAdd",
+  "playLine", "playBreakpoint", "runNextLine", "playBlocking", "eyes", "resetPose",
   "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
   "wifiStrong", "wifiFair", "wifiWeak", "wifiUnknown", "wifiOff", "powerOn", "powerOff"]) {
   checkReference(context.window.ChikoIcons.svg(name));
 }
+checkReference(context.window.ChikoIcons.svg("addJoint"));
 for (let level = 0; level <= 100; level += 10) {
   for (const charging of [false, true]) {
     const markup = context.window.ChikoIcons.battery(level, charging);

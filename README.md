@@ -38,6 +38,9 @@ per second, per-joint angle limits, and configurable power-button stop/sleep
 behavior. Wi-Fi credentials are configured only from the robot's local
 access-point setup page. The power button can stop actions on press and use a
 configurable hold duration for deep sleep and wake.
+Status LED settings control its enable state, brightness, and activity
+indication. The single-color LED uses a continuous fast blink in access-point
+mode, with distinct patterns for connection, low-battery, and update states.
 Existing settings are migrated automatically when the stored format is upgraded.
 Playground can route each of the six double-tap sensor sides to any saved
 Action, Act, or Face, or restore its built-in default. The defaults are Top:
@@ -120,12 +123,15 @@ cd chiko_firmware
 
 Successful non-clean `chiko_main` builds publish a versioned image and SHA-256
 manifest under `WebServer/public/firmware/` for the channel selected by
-`custom_release_channel`. Deploy the Firebase Hosting site after building.
-Robot admins can check and install updates from Settings, choosing release-only
-or allowing beta builds. OTA requires a robot already running compatible
-firmware and a dual-app partition layout; older robots need a one-time wired
-flash. Keep the robot powered on and connected during installation. A newly
-installed image that fails to boot may require wired recovery.
+`custom_release_channel`. Three binaries and version manifests are retained per
+channel, with a no-cache catalog and a legacy latest manifest. Deploy the
+Firebase Hosting site after building. Robot admins are notified of newer
+firmware when Settings opens and can select a retained version, including a
+reinstall or downgrade, with beta builds available by opt-in. OTA requires a
+robot already running compatible firmware and a dual-app partition layout;
+older robots need a one-time wired flash. Keep the robot powered on and
+connected during installation. A newly installed image that fails to boot may
+require wired recovery.
 
 ## Contributing
 Contributions are welcome! Please fork the repo and submit a merge request.

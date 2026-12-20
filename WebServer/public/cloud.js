@@ -11,6 +11,9 @@
     powerButtonOffHoldSeconds: 3,
     powerButtonOnHoldSeconds: 1,
     servoIdleSeconds: 30,
+    statusLedEnabled: true,
+    statusLedBrightnessPercent: 70,
+    statusLedActivityEnabled: true,
   };
   const defaultButtons = [
     { label: "Happy", type: 2, actionName: "", actName: "", eyeTarget: 5 },
@@ -49,7 +52,6 @@
       <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
       <label id="chiko-confirm-label" hidden>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password"></label>
       <button id="chiko-email-submit" data-intent="proceed" type="submit">Sign in</button>
-      <button id="chiko-google-sign-in" class="chiko-secondary" data-intent="proceed" type="button">Continue with Google</button>
       <button id="chiko-toggle-account" class="chiko-link" data-intent="positive" type="button">Create an account</button>
       <p id="chiko-login-error" role="status"></p>
     </form>
@@ -205,6 +207,9 @@
       dockUpdatePending = false;
       dashboardStrip.classList.toggle("is-docked",
         !accountBar.hidden && dashboardStrip.getBoundingClientRect().top <= 0);
+      document.documentElement.style.setProperty(
+        "--chiko-sync-indicator-top",
+        `${Math.max(0, dashboardStrip.getBoundingClientRect().bottom + 8)}px`);
     });
   }
   window.addEventListener("scroll", updateDashboardDock, { passive: true });
@@ -452,6 +457,11 @@
     if (state.robotName !== settings.robotName) return "pending";
     if (scalarFields.some((field) => current[field] !== settings[field]))
       return "pending";
+    if (state.statusLedVersion === 1 &&
+        ["statusLedEnabled", "statusLedBrightnessPercent",
+          "statusLedActivityEnabled"].some((field) =>
+          current[field] !== settings[field]))
+      return "pending";
     if (!Array.isArray(current.jointMaxAngles) ||
         current.jointMaxAngles.length !== 4 ||
         current.jointMaxAngles.some((angle, index) =>
@@ -570,18 +580,46 @@
     return validateFirmwareManifest(await response.json(), channel);
   }
 
-  async function checkFirmwareUpdate(state, preferredChannel) {
+  async function fetchFirmwareCatalog(channel) {
+    const url = new URL(`/firmware/${channel}/catalog.json`, window.location.origin);
+    url.searchParams.set("check", Date.now().toString());
+    const response = await nativeFetch(url, {cache: "no-store"});
+    if (response.status === 404) {
+      const latest = await fetchFirmwareManifest(channel);
+      return latest ? [latest] : [];
+    }
+    if (!response.ok) throw new Error(`Could not load ${channel} firmware catalog.`);
+    const catalog = await response.json();
+    if (!catalog || catalog.target !== "chiko_main" ||
+        catalog.channel !== channel || !Array.isArray(catalog.versions) ||
+        catalog.versions.length < 1 || catalog.versions.length > 3) {
+      throw new Error("Firmware catalog is invalid.");
+    }
+    const versions = catalog.versions.map((manifest) =>
+      validateFirmwareManifest(manifest, channel));
+    if (new Set(versions.map((manifest) => manifest.version)).size !== versions.length) {
+      throw new Error("Firmware catalog contains duplicate versions.");
+    }
+    return versions;
+  }
+
+  async function getFirmwareCatalog(preferredChannel) {
+    if (!firmwareChannels.includes(preferredChannel))
+      throw new Error("Firmware update channel setting is invalid.");
     const channels = preferredChannel === "beta"
       ? ["release", "beta"] : ["release"];
-    const manifests = (await Promise.all(channels.map(fetchFirmwareManifest)))
-      .filter(Boolean);
+    const catalogs = await Promise.all(channels.map(fetchFirmwareCatalog));
+    return catalogs.flat().sort((left, right) =>
+      right.version.slice(1).localeCompare(left.version.slice(1)) ||
+      (left.channel === "release" ? -1 : 1));
+  }
+
+  async function checkFirmwareUpdate(state, preferredChannel) {
+    const manifests = await getFirmwareCatalog(preferredChannel);
     if (manifests.length === 0)
       throw new Error("No firmware release has been published for this channel.");
 
-    manifests.sort((left, right) =>
-      left.version.slice(1).localeCompare(right.version.slice(1)) ||
-      (left.channel === "release" ? 1 : -1));
-    const latest = manifests[manifests.length - 1];
+    const latest = manifests[0];
     const currentVersion = typeof state.firmwareVersion === "string"
       ? state.firmwareVersion : "unavailable";
     const currentMatch = /^[abr][0-9]{12}$/.exec(currentVersion);
@@ -593,6 +631,7 @@
       available: updateAvailable,
       manifest: updateAvailable ? latest : null,
       latestVersion: latest.version,
+      versions: manifests,
     };
   }
 
@@ -647,14 +686,99 @@
     }
   }
 
+  async function enqueueConfigSync(section, revision) {
+    const commandRef = root.child("commands").push();
+    if (!commandRef.key) {
+      console.warn("Could not create a live config sync notification.");
+      return false;
+    }
+    const createdAt = Date.now();
+    const payload = {
+      type: "syncConfig", section, revision, createdBy: user.uid,
+      createdAt, expiresAt: createdAt + 120000,
+    };
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await commandRef.set(payload);
+        return true;
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    console.warn("Config revision was saved, but its live notification failed:", lastError);
+    return false;
+  }
+
+  async function writeConfigRevision(section) {
+    const revision = root.child("configRevision").child(section).push().key;
+    if (!revision) throw new Error("Unable to create a configuration revision.");
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await root.child(`configRevision/${section}`).set(revision);
+        return {
+          revision,
+          notificationQueued: await enqueueConfigSync(section, revision),
+        };
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2)
+          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    throw new Error(`The ${section} change was saved, but its sync revision could not be recorded. The robot will recover during its next full reconciliation. ${lastError.message}`);
+  }
+
+  async function ensureConfigRevision(section) {
+    const revisionRef = root.child("configRevision").child(section);
+    const currentRevision = (await revisionRef.once("value")).val();
+    if (typeof currentRevision === "string" && currentRevision.length > 0)
+      return currentRevision;
+
+    const revision = revisionRef.push().key;
+    if (!revision) throw new Error("Unable to create a configuration revision.");
+    const transaction = await revisionRef.transaction((current) =>
+      typeof current === "string" && current.length > 0 ? current : revision,
+    undefined, false);
+    const resolvedRevision = transaction.snapshot.val();
+    if (typeof resolvedRevision !== "string" || resolvedRevision.length === 0)
+      throw new Error(`Unable to initialize the ${section} sync revision.`);
+    if (transaction.committed)
+      await enqueueConfigSync(section, resolvedRevision);
+    return resolvedRevision;
+  }
+
   async function updateRobotData(operation, payload) {
     const access = await getAccess();
+    let syncInfo = {};
     if (operation === "setConfig") {
       if (access.role !== "admin" || !["settings", "playground/dpadBindings", "playground/buttons"].includes(payload.path))
         throw new Error("Administrator access is required.");
-      await root.child(`config/${payload.path}`).set(payload.value);
+      const section = payload.path === "settings" ? "settings" : "playground";
+      const revision = root.child("configRevision").child(section).push().key;
+      if (!revision) throw new Error("Unable to create a configuration revision.");
+      await root.update({
+        [`config/${payload.path}`]: payload.value,
+        [`configRevision/${section}`]: revision,
+      });
+      syncInfo = {
+        section, revision,
+        notificationQueued: await enqueueConfigSync(section, revision),
+      };
     } else if (operation === "setDoubleTapBindings") {
-      await root.child("config/playground/doubleTapBindings").set(payload.value);
+      const revision = root.child("configRevision/playground").push().key;
+      if (!revision) throw new Error("Unable to create a configuration revision.");
+      await root.update({
+        "config/playground/doubleTapBindings": payload.value,
+        "configRevision/playground": revision,
+      });
+      syncInfo = {
+        section: "playground", revision,
+        notificationQueued: await enqueueConfigSync("playground", revision),
+      };
     } else if (["putAction", "deleteAction", "putAct", "deleteAct"].includes(operation)) {
       const key = operation.endsWith("Action") ? "actions" : "acts";
       const config = await getConfig();
@@ -675,6 +799,7 @@
           modifiedBy: user.uid,
         };
       });
+      syncInfo = {section: key, ...await writeConfigRevision(key)};
     } else if (operation === "saveFace" || operation === "deleteFace") {
       const state = await getState();
       if (state.faceStorageVersion !== 1)
@@ -760,7 +885,7 @@
     } else {
       throw new Error("Unknown robot operation.");
     }
-    return {ok: true};
+    return {ok: true, ...syncInfo};
   }
 
   async function saveConfigPart(name, value) {
@@ -1636,6 +1761,7 @@
           await transact(root.child(`config/actions/${freeActionSlots[index]}`), (current) =>
             current == null ? {...action, createdBy: user.uid} : undefined);
           importedActionNames.push(action.name);
+          await writeConfigRevision("actions");
         }
       } catch (error) {
         const alreadyCopied = [
@@ -1817,6 +1943,7 @@
           channel,
           isAdmin: access.role === "admin",
           otaSupported: state.otaSupported === 1,
+          otaCatalogSupported: state.otaCatalogSupported === 1,
           firmwareVersion: typeof state.firmwareVersion === "string"
             ? state.firmwareVersion : "unavailable",
           firmwareUpdate: state.firmwareUpdate || {},
@@ -1850,18 +1977,21 @@
         const channel = storedChannel || "release";
         if (!firmwareChannels.includes(channel))
           throw new Error("Firmware update channel setting is invalid.");
-        const update = await checkFirmwareUpdate(state, channel);
-        if (!update.available || !update.manifest ||
-            form.channel !== update.manifest.channel ||
-            form.version !== update.manifest.version) {
-          throw new Error("The available firmware changed. Check for updates again.");
-        }
+        const versions = await getFirmwareCatalog(channel);
+        const selected = versions.find((manifest) =>
+          manifest.channel === form.channel && manifest.version === form.version);
+        if (!selected)
+          throw new Error("That firmware version is no longer available. Check the catalog again.");
+        if (state.otaCatalogSupported !== 1 &&
+            (versions[0].channel !== selected.channel ||
+             versions[0].version !== selected.version))
+          throw new Error("Update the robot firmware before selecting a historical version.");
         await sendCommand({
           type: "updateFirmware",
-          channel: update.manifest.channel,
-          version: update.manifest.version,
+          channel: selected.channel,
+          version: selected.version,
         }, 45000, ticket);
-        return jsonResponse({ok: true, ...update}, 202);
+        return jsonResponse({ok: true, manifest: selected}, 202);
       }
       if (path === "/api/device/power-off" && method === "POST") {
         await requireAdminOnlineRobot();
@@ -1885,6 +2015,9 @@
           powerButtonSleepEnabled: true,
           powerButtonOffHoldSeconds: 3,
           powerButtonOnHoldSeconds: 1,
+          statusLedEnabled: true,
+          statusLedBrightnessPercent: 70,
+          statusLedActivityEnabled: true,
         });
         await sendCommand({ type: "resetSettings" }, undefined, ticket);
         return jsonResponse({ ok: true }, 202);
@@ -2017,10 +2150,21 @@
         });
       }
       if (path === "/api/actions/status" && method === "GET") {
+        const desiredActionRevision = await ensureConfigRevision("actions");
+        const appliedActionRevision =
+          state.appliedConfigRevisions?.actions || "";
+        const lastSeen = Number(state.lastSeen ?? 0);
         return jsonResponse({
           runningIndex: Number(state.runningIndex ?? -1),
           runningActIndex: Number(state.runningActIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
+          lastSeen,
+          actionSyncAvailable: state.configSyncVersion === 1 &&
+            lastSeen > 0 &&
+            Date.now() - lastSeen < 45000 &&
+            typeof desiredActionRevision === "string" &&
+            desiredActionRevision.length > 0,
+          desiredActionRevision,
+          appliedActionRevision,
         });
       }
       if (path === "/api/actions" && method === "POST") {
@@ -2090,10 +2234,21 @@
         });
       }
       if (path === "/api/acts/status" && method === "GET") {
+        const desiredActRevision = await ensureConfigRevision("acts");
+        const appliedActRevision =
+          state.appliedConfigRevisions?.acts || "";
+        const lastSeen = Number(state.lastSeen ?? 0);
         return jsonResponse({
           runningIndex: Number(state.runningActIndex ?? -1),
           runningActionIndex: Number(state.runningActionIndex ?? -1),
-          lastSeen: Number(state.lastSeen ?? 0),
+          lastSeen,
+          actSyncAvailable: state.configSyncVersion === 1 &&
+            lastSeen > 0 &&
+            Date.now() - lastSeen < 45000 &&
+            typeof desiredActRevision === "string" &&
+            desiredActRevision.length > 0,
+          desiredActRevision,
+          appliedActRevision,
         });
       }
       if (path === "/api/acts" && method === "POST") {
@@ -2177,6 +2332,7 @@
           isAdmin: access.role === "admin",
           robotName: settings.robotName || state.robotName || "CHIKO_AP",
           servoIdleSupported: state.servoIdleVersion === 1,
+          statusLedSupported: state.statusLedVersion === 1,
           firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
@@ -2222,6 +2378,14 @@
           powerButtonSleepEnabled: form.powerButtonSleepEnabled === "1",
           powerButtonOffHoldSeconds: Number(form.powerButtonOffHoldSeconds),
           powerButtonOnHoldSeconds: Number(form.powerButtonOnHoldSeconds),
+          statusLedEnabled: form.statusLedEnabled === undefined
+            ? settings.statusLedEnabled : form.statusLedEnabled === "1",
+          statusLedBrightnessPercent: form.statusLedBrightnessPercent === undefined
+            ? settings.statusLedBrightnessPercent
+            : Number(form.statusLedBrightnessPercent),
+          statusLedActivityEnabled: form.statusLedActivityEnabled === undefined
+            ? settings.statusLedActivityEnabled
+            : form.statusLedActivityEnabled === "1",
         };
         if (state.servoIdleVersion !== 1 &&
             (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
@@ -2249,7 +2413,10 @@
             nextSettings.powerButtonOffHoldSeconds > 30 ||
             !Number.isInteger(nextSettings.powerButtonOnHoldSeconds) ||
             nextSettings.powerButtonOnHoldSeconds < 1 ||
-            nextSettings.powerButtonOnHoldSeconds > 30) {
+            nextSettings.powerButtonOnHoldSeconds > 30 ||
+            !Number.isInteger(nextSettings.statusLedBrightnessPercent) ||
+            nextSettings.statusLedBrightnessPercent < 0 ||
+            nextSettings.statusLedBrightnessPercent > 100) {
           return errorResponse("One or more settings are invalid.", 400);
         }
         await saveConfigPart("settings", nextSettings);
@@ -2467,14 +2634,12 @@
 
   const loginForm = gate.querySelector("#chiko-login");
   const emailSubmit = gate.querySelector("#chiko-email-submit");
-  const googleButton = gate.querySelector("#chiko-google-sign-in");
   const toggleAccount = gate.querySelector("#chiko-toggle-account");
   const loginStatus = gate.querySelector("#chiko-login-error");
   let creatingAccount = false;
 
   function setLoginBusy(busy) {
     emailSubmit.disabled = busy;
-    googleButton.disabled = busy;
     toggleAccount.disabled = busy;
   }
 
@@ -2484,10 +2649,6 @@
         return "An account already uses this email with another sign-in method. Sign in using that method.";
       case "auth/email-already-in-use":
         return "An account already uses this email. Sign in instead.";
-      case "auth/popup-closed-by-user":
-        return "Google sign-in was cancelled.";
-      case "auth/popup-blocked":
-        return "Your browser blocked the Google sign-in window. Allow pop-ups and try again.";
       case "auth/operation-not-allowed":
         return "This sign-in method is not enabled. Contact the site administrator.";
       case "auth/unauthorized-domain":
@@ -2538,18 +2699,6 @@
       } else {
         await auth.signInWithEmailAndPassword(form.get("email"), form.get("password"));
       }
-      window.location.reload();
-    } catch (error) {
-      loginStatus.textContent = loginError(error);
-      setLoginBusy(false);
-    }
-  });
-
-  googleButton.addEventListener("click", async () => {
-    setLoginBusy(true);
-    loginStatus.textContent = "Opening Google sign-in...";
-    try {
-      await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
       window.location.reload();
     } catch (error) {
       loginStatus.textContent = loginError(error);

@@ -53,6 +53,7 @@ class FirebaseStreamParser {
 
   void resetEvent() {
     event_[0] = '\0';
+    eventLength_ = 0;
     data_[0] = '\0';
     dataLength_ = 0;
     hasData_ = false;
@@ -60,14 +61,18 @@ class FirebaseStreamParser {
 
  private:
   enum class ChunkState { Size, SizeNewline, Data, DataReturn, DataNewline };
+  enum class LineKind { Unknown, Data, Event };
   static constexpr size_t BUFFER_SIZE = 2048;
   bool chunked_;
   ChunkState chunkState_ = ChunkState::Size;
   char chunkSize_[32] = {};
   size_t chunkSizeLength_ = 0;
   uint32_t chunkRemaining_ = 0;
-  char line_[BUFFER_SIZE] = {};
-  size_t lineLength_ = 0;
+  char field_[7] = {};
+  size_t fieldLength_ = 0;
+  LineKind lineKind_ = LineKind::Unknown;
+  bool lineHasContent_ = false;
+  bool skipValueSpace_ = false;
   char event_[24] = {};
   char data_[BUFFER_SIZE] = {};
   size_t dataLength_ = 0;
@@ -98,40 +103,74 @@ class FirebaseStreamParser {
       skipNewline_ = false;
       if (character == '\n') return Result::Continue;
     }
+    if (character == '\0') return Result::Invalid;
     if (character != '\n' && character != '\r') {
-      if (character == '\0') return Result::Invalid;
-      if (lineLength_ + 1 >= sizeof(line_)) return Result::Invalid;
-      line_[lineLength_++] = character;
+      lineHasContent_ = true;
+      if (lineKind_ == LineKind::Data) {
+        if (skipValueSpace_ && character == ' ') {
+          skipValueSpace_ = false;
+          return Result::Continue;
+        }
+        skipValueSpace_ = false;
+        if (dataLength_ + 1 >= sizeof(data_)) return Result::Invalid;
+        data_[dataLength_++] = character;
+        data_[dataLength_] = '\0';
+        return Result::Continue;
+      }
+      if (lineKind_ == LineKind::Event) {
+        if (skipValueSpace_ && character == ' ') {
+          skipValueSpace_ = false;
+          return Result::Continue;
+        }
+        skipValueSpace_ = false;
+        if (eventLength_ + 1 >= sizeof(event_)) return Result::Invalid;
+        event_[eventLength_++] = character;
+        event_[eventLength_] = '\0';
+        return Result::Continue;
+      }
+      if (character == ':') {
+        field_[fieldLength_] = '\0';
+        if (strcmp(field_, "data") == 0) {
+          lineKind_ = LineKind::Data;
+          if (hasData_) {
+            if (dataLength_ + 1 >= sizeof(data_)) return Result::Invalid;
+            data_[dataLength_++] = '\n';
+            data_[dataLength_] = '\0';
+          }
+          hasData_ = true;
+          skipValueSpace_ = true;
+        } else if (strcmp(field_, "event") == 0) {
+          lineKind_ = LineKind::Event;
+          eventLength_ = 0;
+          event_[0] = '\0';
+          skipValueSpace_ = true;
+        }
+        return Result::Continue;
+      }
+      if (fieldLength_ + 1 < sizeof(field_)) {
+        field_[fieldLength_++] = character;
+      }
       return Result::Continue;
     }
     skipNewline_ = character == '\r';
-    line_[lineLength_] = '\0';
-    lineLength_ = 0;
-    if (line_[0] == '\0') {
+    if (!lineHasContent_) {
       if (hasData_) return Result::Event;
       resetEvent();
       return Result::Continue;
     }
-
-    if (strncmp(line_, "event:", 6) == 0) {
-      const char* value = line_ + 6;
-      if (*value == ' ') ++value;
-      if (strlen(value) >= sizeof(event_)) return Result::Invalid;
-      strcpy(event_, value);
-    } else if (strncmp(line_, "data:", 5) == 0) {
-      const char* value = line_ + 5;
-      if (*value == ' ') ++value;
-      const size_t length = strlen(value);
-      if (dataLength_ + length + (hasData_ ? 1 : 0) >= sizeof(data_)) {
-        return Result::Invalid;
-      }
-      if (hasData_) data_[dataLength_++] = '\n';
-      memcpy(data_ + dataLength_, value, length + 1);
-      dataLength_ += length;
-      hasData_ = true;
-    }
+    resetLine();
     return Result::Continue;
   }
+
+  void resetLine() {
+    fieldLength_ = 0;
+    field_[0] = '\0';
+    lineKind_ = LineKind::Unknown;
+    lineHasContent_ = false;
+    skipValueSpace_ = false;
+  }
+
+  size_t eventLength_ = 0;
 };
 
 #endif
