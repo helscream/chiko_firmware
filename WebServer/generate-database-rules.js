@@ -28,11 +28,13 @@ const noActionBindings = [
   ...Array.from({length: 3}, (_, i) => `(${itemRobot}.child('config/playground/buttons/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/buttons/${i}/actionName').val() !== data.child('name').val())`),
   ...Array.from({length: 4}, (_, i) => `(${itemRobot}.child('config/playground/dpadBindings/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/dpadBindings/${i}/actionName').val() !== data.child('name').val())`),
   ...Array.from({length: 6}, (_, i) => `(${itemRobot}.child('config/playground/doubleTapBindings/${i}/type').val() !== 1 || ${itemRobot}.child('config/playground/doubleTapBindings/${i}/target').val() !== data.child('name').val())`),
+  ...Array.from({length: 8}, (_, i) => `(${itemRobot}.child('config/settings/alarms/${i}/enabled').val() !== true || ${itemRobot}.child('config/settings/alarms/${i}/type').val() !== 'action' || ${itemRobot}.child('config/settings/alarms/${i}/target').val() !== data.child('name').val())`),
 ].join(" && ");
 const noPlaygroundReferences = [
   ...Array.from({length: 3}, (_, i) => `(${itemRobot}.child('config/playground/buttons/${i}/type').val() !== 3 || ${itemRobot}.child('config/playground/buttons/${i}/actName').val() !== data.child('name').val())`),
   ...Array.from({length: 4}, (_, i) => `(${itemRobot}.child('config/playground/dpadBindings/${i}/type').val() !== 3 || ${itemRobot}.child('config/playground/dpadBindings/${i}/actionName').val() !== data.child('name').val())`),
   ...Array.from({length: 6}, (_, i) => `(${itemRobot}.child('config/playground/doubleTapBindings/${i}/type').val() !== 2 || ${itemRobot}.child('config/playground/doubleTapBindings/${i}/target').val() !== data.child('name').val())`),
+  ...Array.from({length: 8}, (_, i) => `(${itemRobot}.child('config/settings/alarms/${i}/enabled').val() !== true || ${itemRobot}.child('config/settings/alarms/${i}/type').val() !== 'act' || ${itemRobot}.child('config/settings/alarms/${i}/target').val() !== data.child('name').val())`),
 ].join(" && ");
 const action = {
   ".write": `${itemWrite} && (newData.exists() || (${noActReferences} && ${noActionBindings}))`,
@@ -108,6 +110,18 @@ const settings = [
   "newData.child('statusLedActivityEnabled').isBoolean()",
   ...[0, 1, 2, 3].map((n) => number(`jointMaxAngles/${n}`, 0, 90)),
 ].join(" && ");
+const alarmConfig = "newData.parent().parent().parent()";
+const alarmTargetExists = (collection) => `(${Array.from({length: 6}, (_, i) =>
+  `${alarmConfig}.child('${collection}/${i}/name').val() === newData.child('target').val()`).join(" || ")})`;
+const alarmEntryValidation = `newData.hasChildren(['enabled','time','type','target','runCount','days']) && newData.child('enabled').isBoolean() && newData.child('time').isString() && newData.child('time').val().matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/) && newData.child('type').isString() && (newData.child('type').val() === 'action' || newData.child('type').val() === 'act') && newData.child('target').isString() && newData.child('target').val().length <= 24 && newData.child('target').val().matches(/^[A-Za-z0-9 _-]*$/) && ${number("runCount", 1, 5)} && ${number("days", 1, 127)} && (newData.child('enabled').val() !== true || (newData.child('type').val() === 'action' && ${alarmTargetExists("actions")}) || (newData.child('type').val() === 'act' && ${alarmTargetExists("acts")}))`;
+const alarmSettings = {
+  ".validate": "!newData.child('8').exists()",
+  "$n": {".validate": "$n.matches(/^[0-7]$/) && " + alarmEntryValidation},
+};
+const settingsRules = {
+  ".validate": settings,
+  alarms: alarmSettings,
+};
 const playgroundConfig = "newData.parent().parent().parent()";
 const namedTarget = (collection, property) => `(${[0, 1, 2, 3, 4, 5].map((n) =>
   `${playgroundConfig}.child('${collection}/${n}/name').val() === newData.child('${property}').val()`).join(" || ")})`;
@@ -268,7 +282,7 @@ const rules = {rules: {
     members: {".read": admin, "$uid": {".read": "auth != null && auth.uid === $uid", ".write": `${admin} && $uid !== auth.uid && $uid !== ${robot}.child('ownerUid').val() && data.exists()`, ".validate": "newData.child('email').val() === data.child('email').val() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member')"}},
     config: {".read": read, ".write": `${device} && !data.exists()`,
       collectionsVersion: {".write": `${admin} && newData.val() === 1 && ${robot}.child('state').child('collectionsVersion').val() === 1`},
-      settings: {".write": admin, ".validate": settings},
+      settings: {".write": admin, ...settingsRules},
       playground: {buttons, dpadBindings: bindings, doubleTapBindings},
       actions: {".validate": uniqueItems(true), "$slot": action}, acts: {".validate": uniqueItems(false), "$slot": act},
     },

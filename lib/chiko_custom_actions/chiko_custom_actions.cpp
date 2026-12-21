@@ -12,12 +12,12 @@
 namespace {
 
 const char LOG_TAG[] = "CUSTOM_ACTIONS";
-const uint8_t CUSTOM_ACTIONS_VERSION = 3;
+const uint8_t CUSTOM_ACTIONS_VERSION = 4;
 const uint8_t LEGACY_SMOOTH_CUSTOM_ACTIONS_VERSION = 2;
 const uint8_t LEGACY_CUSTOM_ACTIONS_VERSION = 1;
 const char CUSTOM_ACTIONS_NAMESPACE[] = "chiko_actions";
 const char CUSTOM_ACTIONS_KEY[] = "actions";
-const uint8_t CUSTOM_ACTS_VERSION = 2;
+const uint8_t CUSTOM_ACTS_VERSION = 3;
 const uint8_t LEGACY_CUSTOM_ACTS_VERSION = 1;
 const char CUSTOM_ACTS_NAMESPACE[] = "chiko_acts";
 const char CUSTOM_ACTS_KEY[] = "acts";
@@ -169,6 +169,10 @@ bool isValidRoutine(const CustomActionRoutine& routine) {
       }
     } else if (command.type == CUSTOM_ACTION_PAINTED_FACE_COMMAND) {
       if (command.target >= PAINTED_FACE_SLOTS || command.blocking != 0) {
+        return false;
+      }
+    } else if (command.type == CUSTOM_ACTION_DELAY_COMMAND) {
+      if (command.delayMilliseconds > 3600000 || command.blocking != 0) {
         return false;
       }
     } else {
@@ -446,7 +450,8 @@ bool isValidCustomActCollection(const CustomActCollection& acts) {
       if (!isValidName(step.actionName) ||
           step.loopCount > CUSTOM_ACT_MAX_LOOP_COUNT || step.runEnter > 1 ||
           step.runExit > 1 || step.faceSlot < -1 ||
-          step.faceSlot >= PAINTED_FACE_SLOTS) {
+          step.faceSlot >= PAINTED_FACE_SLOTS ||
+          step.delayMilliseconds > 3600000) {
         return false;
       }
     }

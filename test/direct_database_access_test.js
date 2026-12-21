@@ -136,7 +136,9 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     powerButtonStopEnabled: true, powerButtonSleepEnabled: true,
     powerButtonOffHoldSeconds: 3, powerButtonOnHoldSeconds: 1,
     statusLedEnabled: true, statusLedBrightnessPercent: 70,
-    statusLedActivityEnabled: true};
+    statusLedActivityEnabled: true,
+    alarms: [{enabled: true, time: "07:30", type: "action",
+      target: "Old", runCount: 3, days: 62}]};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", updatedSettings)).status, 200);
   const newSettings = {...updatedSettings, robotName: "Chiko 2", servoIdleSeconds: 30};
   assert.equal((await request(`${p}/config/settings`, owner, "PUT", newSettings)).status, 200);
@@ -147,6 +149,10 @@ test("direct rules enforce invitations, ownership, and atomic face revisions", {
     {powerButtonOffHoldSeconds: 0}, {powerButtonOnHoldSeconds: 31},
     {statusLedBrightnessPercent: -1}, {statusLedBrightnessPercent: 101},
     {statusLedEnabled: 1},
+    {alarms: [{...updatedSettings.alarms[0], days: 0}]},
+    {alarms: [{...updatedSettings.alarms[0], runCount: 6}]},
+    {alarms: [{...updatedSettings.alarms[0], target: "Missing"}]},
+    {alarms: Array(9).fill(updatedSettings.alarms[0])},
   ]) {
     assert.equal((await request(`${p}/config/settings`, owner, "PUT",
       {...newSettings, ...invalid})).status, 401);

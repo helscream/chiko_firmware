@@ -48,9 +48,30 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 .settings-hint{width:min(100%,420px);margin:12px auto 0;font-size:.86rem}
 .playground-controls [hidden]{display:none}
 .playground-controls .status:empty{display:none}
+.playground-control-column{min-width:0}
+.playground-automation{margin-top:24px}
+.automation-heading{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
+.automation-heading [data-ui-icon]{display:inline-flex;width:22px;height:22px;color:var(--primary)}
+.automation-heading svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.automation-heading h2{margin:0;font-size:1.12rem}
+.automation-heading p{margin:3px 0 0;font-size:.84rem}
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
 .custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
+body main .gesture-card.custom{margin-top:16px;padding:0;overflow:hidden}
+.gesture-summary{display:flex;align-items:center;gap:10px;padding:16px 18px;cursor:pointer;list-style:none}
+.gesture-summary::-webkit-details-marker{display:none}
+.gesture-summary::marker{content:""}
+.gesture-summary [data-ui-icon]{display:inline-flex;width:20px;height:20px;color:var(--primary)}
+.gesture-summary svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.gesture-summary strong{flex:1}
+.gesture-summary::after{content:"";width:9px;height:9px;border-right:2px solid currentColor;
+border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s ease}
+.gesture-card[open] .gesture-summary{border-bottom:1px solid var(--border-subtle)}
+.gesture-card[open] .gesture-summary::after{transform:rotate(225deg)}
+.gesture-content{padding:14px 18px 18px}
+.gesture-content>p{margin:0 0 14px}
+.gesture-form{margin:0}
 .gesture-grid{display:grid;grid-template-columns:1fr;gap:8px}
 .gesture-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(160px,1.2fr);
 align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border-subtle);
@@ -65,6 +86,58 @@ margin-top:12px;padding:8px 16px;border-radius:12px;font-size:.9rem}
 .gesture-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
 .gesture-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
 .gesture-status:empty{display:none}
+.custom.alarm-card{overflow:hidden;background:linear-gradient(135deg,var(--surface),rgba(70,160,180,.1))}
+.alarm-heading{display:flex;align-items:center;gap:12px}
+.alarm-heading h2{margin:0}
+.alarm-mark{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:14px;
+background:rgba(70,160,180,.16);color:var(--primary)}
+.alarm-mark svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.alarm-card>p{margin:8px 0 16px}
+.alarm-entry{margin:14px 0;padding:14px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg)}
+.alarm-entry-heading{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.alarm-entry-heading strong{flex:1}
+.alarm-entry-heading label{display:flex;align-items:center;gap:7px;font-size:.84rem;font-weight:650}
+.alarm-entry-heading input{width:18px;height:18px;accent-color:var(--primary)}
+.alarm-delete{width:38px;height:38px;min-height:38px;padding:8px;border:1px solid var(--border);
+border-radius:10px;background:var(--control);color:var(--text)}
+.alarm-delete svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-entry-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.alarm-entry-fields label{display:grid;gap:5px;min-width:0;color:var(--muted);font-size:.82rem}
+.alarm-entry-fields input,.alarm-entry-fields select{display:block;width:100%;min-width:0;max-width:100%;
+min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;
+background:var(--surface);color:var(--text);font:inherit}
+.alarm-entry-fields input[type="time"]{-webkit-appearance:none;appearance:none;box-sizing:border-box;font-size:16px}
+.alarm-entry-fields input[type="time"]::-webkit-date-and-time-value{min-width:0;min-height:1.5em;margin:0;text-align:left}
+.alarm-entry-fields input[type="time"]::-webkit-calendar-picker-indicator{margin:0;padding:0}
+.alarm-days{grid-column:1/-1}
+.alarm-days-title{display:block;color:var(--muted);font-size:.82rem}
+.alarm-day-options{display:flex;flex-wrap:wrap;gap:7px;margin-top:7px}
+.alarm-day-options button{display:grid;place-items:center;min-width:42px;min-height:42px;padding:8px 10px;
+border:1px solid var(--border-subtle);border-radius:10px;background:var(--surface);color:var(--muted);
+font-size:.76rem;font-weight:600}
+.alarm-day-options button[aria-pressed="true"]{border-color:var(--border);background:var(--control-active);color:var(--text)}
+.alarm-presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.alarm-presets button{min-height:34px;padding:5px 9px;border-radius:9px;font-size:.76rem}
+.alarm-actions{display:flex;gap:8px}
+.alarm-add{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:42px;
+border-radius:12px;background:var(--control);font-size:.9rem}
+.alarm-add svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-status-pill{margin-left:auto;padding:5px 10px;border:1px solid var(--border-subtle);
+border-radius:999px;color:var(--muted);font-size:.76rem;font-weight:650}
+.alarm-status-pill.enabled{color:var(--intent-proceed);border-color:var(--intent-proceed)}
+.alarm-save{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;
+margin-top:14px;border-radius:12px;background:var(--intent-proceed);border-color:var(--intent-proceed);
+color:#fff;font-size:.95rem}
+.alarm-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
+.alarm-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-status{margin:8px 0 0;text-align:center;font-size:.84rem}
+.alarm-status:empty{display:none}
+.alarm-sync-status{display:flex;align-items:center;gap:7px;margin:9px 0 0;color:var(--muted);font-size:.8rem}
+.alarm-sync-status::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:currentColor}
+.alarm-sync-status[data-sync-state="synchronized"]{color:var(--intent-proceed)}
+.alarm-sync-status[data-sync-state="pending"],.alarm-sync-status[data-sync-state="saving"],
+.alarm-sync-status[data-sync-state="unsupported"]{color:var(--warning)}
 .action-tile{min-width:0;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--bg)}
 .action-tile strong{display:block;overflow-wrap:anywhere}
 .action-tile-heading{display:flex;align-items:center;gap:8px}
@@ -81,6 +154,7 @@ border-right-color:transparent;border-radius:50%;animation:playground-spin .7s l
 @keyframes playground-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}}
 @media(max-width:420px){.gesture-row{grid-template-columns:1fr;gap:6px}}
+@media(max-width:600px){.alarm-entry-fields{grid-template-columns:minmax(0,1fr)}.alarm-days{grid-column:auto}}
 .face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
 .face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
 stroke-linecap:round;stroke-linejoin:round}
@@ -92,7 +166,7 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 </style></head><body><main class="playground">
 <h1><span data-ui-icon="play"></span>Playground</h1>
 <p>Run your robot's actions, Acts and faces from one place.</p>
-<div class="playground-layout"><div class="playground-controls">
+<div class="playground-layout"><div class="playground-control-column"><div class="playground-controls">
 <div class="controls-heading"><div><h2><span data-ui-icon="settings"></span>Controls</h2><p>Use the arrows or shortcuts to play.</p></div>
 <button id="editControls" class="icon-button" data-icon="edit" type="button" aria-label="Edit control settings" title="Edit control settings" aria-expanded="false" disabled hidden></button></div>
 <form id="playgroundControlsSettings">
@@ -123,14 +197,33 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 </form><p id="controlSettingsStatus" class="status" role="status"></p>
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
-<form id="gestureAssignmentForm" class="custom">
-<h2>Double-tap assignments</h2>
-<p>Choose what happens when you double-tap each sensor side. Built-in default keeps the robot’s original behavior.</p>
+</div>
+<section class="playground-automation" aria-labelledby="automationHeading">
+<div class="automation-heading"><span data-ui-icon="settings" aria-hidden="true"></span>
+<div><h2 id="automationHeading">Automation</h2><p>Schedules and double-tap behavior</p></div></div>
+<section class="custom alarm-card">
+<div class="alarm-heading"><span class="alarm-mark" data-ui-icon="clock" aria-hidden="true"></span>
+<h2>Daily alarm</h2><span id="alarmStateBadge" class="alarm-status-pill">Loading</span></div>
+<p id="alarmSyncStatus" class="alarm-sync-status" data-sync-state="checking" role="status">Checking alarm sync…</p>
+<p>Schedule up to 8 alarms using the robot's local time. Each can run a saved Action or Act 1–5 times, then wait 15 seconds for a double-tap to dismiss it.</p>
+<form id="playgroundAlarmForm"><div id="playgroundAlarmList"></div>
+<div class="alarm-actions"><button id="addPlaygroundAlarm" class="alarm-add" type="button">
+<span data-ui-icon="add" aria-hidden="true"></span>Add alarm</button></div>
+<button id="savePlaygroundAlarm" class="alarm-save" type="submit" disabled>
+<span data-ui-icon="save" aria-hidden="true"></span>Save alarms</button>
+<p id="alarmStatus" class="alarm-status" role="status">Loading alarm settings…</p>
+</form></section>
+<details class="custom gesture-card">
+<summary class="gesture-summary"><span data-ui-icon="settings" aria-hidden="true"></span>
+<strong>Double-tap assignments</strong></summary>
+<div class="gesture-content"><p>Choose what happens when you double-tap each sensor side. Built-in default keeps the robot’s original behavior.</p>
+<form id="gestureAssignmentForm" class="gesture-form">
 <div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
 <button id="saveGestureAssignments" class="gesture-save" type="submit" disabled>
 <span data-ui-icon="save" aria-hidden="true"></span>Save assignments</button>
 <p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
-</form>
+</form></div></details>
+</section>
 </div><div class="playground-library">
 <section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
 <p>Play an action; select its button again to stop it.</p>
@@ -175,6 +268,9 @@ const gestureAssignmentForm=document.getElementById("gestureAssignmentForm");
 const gestureAssignments=document.getElementById("gestureAssignments");
 const gestureAssignmentStatus=document.getElementById("gestureAssignmentStatus");
 const saveGestureAssignments=document.getElementById("saveGestureAssignments");
+const playgroundAlarmForm=document.getElementById("playgroundAlarmForm");
+const playgroundAlarmStatus=document.getElementById("alarmStatus");
+const playgroundAlarmList=document.getElementById("playgroundAlarmList");
 let runningActionIndex=-1;
 let runningActIndex=-1;
 let runningFaceIndex=-1;
@@ -193,6 +289,12 @@ let playgroundActions=[];
 let gestureData=null;
 let gestureBindings=[];
 let gestureAssignmentsReady=false;
+let playgroundAlarmConfig=null;
+let playgroundAlarmDirty=false;
+const alarmWeekdays=0b0111110;
+const alarmWeekends=0b1000001;
+const alarmDays=[["Monday","Mon",2],["Tuesday","Tue",4],["Wednesday","Wed",8],
+  ["Thursday","Thu",16],["Friday","Fri",32],["Saturday","Sat",64],["Sunday","Sun",1]];
 let playgroundActs=[];
 let playgroundFaces=[];
 const facePlayback=new window.ChikoEditorPlayback();
@@ -1092,6 +1194,217 @@ async function runPlaygroundFace(slot){
   updatePlaygroundFaceButtons();
   await loadPlaygroundFaces();
 }
+function updatePlaygroundAlarmSyncStatus(){
+  const status=document.getElementById("alarmSyncStatus");
+  let state="unavailable",message="Alarm sync status unavailable.";
+  if(playgroundAlarmDirty){
+    state="pending";message="Unsaved changes — save to sync with the robot.";
+  }else if(playgroundAlarmConfig&&!playgroundAlarmConfig.alarmSupported){
+    state="unsupported";message="Update robot firmware to sync alarm settings.";
+  }else if((playgroundAlarmConfig?.alarmSyncStatus||
+    playgroundAlarmConfig?.settingsSync)==="synchronized"){
+    state="synchronized";message="Alarm settings synced with the robot.";
+  }else if((playgroundAlarmConfig?.alarmSyncStatus||
+    playgroundAlarmConfig?.settingsSync)==="pending"){
+    state="pending";message="Waiting for alarm settings to sync with the robot.";
+  }else if((playgroundAlarmConfig?.alarmSyncStatus||
+    playgroundAlarmConfig?.settingsSync)==="unavailable"){
+    message="Robot sync status unavailable.";
+  }
+  status.dataset.syncState=state;status.textContent=message;
+}
+function alarmSyncStatusFromState(alarms,state){
+  const lastSeen=Number(state?.lastSeen||0);
+  if(!lastSeen||Date.now()-lastSeen>=45000)return "unavailable";
+  if(!(state?.alarmVersion>=2))return "unsupported";
+  const current=state.settings?.alarms;
+  if(!Array.isArray(current)||current.length!==alarms.length)return "pending";
+  const synchronized=alarms.every((alarm,index)=>{
+    const applied=current[index];
+    return applied&&applied.enabled===alarm.enabled&&applied.time===alarm.time&&
+      applied.type===alarm.type&&applied.target===alarm.target&&
+      applied.runCount===alarm.runCount&&applied.days===alarm.days;
+  });
+  return synchronized?"synchronized":"pending";
+}
+window.addEventListener("chiko:robot-state",event=>{
+  if(!playgroundAlarmConfig||playgroundAlarmDirty||
+    !Array.isArray(playgroundAlarmConfig.alarms))return;
+  playgroundAlarmConfig.alarmSyncStatus=alarmSyncStatusFromState(
+    playgroundAlarmConfig.alarms,event.detail);
+  updatePlaygroundAlarmSyncStatus();
+  if(playgroundAlarmStatus.textContent.startsWith("Alarm saved.")){
+    const status=playgroundAlarmConfig.alarmSyncStatus;
+    playgroundAlarmStatus.textContent=status==="synchronized"
+      ?"Alarm saved and synchronized with the robot."
+      :status==="unavailable"?"Alarm saved, but robot sync status is unavailable."
+      :status==="unsupported"?"Alarm saved, but update robot firmware to sync it."
+      :"Alarm saved. Waiting for robot synchronization…";
+  }
+});
+window.addEventListener("chiko:robot-state-error",()=>{
+  if(!playgroundAlarmConfig||playgroundAlarmDirty)return;
+  playgroundAlarmConfig.alarmSyncStatus="unavailable";
+  updatePlaygroundAlarmSyncStatus();
+  if(playgroundAlarmStatus.textContent.startsWith("Alarm saved."))
+    playgroundAlarmStatus.textContent="Alarm saved, but robot sync status is unavailable.";
+});
+function markPlaygroundAlarmDirty(){
+  playgroundAlarmDirty=true;updatePlaygroundAlarmSyncStatus();
+}
+function collectPlaygroundAlarms(){
+  return [...playgroundAlarmList.querySelectorAll(".alarm-entry")].map(row=>{
+    const targetValue=row.querySelector('[data-alarm-field="target"]').value;
+    const splitAt=targetValue.indexOf(":");
+    const days=[...row.querySelectorAll("[data-alarm-day]")].reduce((mask,day)=>
+      day.getAttribute("aria-pressed")==="true"?mask|Number(day.dataset.alarmDay):mask,0);
+    return {
+      enabled:row.querySelector('[data-alarm-field="enabled"]').checked,
+      time:row.querySelector('[data-alarm-field="time"]').value,
+      type:splitAt<0?"action":targetValue.slice(0,splitAt),
+      target:splitAt<0?"":targetValue.slice(splitAt+1),
+      runCount:Number(row.querySelector('[data-alarm-field="runCount"]').value),days,
+    };
+  });
+}
+function makeAlarmField(labelText,control){
+  const label=document.createElement("label");
+  label.append(document.createTextNode(labelText),control);return label;
+}
+function makeAlarmControl(type,value,field){
+  const control=document.createElement(type);control.dataset.alarmField=field;
+  if(type==="input")control.type=field==="time"?"time":"number";
+  control.value=String(value);
+  if(field==="runCount"){control.min="1";control.max="5";control.step="1";}
+  return control;
+}
+function renderPlaygroundAlarm(alarms){
+  const editable=Boolean(playgroundAlarmConfig?.isAdmin&&playgroundAlarmConfig?.alarmSupported);
+  const actions=playgroundAlarmConfig?.actions||[],acts=playgroundAlarmConfig?.acts||[];
+  playgroundAlarmList.replaceChildren();
+  alarms.forEach((alarm,index)=>{
+    const row=document.createElement("section");row.className="alarm-entry";
+    const heading=document.createElement("div");heading.className="alarm-entry-heading";
+    const title=document.createElement("strong");title.textContent="Alarm "+(index+1);
+    const enabledLabel=document.createElement("label"),enabled=document.createElement("input");
+    enabled.type="checkbox";enabled.dataset.alarmField="enabled";
+    enabled.checked=Boolean(alarm.enabled);enabled.disabled=!editable;
+    enabledLabel.append(enabled,document.createTextNode("Enabled"));
+    const remove=document.createElement("button");remove.type="button";remove.className="alarm-delete";
+    remove.setAttribute("aria-label","Remove alarm "+(index+1));remove.title="Remove alarm";
+    remove.innerHTML=window.ChikoIcons.svg("delete");remove.disabled=!editable;
+    remove.addEventListener("click",()=>{
+      const current=collectPlaygroundAlarms();current.splice(index,1);
+      renderPlaygroundAlarm(current);markPlaygroundAlarmDirty();
+    });
+    heading.append(title,enabledLabel,remove);
+    const fields=document.createElement("div");fields.className="alarm-entry-fields";
+    const time=makeAlarmControl("input",alarm.time||"07:00","time");
+    const target=document.createElement("select");target.dataset.alarmField="target";
+    target.add(new Option("Choose a saved item",""));
+    const actionGroup=document.createElement("optgroup");actionGroup.label="Actions";
+    actions.forEach(name=>actionGroup.appendChild(new Option(name,"action:"+name)));
+    if(actionGroup.children.length)target.appendChild(actionGroup);
+    const actGroup=document.createElement("optgroup");actGroup.label="Acts";
+    acts.forEach(name=>actGroup.appendChild(new Option(name,"act:"+name)));
+    if(actGroup.children.length)target.appendChild(actGroup);
+    const selectedTarget=(alarm.type==="act"?"act:":"action:")+(alarm.target||"");
+    if(alarm.target&&![...target.options].some(option=>option.value===selectedTarget))
+      target.add(new Option(alarm.target+" (unavailable)",selectedTarget));
+    target.value=alarm.target?selectedTarget:"";
+    const runCount=makeAlarmControl("input",alarm.runCount||1,"runCount");
+    [time,target,runCount].forEach(control=>control.disabled=!editable);
+    fields.append(makeAlarmField("Alarm time · robot local time",time),
+      makeAlarmField("Action or Act",target),makeAlarmField("Runs (1–5)",runCount));
+    const daysWrap=document.createElement("div");daysWrap.className="alarm-days";
+    const daysTitle=document.createElement("span");daysTitle.className="alarm-days-title";
+    daysTitle.textContent="Repeat on";daysWrap.appendChild(daysTitle);
+    const dayOptions=document.createElement("div");dayOptions.className="alarm-day-options";
+    dayOptions.setAttribute("role","group");dayOptions.setAttribute("aria-label","Repeat on");
+    alarmDays.forEach(([fullName,shortName,bit])=>{
+      const button=document.createElement("button");button.type="button";button.textContent=shortName;
+      button.title=fullName;button.setAttribute("aria-label",fullName);
+      button.setAttribute("aria-pressed",String((Number(alarm.days??alarmWeekdays)&bit)!==0));
+      button.dataset.alarmDay=String(bit);button.disabled=!editable;
+      button.addEventListener("click",()=>{
+        button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true"));
+        markPlaygroundAlarmDirty();
+      });
+      dayOptions.appendChild(button);
+    });
+    const presets=document.createElement("div");presets.className="alarm-presets";
+    [["Weekdays",alarmWeekdays],["Weekends",alarmWeekends],["Every day",127]].forEach(([label,mask])=>{
+      const button=document.createElement("button");button.type="button";
+      button.textContent=label;button.disabled=!editable;
+      button.addEventListener("click",()=>{
+        dayOptions.querySelectorAll("[data-alarm-day]").forEach(day=>
+          day.setAttribute("aria-pressed",String((Number(mask)&Number(day.dataset.alarmDay))!==0)));
+        markPlaygroundAlarmDirty();
+      });
+      presets.appendChild(button);
+    });
+    daysWrap.append(dayOptions,presets);fields.appendChild(daysWrap);
+    row.append(heading,fields);playgroundAlarmList.appendChild(row);
+  });
+  const enabledCount=alarms.filter(alarm=>alarm.enabled).length;
+  const badge=document.getElementById("alarmStateBadge");
+  badge.textContent=alarms.length?enabledCount+" of "+alarms.length+" enabled":"No alarms";
+  badge.classList.toggle("enabled",enabledCount>0);
+  document.getElementById("addPlaygroundAlarm").disabled=!editable||alarms.length>=8;
+  document.getElementById("savePlaygroundAlarm").disabled=!editable;
+}
+async function loadPlaygroundAlarm(){
+  try{
+    const response=await fetch("/api/playground/alarm",{cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    playgroundAlarmConfig=result;playgroundAlarmDirty=false;
+    if(!Array.isArray(result.alarms))throw new Error("The robot returned an invalid alarm list.");
+    renderPlaygroundAlarm(result.alarms);updatePlaygroundAlarmSyncStatus();
+    if(!result.isAdmin)playgroundAlarmStatus.textContent="Only admins can change the daily alarm.";
+    else if(!result.alarmSupported)playgroundAlarmStatus.textContent="Update the robot firmware to configure alarms.";
+    else playgroundAlarmStatus.textContent=result.alarmSyncStatus==="synchronized"
+      ?"Alarm settings synchronized with the robot.":"Alarm settings loaded.";
+    return true;
+  }catch(error){
+    playgroundAlarmConfig=null;playgroundAlarmDirty=false;
+    renderPlaygroundAlarm([]);updatePlaygroundAlarmSyncStatus();
+    playgroundAlarmStatus.textContent="Unable to load alarm settings: "+error.message;
+    return false;
+  }
+}
+document.getElementById("addPlaygroundAlarm").addEventListener("click",()=>{
+  const alarms=collectPlaygroundAlarms();if(alarms.length>=8)return;
+  alarms.push({enabled:false,time:"07:00",type:"action",target:"",runCount:1,days:alarmWeekdays});
+  renderPlaygroundAlarm(alarms);markPlaygroundAlarmDirty();
+});
+playgroundAlarmForm.addEventListener("input",markPlaygroundAlarmDirty);
+playgroundAlarmForm.addEventListener("change",markPlaygroundAlarmDirty);
+playgroundAlarmForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!playgroundAlarmConfig?.isAdmin||!playgroundAlarmConfig?.alarmSupported)return;
+  const saveButton=document.getElementById("savePlaygroundAlarm");
+  saveButton.disabled=true;playgroundAlarmForm.inert=true;
+  playgroundAlarmStatus.textContent="Saving alarm…";
+  const syncStatus=document.getElementById("alarmSyncStatus");
+  syncStatus.dataset.syncState="saving";syncStatus.textContent="Saving alarm settings…";
+  try{
+    const body=new URLSearchParams({alarms:JSON.stringify(collectPlaygroundAlarms())});
+    const response=await fetch("/api/playground/alarm",{method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},body});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
+    if(!await loadPlaygroundAlarm()){
+      playgroundAlarmStatus.textContent="Alarm saved, but updated settings could not be reloaded.";
+      return;
+    }
+    playgroundAlarmStatus.textContent=playgroundAlarmConfig.alarmSyncStatus==="synchronized"
+      ?"Alarm saved and synchronized with the robot."
+      :"Alarm saved. Waiting for robot synchronization…";
+  }catch(error){playgroundAlarmStatus.textContent="Alarm was not saved: "+error.message;}
+  finally{playgroundAlarmForm.inert=false;}
+});
+loadPlaygroundAlarm();
 loadPlaygroundFaces();
 setInterval(loadPlaygroundFaces,5000);
 loadPlaygroundActions();
