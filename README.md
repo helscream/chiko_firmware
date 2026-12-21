@@ -195,7 +195,11 @@ reinstall or downgrade, with beta builds available by opt-in. OTA requires a
 robot already running compatible firmware and a dual-app partition layout;
 older robots need a one-time wired flash. Keep the robot powered on and
 connected during installation. A newly installed image that fails to boot may
-require wired recovery.
+require wired recovery. OTA uses the shared secure client, but currently
+disables certificate validation for its two requests because Firebase Hosting's
+chain is rejected by the ESP verifier. This does not disable certificate
+validation for other Firebase traffic; see the OTA security warning in
+[`WebServer/README.md`](WebServer/README.md#ota-firmware-updates).
 
 ## Contributing
 Contributions are welcome! Please fork the repo and submit a merge request.

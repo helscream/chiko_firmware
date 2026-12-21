@@ -1716,6 +1716,10 @@ void FirebaseTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
+    if (runChikoFirmwareUpdateIfPending()) {
+      firmwareUpdateWasActive = true;
+      continue;
+    }
     // Keep the OTA HTTPS stream as the only TLS client while it owns the heap.
     if (isChikoFirmwareUpdateActive()) {
       firmwareUpdateWasActive = true;

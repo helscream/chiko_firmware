@@ -225,8 +225,11 @@ test("firmware catalog rejects an invalid version manifest", async () => {
 test("OTA reserves the flash buffer before opening its TLS download", () => {
   const ota = fs.readFileSync(
     path.join(__dirname, "..", "lib", "chiko_ota", "chiko_ota.cpp"), "utf8");
+  assert.equal((ota.match(/configureOtaTls\(client\);/g) || []).length, 2);
+  assert.match(ota, /void configureOtaTls\(ChikoSecureClient& client\)\s*\{[\s\S]*?client\.setInsecure\(\);/);
+  assert.doesNotMatch(ota, /xTaskCreatePinnedToCore\(\s*firmwareUpdateTask/);
   const downloadStart = ota.indexOf("bool downloadAndInstall(");
-  const downloadEnd = ota.indexOf("\nvoid firmwareUpdateTask(", downloadStart);
+  const downloadEnd = ota.indexOf("\nvoid runFirmwareUpdate(", downloadStart);
   const download = ota.slice(downloadStart, downloadEnd);
   assert.ok(download.indexOf("Update.begin(imageSize, U_FLASH)") <
     download.indexOf("ChikoSecureClient client"));
@@ -237,7 +240,13 @@ test("OTA reserves the flash buffer before opening its TLS download", () => {
 
   const firebase = fs.readFileSync(
     path.join(__dirname, "..", "lib", "chiko_firebase", "chiko_firebase.cpp"), "utf8");
+  const secureClientStart = firebase.indexOf("ChikoSecureClient::ChikoSecureClient()");
+  const secureClientEnd = firebase.indexOf("\nvoid ChikoSecureClient::stop()", secureClientStart);
+  const secureClientConstructor = firebase.slice(secureClientStart, secureClientEnd);
+  assert.match(secureClientConstructor, /attach_ssl_certificate_bundle/);
+  assert.doesNotMatch(secureClientConstructor, /setInsecure\s*\(/);
   const taskStart = firebase.indexOf("void FirebaseTask(void*)");
+  assert.equal((firebase.match(/runChikoFirmwareUpdateIfPending\(\)/g) || []).length, 1);
   const activeStart = firebase.indexOf("if (isChikoFirmwareUpdateActive())", taskStart);
   const activeEnd = firebase.indexOf("if (!isChikoFirebaseTlsTimeValid())", activeStart);
   assert.ok(activeStart >= 0 && activeEnd > activeStart);

@@ -412,6 +412,33 @@ update first. Historical-version installs require firmware that supports the
 versioned OTA manifest path; older OTA firmware can still install the latest
 published version. Serial logs report OTA download throughput and free heap
 every ten seconds to help distinguish Wi-Fi/TLS delays from flash-write issues.
+OTA uses the shared `ChikoSecureClient`, but certificate validation is
+deliberately disabled on the manifest and firmware-download client instances.
+The Firebase Hosting chain fails ESP certificate validation with an
+unacceptable-signature-hash error, including when tested with the WR3
+intermediate. This is scoped to OTA; Firebase authentication, commands, and
+other traffic continue to use certificate validation. TLS still encrypts the
+connection, but the robot cannot authenticate the server.
+
+**Security warning:** the manifest SHA-256 check detects a binary that differs
+from the manifest, but it does not authenticate the manifest. A network attacker
+able to intercept OTA traffic can replace both and install arbitrary firmware.
+Only update over a trusted network; do not use this workaround on public or
+otherwise untrusted Wi-Fi. The OTA manifest is not digitally signed.
+
+Requirements for an update to work remain: the robot must be connected to
+Wi-Fi, have synchronized system time, receive a valid manifest and matching
+firmware file, and have a compatible OTA partition. The manifest size and
+SHA-256 must match the binary, and each image must fit the 0x330000-byte OTA
+slot in the current 8 MB dual-app layout. A larger image requires more flash
+capacity and a compatible dual-app partition table.
+
+Reconsider this choice when Firebase serves a chain accepted by the ESP
+certificate bundle, when OTA moves to a compatible HTTPS host, or before using
+OTA on untrusted networks. Restore certificate validation when the chain is
+fixed. Alternatively, add signed-manifest verification with a protected
+publisher key before considering untrusted networks; the current SHA-256 check
+alone is not authentication.
 
 Each successful `chiko_main` build publishes a versioned image, immutable
 version manifest, rolling channel catalog, and latest-version legacy manifest
