@@ -361,6 +361,8 @@
       stateError = publicError(error, "Check your connection and try again.");
       accountBar.querySelector("#chiko-status-message").textContent = `Unable to load robot status: ${stateError}`;
       renderRobotStatus();
+      window.dispatchEvent(new window.CustomEvent("chiko:robot-state-error",
+        {detail: stateError}));
     });
   }
 
@@ -439,6 +441,35 @@
     };
   }
 
+  function getConfiguredAlarms(settings) {
+    if (Array.isArray(settings.alarms)) return settings.alarms;
+    const alarmTime = settings.alarmTime || "07:00";
+    const runCount = settings.alarmRunCount ?? 1;
+    if (settings.alarmEnabled || settings.alarmTarget ||
+        alarmTime !== "07:00" || runCount !== 1 || settings.alarmType === "act") {
+      return [{
+        enabled: Boolean(settings.alarmEnabled),
+        time: alarmTime,
+        type: settings.alarmType === "act" ? "act" : "action",
+        target: settings.alarmTarget || "",
+        runCount,
+        days: 127,
+      }];
+    }
+    return [];
+  }
+
+  function configuredAlarmsMatch(current, desired) {
+    if (!Array.isArray(current) || current.length !== desired.length) return false;
+    return desired.every((alarm, index) => {
+      const applied = current[index];
+      return applied && applied.enabled === alarm.enabled &&
+        applied.time === alarm.time && applied.type === alarm.type &&
+        applied.target === alarm.target && applied.runCount === alarm.runCount &&
+        applied.days === alarm.days;
+    });
+  }
+
   function settingsSyncStatus(settings, state) {
     const lastSeen = Number(state.lastSeen || 0);
     if (!lastSeen || Date.now() - lastSeen >= 45000)
@@ -462,12 +493,28 @@
           "statusLedActivityEnabled"].some((field) =>
           current[field] !== settings[field]))
       return "pending";
+    if (state.alarmVersion >= 2 &&
+        !configuredAlarmsMatch(current.alarms || [],
+          getConfiguredAlarms(settings)))
+      return "pending";
     if (!Array.isArray(current.jointMaxAngles) ||
         current.jointMaxAngles.length !== 4 ||
         current.jointMaxAngles.some((angle, index) =>
           angle !== settings.jointMaxAngles[index]))
       return "pending";
     return "synchronized";
+  }
+
+  function alarmSyncStatus(settings, state) {
+    const lastSeen = Number(state.lastSeen || 0);
+    if (!lastSeen || Date.now() - lastSeen >= 45000)
+      return "unavailable";
+    if (!(state.alarmVersion >= 2)) return "unsupported";
+    const current = state.settings;
+    if (!current || typeof current !== "object" ||
+        !Array.isArray(current.alarms)) return "pending";
+    return configuredAlarmsMatch(current.alarms,
+      getConfiguredAlarms(settings)) ? "synchronized" : "pending";
   }
 
   async function getConfig() {
@@ -930,6 +977,13 @@
         }
         return { type: "face", target };
       }
+      if (fields[0] === "d" && fields.length === 2) {
+        const milliseconds = Number(fields[1]);
+        if (!Number.isInteger(milliseconds) || milliseconds < 0 || milliseconds > 3600000) {
+          throw new Error("Invalid delay in action routine.");
+        }
+        return { type: "delay", milliseconds };
+      }
       throw new Error("Invalid action routine command.");
     });
   }
@@ -941,13 +995,17 @@
       const loopCount = Number(fields[1]);
       const runEnter = Number(fields[2]);
       const runExit = Number(fields[3]);
-      const faceSlot = fields.length === 5 && fields[4] !== "" ? Number(fields[4]) : null;
-      if ((fields.length !== 4 && fields.length !== 5) || !fields[0] ||
+      const faceSlot = (fields.length === 5 || fields.length === 6) &&
+        fields[4] !== "" && fields[4] !== "-1" ? Number(fields[4]) : null;
+      const delayMilliseconds = fields.length === 6 ? Number(fields[5]) : 0;
+      if ((fields.length !== 4 && fields.length !== 5 && fields.length !== 6) || !fields[0] ||
           ![loopCount, runEnter, runExit].every(Number.isInteger) ||
           loopCount < 0 || loopCount > 100 ||
           (runEnter !== 0 && runEnter !== 1) ||
           (runExit !== 0 && runExit !== 1) ||
-          (faceSlot !== null && (!Number.isInteger(faceSlot) || faceSlot < 0 || faceSlot >= 6))) {
+          (faceSlot !== null && (!Number.isInteger(faceSlot) || faceSlot < 0 || faceSlot >= 6)) ||
+          !Number.isInteger(delayMilliseconds) ||
+          delayMilliseconds < 0 || delayMilliseconds > 3600000) {
         throw new Error("Invalid Act step.");
       }
       return {
@@ -956,6 +1014,7 @@
         runEnter: runEnter === 1,
         runExit: runExit === 1,
         ...(faceSlot === null ? {} : {faceSlot}),
+        delayMilliseconds,
       };
     });
   }
@@ -1142,6 +1201,12 @@
     if (existingGestureEnabled && name !== existingActionName) {
       throw new Error("Unassign this Action in Playground before renaming it.");
     }
+    if (index >= 0 && name !== existingActionName &&
+        getConfiguredAlarms(getSettings(config)).some((alarm) =>
+          alarm.enabled && alarm.type === "action" &&
+          alarm.target === existingActionName)) {
+      throw new Error("Change the alarm Action before renaming it.");
+    }
     const action = {
       name,
       gestureFace: -1,
@@ -1261,6 +1326,11 @@
       binding.type === 1 && binding.target === actions[index].name)) {
       throw new Error("Unassign this Action from double-tap in Playground before deleting it.");
     }
+    if (getConfiguredAlarms(getSettings(config)).some((alarm) =>
+      alarm.enabled && alarm.type === "action" &&
+      alarm.target === actions[index].name)) {
+      throw new Error("Change or disable the alarm before deleting this Action.");
+    }
     return updateRobotData("deleteAction", {index, expectedName: actions[index].name});
   }
 
@@ -1298,6 +1368,12 @@
           binding.type === 2 && binding.target === acts[index].name)) {
       throw new Error("Unassign this Act in Playground before renaming it.");
     }
+    if (index >= 0 && acts[index].name !== act.name &&
+        getConfiguredAlarms(getSettings(config)).some((alarm) =>
+          alarm.enabled && alarm.type === "act" &&
+          alarm.target === acts[index].name)) {
+      throw new Error("Change the alarm Act before renaming this Act.");
+    }
     return updateRobotData("putAct", {index, expectedName: acts[index]?.name, item: act});
   }
 
@@ -1319,6 +1395,10 @@
     if (getDoubleTapBindings(config).some((binding) =>
       binding.type === 2 && binding.target === acts[index].name)) {
       throw new Error("Unassign this Act from double-tap in Playground before deleting it.");
+    }
+    if (getConfiguredAlarms(getSettings(config)).some((alarm) =>
+      alarm.enabled && alarm.type === "act" && alarm.target === acts[index].name)) {
+      throw new Error("Change or disable the alarm before deleting this Act.");
     }
     return updateRobotData("deleteAct", {index, expectedName: acts[index].name});
   }
@@ -2324,6 +2404,71 @@
         await getButtonRun(index);
         return jsonResponse({ ok: true });
       }
+      if (path === "/api/playground/alarm" && method === "GET") {
+        const access = await getAccess();
+        return jsonResponse({
+          alarms: getConfiguredAlarms(settings),
+          alarmSupported: state.alarmVersion >= 2,
+          isAdmin: access.role === "admin",
+          settingsSync: settingsSyncStatus(settings, state),
+          alarmSyncStatus: alarmSyncStatus(settings, state),
+          actions: (config.actions || []).map((action) => action.name),
+          acts: (config.acts || []).map((act) => act.name),
+        });
+      }
+      if (path === "/api/playground/alarm" && method === "POST") {
+        const access = await getAccess();
+        if (access.role !== "admin")
+          return errorResponse("Administrator access is required.", 403);
+        if (!(state.alarmVersion >= 2))
+          return errorResponse("Update the robot firmware before configuring the alarm.", 409);
+        let alarms;
+        if (typeof form.alarms !== "string" || form.alarms.length > 5000)
+          return errorResponse("Alarm list is missing or too large.", 400);
+        try {
+          alarms = JSON.parse(form.alarms);
+        } catch (_error) {
+          return errorResponse("Alarm list must be valid JSON.", 400);
+        }
+        if (!Array.isArray(alarms) || alarms.length > 8)
+          return errorResponse("You can save up to 8 alarms.", 400);
+        const savedAlarms = [];
+        for (const alarm of alarms) {
+          if (!alarm || typeof alarm !== "object" || Array.isArray(alarm) ||
+              typeof alarm.enabled !== "boolean" ||
+              !/^([01]\d|2[0-3]):[0-5]\d$/.test(alarm.time || "") ||
+              !["action", "act"].includes(alarm.type) ||
+              typeof alarm.target !== "string" || alarm.target.length > 24 ||
+              !Number.isInteger(alarm.runCount) || alarm.runCount < 1 ||
+              alarm.runCount > 5 || !Number.isInteger(alarm.days) ||
+              alarm.days < 1 || alarm.days > 127)
+            return errorResponse("One or more alarm settings are invalid.", 400);
+          const targets = alarm.type === "act" ? config.acts || [] : config.actions || [];
+          if (alarm.enabled &&
+              (!alarm.target || !targets.some((target) => target.name === alarm.target)))
+            return errorResponse("Each enabled alarm must use an existing Action or Act.", 400);
+          savedAlarms.push({
+            enabled: alarm.enabled, time: alarm.time, type: alarm.type,
+            target: alarm.target, runCount: alarm.runCount, days: alarm.days,
+          });
+        }
+        const firstAlarm = savedAlarms[0];
+        const nextSettings = {
+          ...settings,
+          alarms: savedAlarms,
+          alarmEnabled: Boolean(firstAlarm && firstAlarm.enabled),
+          alarmTime: firstAlarm ? firstAlarm.time : "07:00",
+          alarmType: firstAlarm ? firstAlarm.type : "action",
+          alarmTarget: firstAlarm ? firstAlarm.target : "",
+          alarmRunCount: firstAlarm ? firstAlarm.runCount : 1,
+        };
+        await saveConfigPart("settings", nextSettings);
+        return jsonResponse({
+          ok: true,
+          settingsSync: settingsSyncStatus(nextSettings, state),
+          alarmSyncStatus: alarmSyncStatus(nextSettings, state),
+        });
+      }
       if (path === "/api/settings" && method === "GET") {
         const access = await getAccess();
         return jsonResponse({
@@ -2367,6 +2512,7 @@
         const nextSettings = {
           robotName: form.robotName === undefined
             ? (settings.robotName || state.robotName || "CHIKO_AP") : form.robotName,
+          alarms: getConfiguredAlarms(settings),
           servoIdleSeconds: form.servoIdleSeconds === undefined
             ? settings.servoIdleSeconds : Number(form.servoIdleSeconds),
           timezoneOffsetMinutes: Number(form.timezoneOffsetMinutes),

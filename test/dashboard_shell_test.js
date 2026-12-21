@@ -60,13 +60,22 @@ async function main() {
   assert.match(storeMarkup, /id="publish-items"/);
   assert.doesNotMatch(storeMarkup, /Your public name|public-screen-name/);
   assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
+  const playgroundMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "remote.html"), "utf8");
+  assert.match(playgroundMarkup, /id="playgroundAlarmForm"/);
+  assert.match(playgroundMarkup, /Schedule up to 8 alarms/);
+  assert.match(playgroundMarkup, /id="alarmSyncStatus"/);
+  assert.match(playgroundMarkup, /days:alarmWeekdays/);
+  assert.match(playgroundMarkup, /addEventListener\("chiko:robot-state"/);
+  assert.match(playgroundMarkup, /chiko:robot-state-error/);
+  assert.match(playgroundMarkup, /<section class="playground-automation"[\s\S]*<details class="custom gesture-card">/);
+  assert.doesNotMatch(playgroundMarkup.match(/<details class="custom gesture-card"[^>]*>/)[0], /\bopen\b/);
   const refs = new Map();
   const databaseReads = [];
   const state = {
     robotName: "Ada", lastSeen: Date.now(), jointsEnabled: true,
     wifiConnected: true, rssi: -50, batteryAvailable: true,
     batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty",
-    servoIdleVersion: 1, collectionsVersion: 1,
+    servoIdleVersion: 1, collectionsVersion: 1, alarmVersion: 2,
   };
   const values = {
     "users/user/robotIds": { first: true, second: true, revoked: true, pending: true },
@@ -241,6 +250,9 @@ async function main() {
   userMenuButton.handlers.click();
   assert.equal(userMenu.hidden, true);
   assert.equal(latestRobotStateEvent, state);
+  const updatedRobotState = {...state, lastSeen: Date.now()};
+  refs.get("robots/first/state").callback({val: () => updatedRobotState});
+  assert.equal(latestRobotStateEvent, updatedRobotState);
   const storeItems = await window.fetch("/api/store/items");
   assert.equal(storeItems.status, 200);
   assert.deepEqual((await storeItems.json()).items, []);
@@ -340,9 +352,68 @@ async function main() {
   state.settings = structuredClone(savedSettings);
   state.robotName = savedSettings.robotName;
   state.statusLedVersion = 1;
+  values["robots/first/config"].actions = [{name: "Wave"}];
+  values["robots/first/config"].acts = [{name: "Dance"}];
+  let alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal(alarmResponse.status, 200);
+  const alarmConfig = await alarmResponse.json();
+  assert.equal(alarmConfig.alarmSupported, true);
+  assert.equal(alarmConfig.alarmSyncStatus, "synchronized");
+  assert.deepEqual(alarmConfig.alarms, []);
+  const alarmList = [
+    {enabled: true, time: "08:15", type: "action", target: "Wave", runCount: 3, days: 62},
+    {enabled: true, time: "09:30", type: "act", target: "Dance", runCount: 1, days: 65},
+  ];
+  const alarmForm = new URLSearchParams({alarms: JSON.stringify(alarmList)});
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 200);
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "pending");
+  assert.deepEqual(values["robots/first/config/settings"].alarms, alarmList);
+  values["robots/first/config"].settings =
+    structuredClone(values["robots/first/config/settings"]);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], days: 0}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], runCount: 6}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], target: "Missing"}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify(Array(9).fill(alarmList[0])));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  state.alarmVersion = 0;
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "unsupported");
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: new URLSearchParams({alarms: JSON.stringify(alarmList)}),
+  });
+  assert.equal(alarmResponse.status, 409);
+  state.alarmVersion = 2;
+  settingsResponse = await window.fetch("/api/settings", {
+    method: "POST", body: settingsForm,
+  });
+  assert.equal(settingsResponse.status, 200);
+  assert.deepEqual(values["robots/first/config/settings"].alarms, alarmList);
+  state.settings.alarms = structuredClone(alarmList);
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "synchronized");
   assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
     "synchronized");
   state.lastSeen = Date.now() - 60000;
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "unavailable");
   assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
     "unavailable");
   state.lastSeen = Date.now();

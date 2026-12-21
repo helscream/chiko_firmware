@@ -50,6 +50,31 @@ new Actions are disabled until assigned in Playground. The Actions editor can
 expand or collapse all commands and proportionally scale joint-command speeds
 across its routines.
 
+## Shared Firmware Communication and Controls
+
+Cloud-backed firmware features use the shared `lib/chiko_firebase` client,
+initialized by `lib/chikobot/chikobot.cpp`. Add settings handling through its
+configuration callback, export applied values through the shared state
+callback, and call `notifyChikoFirebaseStateChanged()` after runtime state
+changes. The dashboard's shared `WebServer/public/cloud.js` client publishes
+live robot snapshots as `chiko:robot-state` events; Playground features should
+use that event for synchronization feedback instead of creating their own
+Firebase state listeners.
+State callbacks serialize into a `String` and must return failure if their JSON
+document overflows or serialization is incomplete. The shared client sends the
+complete string payload and streams responses with a smaller-reservation
+fallback and geometric growth, so future state/configuration fields are not
+constrained by a hard-coded 4 KB state buffer. Known-length HTTP response
+bodies are limited to 64 KiB to protect the ESP32 heap.
+
+The main loop polls `pollChikoPowerButton()` as the common physical stop
+control. When stop is enabled, a press calls `stopCustomAction()` (the shared
+runner stop for saved Actions and Acts) and stops built-in Chiko actions; a
+configured hold can start the power-off countdown. New motion features should
+use the shared action/Act runner or extend this central stop path rather than
+adding a feature-specific POWER-button handler. The FUNCTION button toggles
+Wi-Fi mode while the Wi-Fi screen is open.
+
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)
 - Windows, macOS, or Linux PC

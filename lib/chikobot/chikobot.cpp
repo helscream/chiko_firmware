@@ -84,6 +84,7 @@ int8_t activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
 bool customActionStarting = false;
 bool customActionStopRequested = false;
 bool customActionResetRequested = false;
+uint8_t activeCustomActionRunCount = 0;
 bool remoteControlStarting = false;
 bool walkingActionStarting = false;
 bool danceActionStarting = false;
@@ -98,6 +99,30 @@ CustomActDefinition activeCustomAct = {};
 CustomActionCollection activeCustomActActions = {};
 bool activeCustomActMode = false;
 bool activeCustomPreviewMode = false;
+enum class AlarmPhase : uint8_t { Idle, Executing, Waiting };
+constexpr uint8_t CHIKO_ALARM_CAPACITY = 8;
+struct ChikoAlarm {
+  bool enabled;
+  uint8_t hour;
+  uint8_t minute;
+  uint8_t runCount;
+  uint8_t type;
+  uint8_t dayMask;
+  char target[CUSTOM_ACTION_NAME_CAPACITY];
+};
+portMUX_TYPE alarmMux = portMUX_INITIALIZER_UNLOCKED;
+ChikoAlarm chikoAlarms[CHIKO_ALARM_CAPACITY] = {};
+uint8_t chikoAlarmCount = 0;
+AlarmPhase alarmPhase = AlarmPhase::Idle;
+int8_t activeAlarmIndex = -1;
+bool alarmDismissRequested = false;
+bool alarmCancelRequested = false;
+bool alarmRunInProgress = false;
+uint8_t alarmCompletedRuns = 0;
+int32_t alarmLastTriggeredDay[CHIKO_ALARM_CAPACITY] = {
+    -1, -1, -1, -1, -1, -1, -1, -1};
+unsigned long alarmWaitStarted = 0;
+unsigned long alarmLastFailureLog = 0;
 SemaphoreHandle_t paintedFaceMutex = nullptr;
 int8_t paintedFaceActive = -1;
 int8_t paintedFacePending = -1;
@@ -125,7 +150,8 @@ void handleLeftDoubleTap(void);
 void handleRightDoubleTap(void);
 void handleFrontDoubleTap(void);
 void handleBackDoubleTap(void);
-bool triggerCustomAction(uint8_t index, int8_t gestureFace = -1);
+bool triggerCustomAction(uint8_t index, int8_t gestureFace = -1,
+                         uint8_t runCount = 0);
 bool triggerCustomAct(uint8_t index, int8_t gestureFace = -1);
 bool previewCustomRoutine(const CustomActionRoutine& routine);
 bool previewCustomAct(const CustomActDefinition& act);
@@ -177,6 +203,167 @@ bool copyFirebaseInteger(JsonVariantConst source, long minimum, long maximum,
   return true;
 }
 
+bool readFirebaseAlarmEntry(JsonObjectConst source, ChikoAlarm* alarm) {
+  if (alarm == nullptr || !source["enabled"].is<bool>() ||
+      !source["time"].is<const char*>() ||
+      !source["type"].is<const char*>() ||
+      !source["target"].is<const char*>() ||
+      !source["runCount"].is<long>() || !source["days"].is<long>()) {
+    return false;
+  }
+  const char* timeText = source["time"].as<const char*>();
+  if (strlen(timeText) != 5 || timeText[2] != ':' ||
+      timeText[0] < '0' || timeText[0] > '9' ||
+      timeText[1] < '0' || timeText[1] > '9' ||
+      timeText[3] < '0' || timeText[3] > '9' ||
+      timeText[4] < '0' || timeText[4] > '9') return false;
+  alarm->hour = static_cast<uint8_t>((timeText[0] - '0') * 10 + timeText[1] - '0');
+  alarm->minute = static_cast<uint8_t>((timeText[3] - '0') * 10 + timeText[4] - '0');
+  if (alarm->hour > 23 || alarm->minute > 59) return false;
+  const char* type = source["type"].as<const char*>();
+  if (strcmp(type, "action") == 0) alarm->type = WIFI_DOUBLE_TAP_ACTION;
+  else if (strcmp(type, "act") == 0) alarm->type = WIFI_DOUBLE_TAP_ACT;
+  else return false;
+  const char* target = source["target"].as<const char*>();
+  const size_t targetLength = strlen(target);
+  if (targetLength >= sizeof(alarm->target) ||
+      (source["enabled"].as<bool>() && targetLength == 0)) return false;
+  memcpy(alarm->target, target, targetLength + 1);
+  const long runCount = source["runCount"].as<long>();
+  const long dayMask = source["days"].as<long>();
+  if (runCount < 1 || runCount > 5 || dayMask < 1 || dayMask > 127) return false;
+  alarm->runCount = static_cast<uint8_t>(runCount);
+  alarm->dayMask = static_cast<uint8_t>(dayMask);
+  alarm->enabled = source["enabled"].as<bool>();
+  return true;
+}
+
+bool readFirebaseAlarms(JsonObjectConst settings,
+                        ChikoAlarm alarms[CHIKO_ALARM_CAPACITY],
+                        uint8_t* alarmCount) {
+  if (alarms == nullptr || alarmCount == nullptr) return false;
+  *alarmCount = 0;
+  if (!settings["alarms"].isNull()) {
+    if (!settings["alarms"].is<JsonArrayConst>()) return false;
+    JsonArrayConst remoteAlarms = settings["alarms"].as<JsonArrayConst>();
+    if (remoteAlarms.size() > CHIKO_ALARM_CAPACITY) return false;
+    for (JsonVariantConst entry : remoteAlarms) {
+      if (!entry.is<JsonObjectConst>() ||
+          !readFirebaseAlarmEntry(entry.as<JsonObjectConst>(),
+                                  &alarms[*alarmCount])) return false;
+      ++*alarmCount;
+    }
+    return true;
+  }
+  const bool legacyProvided = !settings["alarmEnabled"].isNull() ||
+      !settings["alarmTime"].isNull() || !settings["alarmTarget"].isNull() ||
+      !settings["alarmRunCount"].isNull() || !settings["alarmType"].isNull();
+  if (!legacyProvided) {
+    portENTER_CRITICAL(&alarmMux);
+    *alarmCount = chikoAlarmCount;
+    memcpy(alarms, chikoAlarms, sizeof(chikoAlarms));
+    portEXIT_CRITICAL(&alarmMux);
+    return true;
+  }
+  if ((!settings["alarmEnabled"].isNull() &&
+       !settings["alarmEnabled"].is<bool>()) ||
+      (!settings["alarmTime"].isNull() &&
+       !settings["alarmTime"].is<const char*>()) ||
+      (!settings["alarmType"].isNull() &&
+       !settings["alarmType"].is<const char*>()) ||
+      (!settings["alarmTarget"].isNull() &&
+       !settings["alarmTarget"].is<const char*>()) ||
+      (!settings["alarmRunCount"].isNull() &&
+       !settings["alarmRunCount"].is<long>())) return false;
+  JsonDocument legacyDocument;
+  JsonObject legacy = legacyDocument.to<JsonObject>();
+  legacy["enabled"] = settings["alarmEnabled"].isNull()
+      ? false : settings["alarmEnabled"].as<bool>();
+  legacy["time"] = settings["alarmTime"].isNull()
+      ? "07:00" : settings["alarmTime"].as<const char*>();
+  legacy["type"] = settings["alarmType"].isNull()
+      ? "action" : settings["alarmType"].as<const char*>();
+  legacy["target"] = settings["alarmTarget"].isNull()
+      ? "" : settings["alarmTarget"].as<const char*>();
+  legacy["runCount"] = settings["alarmRunCount"].isNull()
+      ? 1 : settings["alarmRunCount"].as<long>();
+  legacy["days"] = 127;
+  if (!readFirebaseAlarmEntry(legacy, &alarms[0])) return false;
+  if (!alarms[0].enabled && alarms[0].target[0] == '\0' &&
+      alarms[0].hour == 7 && alarms[0].minute == 0 &&
+      alarms[0].type == WIFI_DOUBLE_TAP_ACTION && alarms[0].runCount == 1) {
+    return true;
+  }
+  *alarmCount = 1;
+  return true;
+}
+
+void applyChikoAlarms(const ChikoAlarm alarms[CHIKO_ALARM_CAPACITY],
+                      uint8_t alarmCount) {
+  portENTER_CRITICAL(&alarmMux);
+  const bool wasExecuting = alarmPhase == AlarmPhase::Executing;
+  alarmCancelRequested = wasExecuting;
+  memcpy(chikoAlarms, alarms, sizeof(chikoAlarms));
+  chikoAlarmCount = alarmCount;
+  if (!wasExecuting) {
+    activeAlarmIndex = -1;
+    alarmPhase = AlarmPhase::Idle;
+    alarmDismissRequested = false;
+    alarmRunInProgress = false;
+    alarmCompletedRuns = 0;
+  }
+  portEXIT_CRITICAL(&alarmMux);
+}
+
+bool alarmTargetsExist(const ChikoAlarm alarms[CHIKO_ALARM_CAPACITY],
+                       uint8_t alarmCount) {
+  CustomActionCollection actions = {};
+  CustomActCollection acts = {};
+  if (!getCustomActions(&actions) || !getCustomActs(&acts)) return false;
+  for (uint8_t index = 0; index < alarmCount; ++index) {
+    if (!alarms[index].enabled) continue;
+    bool found = false;
+    if (alarms[index].type == WIFI_DOUBLE_TAP_ACTION) {
+      for (uint8_t target = 0; target < actions.count; ++target)
+        found = found || strcmp(actions.actions[target].name,
+                                alarms[index].target) == 0;
+    } else {
+      for (uint8_t target = 0; target < acts.count; ++target)
+        found = found || strcmp(acts.acts[target].name,
+                                alarms[index].target) == 0;
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
+void exportChikoAlarms(JsonObject destination,
+                       const ChikoAlarm alarms[CHIKO_ALARM_CAPACITY],
+                       uint8_t alarmCount) {
+  JsonArray outputAlarms = destination["alarms"].to<JsonArray>();
+  for (uint8_t index = 0; index < alarmCount; ++index) {
+    const ChikoAlarm& alarm = alarms[index];
+    JsonObject entry = outputAlarms.add<JsonObject>();
+    char timeText[6];
+    snprintf(timeText, sizeof(timeText), "%02u:%02u", alarm.hour, alarm.minute);
+    entry["enabled"] = alarm.enabled;
+    entry["time"] = timeText;
+    entry["type"] = alarm.type == WIFI_DOUBLE_TAP_ACT ? "act" : "action";
+    entry["target"] = alarm.target;
+    entry["runCount"] = alarm.runCount;
+    entry["days"] = alarm.dayMask;
+  }
+  ChikoAlarm first = {false, 7, 0, 1, WIFI_DOUBLE_TAP_ACTION, 0x7f, ""};
+  if (alarmCount) first = alarms[0];
+  char timeText[6];
+  snprintf(timeText, sizeof(timeText), "%02u:%02u", first.hour, first.minute);
+  destination["alarmEnabled"] = first.enabled;
+  destination["alarmTime"] = timeText;
+  destination["alarmType"] = first.type == WIFI_DOUBLE_TAP_ACT ? "act" : "action";
+  destination["alarmTarget"] = first.target;
+  destination["alarmRunCount"] = first.runCount;
+}
+
 void exportActionRoutine(JsonArray destination,
                          const CustomActionRoutine& routine) {
   for (uint8_t index = 0; index < routine.commandCount; ++index) {
@@ -185,13 +372,19 @@ void exportActionRoutine(JsonArray destination,
     output["type"] = command.type == CUSTOM_ACTION_JOINT_COMMAND
                          ? "joint"
                          : command.type == CUSTOM_ACTION_EYES_COMMAND
-                               ? "eyes" : "face";
+                               ? "eyes"
+                               : command.type == CUSTOM_ACTION_PAINTED_FACE_COMMAND
+                                     ? "face"
+                                     : "delay";
     output["target"] = command.target;
     output["angle"] = command.angleDegrees;
     output["speed"] = command.speedPercent;
     output["easeIn"] = command.easeInPercent;
     output["easeOut"] = command.easeOutPercent;
     output["blocking"] = command.blocking != 0;
+    if (command.type == CUSTOM_ACTION_DELAY_COMMAND) {
+      output["milliseconds"] = command.delayMilliseconds;
+    }
   }
 }
 
@@ -265,6 +458,12 @@ bool readActionRoutine(JsonVariantConst source,
         return false;
       }
       command.target = static_cast<uint8_t>(parsed);
+    } else if (strcmp(type, "delay") == 0) {
+      command.type = CUSTOM_ACTION_DELAY_COMMAND;
+      if (!copyFirebaseInteger(input["milliseconds"], 0, 3600000, &parsed)) {
+        return false;
+      }
+      command.delayMilliseconds = static_cast<uint32_t>(parsed);
     } else {
       return false;
     }
@@ -297,6 +496,15 @@ bool readActSteps(JsonVariantConst source, CustomActDefinition* act) {
         return false;
       }
       step.faceSlot = static_cast<int8_t>(faceSlot);
+    }
+    step.delayMilliseconds = 0;
+    if (!input["delayMilliseconds"].isNull()) {
+      long delayMilliseconds = 0;
+      if (!copyFirebaseInteger(input["delayMilliseconds"], 0, 3600000,
+                               &delayMilliseconds)) {
+        return false;
+      }
+      step.delayMilliseconds = static_cast<uint32_t>(delayMilliseconds);
     }
     step.loopCount = static_cast<uint8_t>(count);
     step.runEnter = input["runEnter"].as<bool>() ? 1 : 0;
@@ -421,6 +629,19 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
   }
   JsonObjectConst remoteSettings = settingsValue.as<JsonObjectConst>();
   if (applySettings && !remoteSettings.isNull()) {
+    ChikoAlarm nextAlarms[CHIKO_ALARM_CAPACITY] = {};
+    uint8_t nextAlarmCount = 0;
+    const bool alarmSettingsProvided = !remoteSettings["alarms"].isNull() ||
+        !remoteSettings["alarmEnabled"].isNull() ||
+        !remoteSettings["alarmTime"].isNull() ||
+        !remoteSettings["alarmType"].isNull() ||
+        !remoteSettings["alarmTarget"].isNull() ||
+        !remoteSettings["alarmRunCount"].isNull();
+    if (alarmSettingsProvided &&
+        (!readFirebaseAlarms(remoteSettings, nextAlarms, &nextAlarmCount) ||
+         !alarmTargetsExist(nextAlarms, nextAlarmCount))) {
+      return reject("alarm settings are invalid or reference missing content");
+    }
     ChikoSettings settings = {};
     if (!getChikoSettings(&settings)) {
       return reject("could not read current robot settings");
@@ -533,6 +754,8 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
     if (!saveChikoSettings(&settings)) {
       return reject("could not persist robot settings");
     }
+    if (alarmSettingsProvided)
+      applyChikoAlarms(nextAlarms, nextAlarmCount);
     applyJointMotionLimits(settings.maxJointSpeedDegreesPerSecond,
                            settings.jointMaxAngles);
     applySystemClockSettings();
@@ -579,6 +802,9 @@ bool exportFirebaseConfig(String& output) {
       outputStep["runEnter"] = step.runEnter != 0;
       outputStep["runExit"] = step.runExit != 0;
       if (step.faceSlot >= 0) outputStep["faceSlot"] = step.faceSlot;
+      if (step.delayMilliseconds > 0) {
+        outputStep["delayMilliseconds"] = step.delayMilliseconds;
+      }
     }
   }
   JsonObject outputSettings = document["settings"].to<JsonObject>();
@@ -606,6 +832,13 @@ bool exportFirebaseConfig(String& output) {
       settings.statusLedBrightnessPercent;
   outputSettings["statusLedActivityEnabled"] =
       settings.statusLedActivityEnabled != 0;
+  ChikoAlarm alarms[CHIKO_ALARM_CAPACITY] = {};
+  uint8_t alarmCount = 0;
+  portENTER_CRITICAL(&alarmMux);
+  alarmCount = chikoAlarmCount;
+  memcpy(alarms, chikoAlarms, sizeof(chikoAlarms));
+  portEXIT_CRITICAL(&alarmMux);
+  exportChikoAlarms(outputSettings, alarms, alarmCount);
   char playgroundJson[2048] = {};
   JsonDocument playgroundDocument;
   if (!exportWifiPlaygroundConfig(playgroundJson,
@@ -795,7 +1028,7 @@ void completeFirebaseCommand(const char* type) {
 #endif
 
 bool exportFirebaseState(
-    char* output, size_t outputCapacity,
+    String& output,
     const ChikoFirebaseConfigRevisions* appliedRevisions,
     bool configSyncReady) {
   JsonDocument state;
@@ -804,6 +1037,7 @@ bool exportFirebaseState(
   state["otaSupported"] = 1;
   state["otaCatalogSupported"] = 1;
   state["statusLedVersion"] = 1;
+  state["alarmVersion"] = 2;
   ChikoFirmwareUpdateStatus firmwareUpdate = {};
   getChikoFirmwareUpdateStatus(&firmwareUpdate);
   state["firmwareUpdate"]["phase"] = firmwareUpdate.phase;
@@ -897,11 +1131,30 @@ bool exportFirebaseState(
         settings.statusLedBrightnessPercent;
     state["settings"]["statusLedActivityEnabled"] =
         settings.statusLedActivityEnabled != 0;
+    ChikoAlarm alarms[CHIKO_ALARM_CAPACITY] = {};
+    uint8_t alarmCount = 0;
+    portENTER_CRITICAL(&alarmMux);
+    alarmCount = chikoAlarmCount;
+    memcpy(alarms, chikoAlarms, sizeof(chikoAlarms));
+    portEXIT_CRITICAL(&alarmMux);
+    exportChikoAlarms(state["settings"].to<JsonObject>(), alarms, alarmCount);
   }
-  if (measureJson(state) + 1 > outputCapacity) {
+  if (state.overflowed()) {
     return false;
   }
-  serializeJson(state, output, outputCapacity);
+  const size_t expectedLength = measureJson(state);
+  output.clear();
+  if (expectedLength == 0 ||
+      expectedLength > static_cast<size_t>(UINT32_MAX) ||
+      !output.reserve(static_cast<unsigned int>(expectedLength))) {
+    return false;
+  }
+  const size_t serializedLength = serializeJson(state, output);
+  if (serializedLength != expectedLength ||
+      output.length() != expectedLength) {
+    output.clear();
+    return false;
+  }
   return true;
 }
 
@@ -1500,6 +1753,17 @@ bool actionMovesJoints(const CustomActionDefinition& action) {
          routineMovesJoints(action.exitRoutine);
 }
 
+bool delayCustomAction(uint32_t milliseconds, bool checkStopRequest) {
+  while (milliseconds > 0) {
+    if (checkStopRequest && !customActionShouldContinue()) return false;
+    const uint32_t delaySlice =
+        milliseconds > JOINT_UPDATE_RATE ? JOINT_UPDATE_RATE : milliseconds;
+    vTaskDelay(pdMS_TO_TICKS(delaySlice));
+    milliseconds -= delaySlice;
+  }
+  return !checkStopRequest || customActionShouldContinue();
+}
+
 bool executeCustomActionRoutine(const CustomActionRoutine& routine,
                                 bool checkStopRequest) {
   for (uint8_t index = 0; index < routine.commandCount; ++index) {
@@ -1508,6 +1772,11 @@ bool executeCustomActionRoutine(const CustomActionRoutine& routine,
     }
 
     const CustomActionCommand& command = routine.commands[index];
+    if (command.type == CUSTOM_ACTION_DELAY_COMMAND) {
+      if (!delayCustomAction(command.delayMilliseconds, checkStopRequest))
+        return false;
+      continue;
+    }
     if (command.type == CUSTOM_ACTION_EYES_COMMAND) {
       setCustomEyesState(command.target);
       continue;
@@ -1584,6 +1853,9 @@ void executeCustomAct(const CustomActDefinition& act,
     if (interrupted || !customActionShouldContinue()) {
       break;
     }
+    if (step.delayMilliseconds > 0) {
+      if (!delayCustomAction(step.delayMilliseconds, true)) break;
+    }
   }
 }
 
@@ -1597,10 +1869,24 @@ void customActionTask(void*) {
   }
   const bool isAct = activeCustomActMode;
   const bool isPreview = activeCustomPreviewMode;
+  const uint8_t finiteActionRuns = activeCustomActionRunCount;
   if (isAct) {
     executeCustomAct(activeCustomAct, activeCustomActActions);
   } else if (isPreview) {
     executeCustomActionRoutine(activeCustomAction.enterRoutine, true);
+  } else if (finiteActionRuns > 0) {
+    for (uint8_t run = 0; run < finiteActionRuns &&
+                          customActionShouldContinue(); ++run) {
+      bool succeeded =
+          executeCustomActionRoutine(activeCustomAction.enterRoutine, true);
+      if (succeeded && customActionShouldContinue()) {
+        succeeded =
+            executeCustomActionRoutine(activeCustomAction.loopRoutine, true);
+        vTaskDelay(pdMS_TO_TICKS(JOINT_UPDATE_RATE));
+      }
+      executeCustomActionRoutine(activeCustomAction.exitRoutine, false);
+      if (!succeeded) break;
+    }
   } else {
     bool routineSucceeded = executeCustomActionRoutine(activeCustomAction.enterRoutine, true);
     while (routineSucceeded && customActionShouldContinue()) {
@@ -1629,6 +1915,7 @@ void customActionTask(void*) {
     customActionStopRequested = false;
     activeCustomActMode = false;
     activeCustomPreviewMode = false;
+    activeCustomActionRunCount = 0;
     portEXIT_CRITICAL(&customActionMux);
     break;
   }
@@ -1702,6 +1989,7 @@ bool startCustomPreview(const CustomActionRoutine* routine,
   }
   activeCustomActMode = isAct;
   activeCustomPreviewMode = true;
+  activeCustomActionRunCount = 0;
   activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
   customActionStarting = true;
   customActionStopRequested = false;
@@ -1718,6 +2006,7 @@ bool startCustomPreview(const CustomActionRoutine* routine,
     runningCustomActIndex = -1;
     activeCustomActMode = false;
     activeCustomPreviewMode = false;
+    activeCustomActionRunCount = 0;
     customActionStopRequested = false;
   }
   customActionStarting = false;
@@ -1788,7 +2077,8 @@ bool resetCustomPose(void) {
   return startCustomPreview(&routine, nullptr, nullptr);
 }
 
-bool triggerCustomAction(uint8_t index, int8_t gestureFace) {
+bool triggerCustomAction(uint8_t index, int8_t gestureFace,
+                         uint8_t runCount) {
   portENTER_CRITICAL(&customActionMux);
   if (runningCustomActIndex >= 0) {
     portEXIT_CRITICAL(&customActionMux);
@@ -1833,6 +2123,7 @@ bool triggerCustomAction(uint8_t index, int8_t gestureFace) {
   activeCustomAction = actions.actions[index];
   activeCustomActMode = false;
   activeCustomPreviewMode = false;
+  activeCustomActionRunCount = runCount;
   activeRoutineGestureFace = gestureFace;
   runningCustomActionIndex = static_cast<int8_t>(index);
   customActionStarting = true;
@@ -1851,6 +2142,7 @@ bool triggerCustomAction(uint8_t index, int8_t gestureFace) {
     runningCustomActionIndex = -1;
     activeRoutineGestureFace = CUSTOM_ACTION_NO_GESTURE;
     customActionStopRequested = false;
+    activeCustomActionRunCount = 0;
   }
   portEXIT_CRITICAL(&customActionMux);
 
@@ -2001,7 +2293,16 @@ void runBuiltInDoubleTap(TapFace face) {
   }
 }
 
+bool consumeAlarmDoubleTap(void) {
+  portENTER_CRITICAL(&alarmMux);
+  const bool consumed = alarmPhase != AlarmPhase::Idle;
+  if (alarmPhase == AlarmPhase::Waiting) alarmDismissRequested = true;
+  portEXIT_CRITICAL(&alarmMux);
+  return consumed;
+}
+
 void triggerDoubleTapBinding(TapFace face) {
+  if (consumeAlarmDoubleTap()) return;
   WifiDoubleTapBinding binding = {};
   if (!getWifiDoubleTapBinding(static_cast<uint8_t>(face), &binding)) {
     chikoLog(LOG_TAG, "Could not read double-tap assignment; using default.");
@@ -2076,6 +2377,202 @@ void bindCustomActionGestures(void) {
   accelerometer.attachDoubleTapToAction(BACK, customTapBack);
   accelerometer.attachDoubleTapToAction(
       FRONT, customTapFront);
+}
+
+void pollChikoAlarm(void) {
+  ChikoAlarm alarms[CHIKO_ALARM_CAPACITY] = {};
+  uint8_t alarmCount = 0;
+  AlarmPhase phase;
+  int8_t selectedIndex;
+  bool dismissRequested;
+  bool cancelRequested;
+  portENTER_CRITICAL(&alarmMux);
+  alarmCount = chikoAlarmCount;
+  memcpy(alarms, chikoAlarms, sizeof(chikoAlarms));
+  phase = alarmPhase;
+  selectedIndex = activeAlarmIndex;
+  dismissRequested = alarmDismissRequested;
+  cancelRequested = alarmCancelRequested;
+  alarmCancelRequested = false;
+  portEXIT_CRITICAL(&alarmMux);
+
+  if (cancelRequested) {
+    stopCustomAction();
+    portENTER_CRITICAL(&alarmMux);
+    alarmPhase = AlarmPhase::Idle;
+    activeAlarmIndex = -1;
+    alarmDismissRequested = false;
+    alarmRunInProgress = false;
+    alarmCompletedRuns = 0;
+    phase = AlarmPhase::Idle;
+    selectedIndex = -1;
+    portEXIT_CRITICAL(&alarmMux);
+  }
+  if (phase != AlarmPhase::Idle &&
+      (selectedIndex < 0 ||
+       selectedIndex >= static_cast<int8_t>(alarmCount))) {
+    portENTER_CRITICAL(&alarmMux);
+    alarmPhase = AlarmPhase::Idle;
+    activeAlarmIndex = -1;
+    alarmDismissRequested = false;
+    alarmRunInProgress = false;
+    alarmCompletedRuns = 0;
+    portEXIT_CRITICAL(&alarmMux);
+    phase = AlarmPhase::Idle;
+  }
+  ChikoAlarm alarm = {};
+  if (phase != AlarmPhase::Idle) {
+    alarm = alarms[selectedIndex];
+    if (!alarm.enabled) {
+      if (phase == AlarmPhase::Executing) stopCustomAction();
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Idle;
+      activeAlarmIndex = -1;
+      alarmDismissRequested = false;
+      alarmRunInProgress = false;
+      alarmCompletedRuns = 0;
+      portEXIT_CRITICAL(&alarmMux);
+      return;
+    }
+  }
+
+  const auto startAlarmRun = [&alarm]() {
+    bool started = false;
+    if (alarm.type == WIFI_DOUBLE_TAP_ACTION) {
+      CustomActionCollection actions = {};
+      if (getCustomActions(&actions)) {
+        for (uint8_t index = 0; index < actions.count; ++index) {
+          if (strcmp(actions.actions[index].name, alarm.target) == 0) {
+            started = triggerCustomAction(index, -1, 1);
+            break;
+          }
+        }
+      }
+    } else if (alarm.type == WIFI_DOUBLE_TAP_ACT) {
+      CustomActCollection acts = {};
+      if (getCustomActs(&acts)) {
+        for (uint8_t index = 0; index < acts.count; ++index) {
+          if (strcmp(acts.acts[index].name, alarm.target) == 0) {
+            started = triggerCustomAct(index, -1);
+            break;
+          }
+        }
+      }
+    }
+    if (!started) {
+      const unsigned long now = millis();
+      if (alarmLastFailureLog == 0 || now - alarmLastFailureLog >= 5000UL) {
+        chikoLog(LOG_TAG, "Alarm could not start its configured Action or Act.");
+        alarmLastFailureLog = now;
+      }
+    }
+    return started;
+  };
+
+  if (phase == AlarmPhase::Executing) {
+    if (getRunningCustomActionIndex() >= 0 ||
+        getRunningCustomActIndex() >= 0) return;
+    portENTER_CRITICAL(&alarmMux);
+    const bool runInProgress = alarmRunInProgress;
+    if (runInProgress) {
+      alarmRunInProgress = false;
+      ++alarmCompletedRuns;
+    }
+    const uint8_t completedRuns = alarmCompletedRuns;
+    portEXIT_CRITICAL(&alarmMux);
+    if (runInProgress && completedRuns >= alarm.runCount) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Waiting;
+      alarmWaitStarted = millis();
+      alarmDismissRequested = false;
+      portEXIT_CRITICAL(&alarmMux);
+      return;
+    }
+    if (startAlarmRun()) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmRunInProgress = true;
+      portEXIT_CRITICAL(&alarmMux);
+    } else {
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Idle;
+      activeAlarmIndex = -1;
+      alarmDismissRequested = false;
+      alarmRunInProgress = false;
+      alarmCompletedRuns = 0;
+      portEXIT_CRITICAL(&alarmMux);
+    }
+    return;
+  }
+
+  if (phase == AlarmPhase::Waiting) {
+    if (dismissRequested) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Idle;
+      activeAlarmIndex = -1;
+      alarmDismissRequested = false;
+      alarmRunInProgress = false;
+      alarmCompletedRuns = 0;
+      portEXIT_CRITICAL(&alarmMux);
+      chikoLog(LOG_TAG, "Alarm dismissed by double tap.");
+      return;
+    }
+    portENTER_CRITICAL(&alarmMux);
+    const bool waitExpired = millis() - alarmWaitStarted >= 15000UL;
+    if (waitExpired) {
+      alarmPhase = AlarmPhase::Executing;
+      alarmCompletedRuns = 0;
+      alarmRunInProgress = false;
+    }
+    portEXIT_CRITICAL(&alarmMux);
+    if (waitExpired && startAlarmRun()) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmRunInProgress = true;
+      portEXIT_CRITICAL(&alarmMux);
+    } else if (waitExpired) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Idle;
+      activeAlarmIndex = -1;
+      alarmDismissRequested = false;
+      portEXIT_CRITICAL(&alarmMux);
+    }
+    return;
+  }
+
+  struct tm localTime = {};
+  if (!getLocalTime(&localTime, 10)) return;
+  const uint8_t dayBit = static_cast<uint8_t>(1U << localTime.tm_wday);
+  const int32_t dayKey =
+      static_cast<int32_t>(localTime.tm_year) * 366 + localTime.tm_yday;
+  for (uint8_t index = 0; index < alarmCount; ++index) {
+    if (!alarms[index].enabled || (alarms[index].dayMask & dayBit) == 0 ||
+        localTime.tm_hour != alarms[index].hour ||
+        localTime.tm_min != alarms[index].minute) continue;
+    portENTER_CRITICAL(&alarmMux);
+    const bool alreadyTriggered = alarmLastTriggeredDay[index] == dayKey;
+    if (!alreadyTriggered) {
+      alarmPhase = AlarmPhase::Executing;
+      activeAlarmIndex = static_cast<int8_t>(index);
+      alarmDismissRequested = false;
+      alarmRunInProgress = false;
+      alarmCompletedRuns = 0;
+    }
+    portEXIT_CRITICAL(&alarmMux);
+    if (alreadyTriggered) continue;
+    alarm = alarms[index];
+    if (startAlarmRun()) {
+      portENTER_CRITICAL(&alarmMux);
+      alarmLastTriggeredDay[index] = dayKey;
+      alarmRunInProgress = true;
+      portEXIT_CRITICAL(&alarmMux);
+      chikoLog(LOG_TAG, "Scheduled alarm started.");
+    } else {
+      portENTER_CRITICAL(&alarmMux);
+      alarmPhase = AlarmPhase::Idle;
+      activeAlarmIndex = -1;
+      portEXIT_CRITICAL(&alarmMux);
+    }
+    return;
+  }
 }
 
 void handleTopDoubleTap(void) {

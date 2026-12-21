@@ -34,7 +34,7 @@ using ChikoFirebaseConfigHandler =
                                   const char** errorReason);
 using ChikoFirebaseConfigExportHandler = bool (*)(String& configJson);
 using ChikoFirebaseStateHandler =
-    bool (*)(char* stateJson, size_t stateCapacity,
+    bool (*)(String& stateJson,
              const ChikoFirebaseConfigRevisions* appliedRevisions,
              bool configSyncReady);
 using ChikoFirebaseCommandCompletionHandler = void (*)(const char* commandType);

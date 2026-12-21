@@ -19,6 +19,12 @@ Action, Act, or Face. The built-in defaults are shown for each side and can be
 restored from its selector; assigning Back replaces its default robot-ID view.
 Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
+Admins can schedule up to eight alarms in Playground's Automation section.
+Each alarm can run a saved Action or Act one to five times on selected days;
+weekdays are selected by default. After each run, double-taps are ignored
+during playback and can dismiss the alarm during its 15-second wait window.
+Alarm editing is available only on firmware that advertises alarm support, and
+the Playground updates its sync status from the shared live robot-state stream.
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
 Admins can enable or dim the status LED and disable its activity indication.

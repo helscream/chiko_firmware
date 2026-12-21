@@ -46,7 +46,7 @@ stroke-linecap:round;stroke-linejoin:round}.icon-button[data-action="run"] svg,
 role="img" aria-label="Acts sync status unavailable" title="Acts sync status unavailable"></span>
 <main class="acts">
 <h1><span data-content-icon="acts"></span>Acts</h1>
-<p>Combine saved custom actions in order. Set each action's loop count and choose whether to run its Enter and Exit routines.</p>
+<p>Combine saved custom actions in order. Set each action's loop count, add a delay after each step, and choose whether to run its Enter and Exit routines.</p>
 <section class="panel" id="actLibrary"><div class="section-heading"><div><h2>Library</h2><p>Run, edit, or copy an Act.</p></div></div><div id="savedActs" class="library-items">Loading...</div></section>
 <section class="panel" id="actEditor"><div class="section-heading"><h2>Act editor</h2>
 <button id="newAct" data-icon="new" type="button">New Act</button></div>
@@ -76,7 +76,7 @@ role="img" aria-label="Acts sync status unavailable" title="Acts sync status una
 <script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
 <script>
-const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100;
+const MAX_ACTS=6,MAX_STEPS=12,MAX_LOOP_COUNT=100,MAX_DELAY_MS=3600000;
 const actStatus=document.getElementById("actStatus");
 const stepRoot=document.getElementById("actSteps");
 window.ChikoSeparators.linkFlow(stepRoot);
@@ -136,7 +136,8 @@ function updateStepSummaries(){
       const exit=row.querySelector('[data-option="exit"]').checked;
       row.querySelector(".editor-item-title").textContent=
         "Step "+(++stepIndex)+" · "+name+" · "+count+" loop(s) · "+
-        (enter?"Enter":"No Enter")+" · "+(exit?"Exit":"No Exit");
+        (enter?"Enter":"No Enter")+" · "+(exit?"Exit":"No Exit")+" · "+
+        (row.querySelector('[data-option="delay"]').value||"0")+" ms delay";
       row.querySelector(".editor-comment-preview").textContent=row.querySelector(".editor-command-comment").value.trim();
     }
     row.querySelector('[data-move="up"]').disabled=row.dataset.separator?
@@ -199,6 +200,11 @@ function makeStep(step,comment){
   const exitInput=document.createElement("input");exitInput.type="checkbox";
   exitInput.dataset.option="exit";exitInput.checked=step?step.runExit:true;
   exitLabel.append(exitInput,document.createTextNode("Run Exit routine"));
+  const delayLabel=document.createElement("label");delayLabel.textContent="Delay after step (milliseconds)";
+  const delayInput=document.createElement("input");delayInput.type="number";
+  delayInput.min="0";delayInput.max=String(MAX_DELAY_MS);delayInput.step="1";
+  delayInput.dataset.option="delay";
+  delayInput.value=String(step?.delayMilliseconds??0);delayLabel.appendChild(delayInput);
   const controls=document.createElement("div");controls.className="step-controls";
   const up=iconButton("up","Move step up",()=>{
     const rows=[...stepRoot.children],index=rows.indexOf(row);
@@ -210,7 +216,7 @@ function makeStep(step,comment){
   });down.dataset.move="down";
   const remove=iconButton("delete","Remove step",()=>{row.remove();updateStepSummaries();});
   controls.append(up,down,remove);
-  content.append(actionLabel,faceLabel,loopLabel,enterLabel,exitLabel,window.ChikoSeparators.commentField(comment),controls);
+  content.append(actionLabel,faceLabel,loopLabel,enterLabel,exitLabel,delayLabel,window.ChikoSeparators.commentField(comment),controls);
   if(!step)window.ChikoSeparators.expandLastGroup(stepRoot);
   row.append(summary,content);stepRoot.appendChild(row);
   window.ChikoSeparators.animateDetails(row);
@@ -238,7 +244,12 @@ function readSteps(selected){
     const runExit=row.querySelector('[data-option="exit"]').checked;
     const face=row.querySelector('[data-option="face"]').value;
     if(face!==""&&!faces[Number(face)])throw new Error("The selected step face is unavailable.");
-    return actionName+":"+loopCount+":"+(runEnter?1:0)+":"+(runExit?1:0)+(face!==""?":"+face:"");
+    const delayValue=row.querySelector('[data-option="delay"]').value;
+    const delayMilliseconds=Number(delayValue);
+    if(delayValue===""||!Number.isInteger(delayMilliseconds)||delayMilliseconds<0||delayMilliseconds>MAX_DELAY_MS)
+      throw new Error("Step delay must be from 0 to "+MAX_DELAY_MS+" milliseconds.");
+    return actionName+":"+loopCount+":"+(runEnter?1:0)+":"+(runExit?1:0)+
+      ":"+(face!==""?face:"-1")+":"+delayMilliseconds;
   }).join(";");
 }
 function clearEditor(){

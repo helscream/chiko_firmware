@@ -52,6 +52,8 @@ const uint32_t STATE_PUBLISH_INTERVAL_MS = 15000;
 const uint32_t FACE_POLL_INTERVAL_MS = 30000;
 const uint32_t FACE_STEP_INTERVAL_MS = 1000;
 const uint32_t HTTPS_REQUEST_TIMEOUT_MS = 12000;
+const size_t MAX_HTTP_RESPONSE_BYTES = 64 * 1024;
+const size_t INITIAL_HTTP_RESPONSE_RESERVE_BYTES = 1024;
 const time_t MINIMUM_TLS_TIME = 1704067200;
 char robotIdForDisplay[40] = {};
 portMUX_TYPE robotIdMux = portMUX_INITIALIZER_UNLOCKED;
@@ -376,8 +378,8 @@ bool request(const char* method, const String& url, const String& body,
   if (strcmp(method, "GET") == 0) {
     status = http.GET();
   } else if (strcmp(method, "PUT") == 0 || strcmp(method, "POST") == 0) {
-    // HTTPClient's byte-buffer overload does not modify the payload.
-    auto* payload = reinterpret_cast<uint8_t*>(const_cast<char*>(body.c_str()));
+    auto* payload = reinterpret_cast<uint8_t*>(
+        const_cast<char*>(body.c_str()));
     status = http.sendRequest(method, payload, body.length());
   } else if (strcmp(method, "DELETE") == 0) {
     status = http.sendRequest("DELETE");
@@ -398,16 +400,69 @@ bool request(const char* method, const String& url, const String& body,
     const size_t suffixLength =
         responseSuffix != nullptr ? strlen(responseSuffix) : 0;
     StreamString responseBuffer;
-    const bool bufferAllocated =
-        contentLength <= 0 ||
-        responseBuffer.reserve(static_cast<unsigned int>(contentLength) +
-                               prefixLength + suffixLength + 1);
+    const size_t expectedBodyLength =
+        contentLength > 0 ? static_cast<size_t>(contentLength) : 0;
+    const bool withinResponseLimit =
+        contentLength <= 0 || expectedBodyLength <= MAX_HTTP_RESPONSE_BYTES;
+    const size_t expectedBufferLength =
+        expectedBodyLength + prefixLength + suffixLength + 1;
+    size_t reservedCapacity = expectedBufferLength;
+    bool bufferAllocated = false;
+    if (withinResponseLimit) {
+      bufferAllocated = responseBuffer.reserve(
+          static_cast<unsigned int>(expectedBufferLength));
+      if (!bufferAllocated) {
+        const size_t initialReserve =
+            expectedBufferLength < INITIAL_HTTP_RESPONSE_RESERVE_BYTES
+                ? expectedBufferLength
+                : INITIAL_HTTP_RESPONSE_RESERVE_BYTES;
+        bufferAllocated = responseBuffer.reserve(
+            static_cast<unsigned int>(initialReserve));
+        if (bufferAllocated) {
+          reservedCapacity = initialReserve;
+        }
+      }
+    }
+    const auto reserveForWrite = [&responseBuffer, &reservedCapacity](
+                                     size_t requiredCapacity) {
+      if (reservedCapacity >= requiredCapacity) {
+        return true;
+      }
+      if (reservedCapacity == 0) {
+        reservedCapacity = INITIAL_HTTP_RESPONSE_RESERVE_BYTES;
+      }
+      size_t nextCapacity = reservedCapacity;
+      while (nextCapacity < requiredCapacity) {
+        if (nextCapacity > static_cast<size_t>(UINT32_MAX) / 2) {
+          nextCapacity = requiredCapacity;
+          break;
+        }
+        nextCapacity *= 2;
+      }
+      bool reserved =
+          nextCapacity <= UINT32_MAX &&
+          responseBuffer.reserve(static_cast<unsigned int>(nextCapacity));
+      if (!reserved && requiredCapacity != nextCapacity &&
+          requiredCapacity <= UINT32_MAX) {
+        reserved =
+            responseBuffer.reserve(static_cast<unsigned int>(requiredCapacity));
+        if (reserved) {
+          nextCapacity = requiredCapacity;
+        }
+      }
+      if (!reserved) {
+        return false;
+      }
+      reservedCapacity = nextCapacity;
+      return true;
+    };
     const bool prefixWritten =
         bufferAllocated &&
         (prefixLength == 0 ||
-         responseBuffer.write(
-             reinterpret_cast<const uint8_t*>(responsePrefix),
-             prefixLength) == prefixLength);
+         (reserveForWrite(prefixLength + 1) &&
+          responseBuffer.write(
+              reinterpret_cast<const uint8_t*>(responsePrefix),
+              prefixLength) == prefixLength));
     const bool bufferReserved = bufferAllocated && prefixWritten;
     int readResult = -1;
     if (bufferReserved && contentLength >= 0) {
@@ -456,8 +511,13 @@ bool request(const char* method, const String& url, const String& body,
             delay(1);
             continue;
           }
-          const size_t written = responseBuffer.write(
-              readBuffer, static_cast<size_t>(received));
+          const size_t requiredCapacity =
+              responseBuffer.length() + static_cast<size_t>(received) + 1;
+          const size_t written =
+              reserveForWrite(requiredCapacity)
+                  ? responseBuffer.write(readBuffer,
+                                         static_cast<size_t>(received))
+                  : 0;
           if (written != static_cast<size_t>(received)) {
             streamError = HTTPC_ERROR_STREAM_WRITE;
             break;
@@ -476,9 +536,10 @@ bool request(const char* method, const String& url, const String& body,
         bufferReserved && readResult >= 0 &&
         (contentLength < 0 || readResult == contentLength);
     if (completeRead && suffixLength > 0 &&
-        responseBuffer.write(
-            reinterpret_cast<const uint8_t*>(responseSuffix),
-            suffixLength) != suffixLength) {
+        (!reserveForWrite(responseBuffer.length() + suffixLength + 1) ||
+         responseBuffer.write(
+             reinterpret_cast<const uint8_t*>(responseSuffix),
+             suffixLength) != suffixLength)) {
       completeRead = false;
     }
     if (completeRead) {
@@ -648,14 +709,21 @@ void publishState() {
   if (stateHandler == nullptr) {
     return;
   }
-  char stateJson[4096] = {};
-  if (!stateHandler(stateJson, sizeof(stateJson), &syncedConfigRevisions,
-                    hasSyncedConfigRevisions)) {
+  String stateJson;
+  if (!stateHandler(stateJson, &syncedConfigRevisions,
+                    hasSyncedConfigRevisions) ||
+      stateJson.isEmpty()) {
     chikoLog(LOG_TAG, "Unable to serialize robot state.");
     return;
   }
-  if (!databaseRequest("PUT", robotPath("/state"), stateJson, nullptr)) {
-    chikoLog(LOG_TAG, "Failed to publish robot state.");
+  String responseBody;
+  int statusCode = 0;
+  if (!databaseRequest("PUT", robotPath("/state"), stateJson, &responseBody,
+                       &statusCode)) {
+    chikoLog(LOG_TAG,
+             "Failed to publish robot state (%u bytes, HTTP %d: %.96s).",
+             static_cast<unsigned>(stateJson.length()), statusCode,
+             responseBody.c_str());
   }
 }
 
@@ -1766,7 +1834,7 @@ void initializeChikoFirebase(ChikoFirebaseCommandHandler commandCallback,
     return;
   }
   const BaseType_t result = xTaskCreatePinnedToCore(
-      FirebaseTask, "FirebaseTask", 12000, nullptr, 1, &firebaseTaskHandle, 0);
+      FirebaseTask, "FirebaseTask", 16000, nullptr, 1, &firebaseTaskHandle, 0);
   if (result != pdPASS) {
     firebaseTaskHandle = nullptr;
     chikoLog(LOG_TAG, "Failed to create Firebase task.");
