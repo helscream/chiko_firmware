@@ -121,6 +121,26 @@ uint64_t configFingerprint(const String& config) {
   return fingerprint;
 }
 
+class ConfigFingerprintPrint : public Print {
+ public:
+  size_t write(uint8_t value) override {
+    fingerprint_ ^= value;
+    fingerprint_ *= 1099511628211ULL;
+    return 1;
+  }
+
+  uint64_t value() const { return fingerprint_; }
+
+ private:
+  uint64_t fingerprint_ = 14695981039346656037ULL;
+};
+
+uint64_t configFingerprint(const JsonDocument& config) {
+  ConfigFingerprintPrint fingerprint;
+  serializeJson(config, fingerprint);
+  return fingerprint.value();
+}
+
 void requestStatePublish() {
   portENTER_CRITICAL(&statePublishMux);
   statePublishRequested = true;
@@ -356,7 +376,8 @@ bool request(const char* method, const String& url, const String& body,
              String* responseBody, int* statusCode,
              const char* contentType = "application/json",
              int* responseSize = nullptr, const char* responsePrefix = nullptr,
-             const char* responseSuffix = nullptr) {
+             const char* responseSuffix = nullptr,
+             JsonDocument* responseDocument = nullptr) {
   if (responseSize != nullptr) *responseSize = -1;
   if (!isChikoFirebaseTlsTimeValid()) {
     chikoLog(LOG_TAG, "HTTPS request postponed until system time is synchronized.");
@@ -390,48 +411,76 @@ bool request(const char* method, const String& url, const String& body,
   if (statusCode != nullptr) {
     *statusCode = status;
   }
-  if (responseBody != nullptr && status > 0) {
+  bool responseReadSucceeded = true;
+  if (responseDocument != nullptr) {
+    responseDocument->clear();
+  }
+  if (responseDocument != nullptr && status > 0) {
     const int contentLength = http.getSize();
     if (responseSize != nullptr) *responseSize = contentLength;
-    const uint32_t readFreeHeap = ESP.getFreeHeap();
-    const uint32_t readLargestBlock = ESP.getMaxAllocHeap();
+    Client* stream = http.getStreamPtr();
+    if (contentLength > static_cast<int>(MAX_HTTP_RESPONSE_BYTES)) {
+      responseReadSucceeded = false;
+      chikoLog(LOG_TAG,
+               "HTTPS %s JSON body exceeds limit: HTTP %d, Content-Length %d.",
+               method, status, contentLength);
+    } else if (stream == nullptr) {
+      responseReadSucceeded = false;
+      chikoLog(LOG_TAG, "HTTPS %s JSON body stream is unavailable.", method);
+    } else {
+      const DeserializationError parseError =
+          deserializeJson(*responseDocument, *stream);
+      if (parseError) {
+        responseReadSucceeded = false;
+        responseDocument->clear();
+        chikoLog(
+            LOG_TAG,
+            "HTTPS %s JSON body parse failed: %s, HTTP %d, Content-Length %d, "
+            "heap %u, largest block %u.",
+            method, parseError.c_str(), status, contentLength,
+            static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      }
+    }
+  } else if (responseBody != nullptr && status > 0) {
+    const int contentLength = http.getSize();
+    if (responseSize != nullptr) *responseSize = contentLength;
     const size_t prefixLength =
         responsePrefix != nullptr ? strlen(responsePrefix) : 0;
     const size_t suffixLength =
         responseSuffix != nullptr ? strlen(responseSuffix) : 0;
-    StreamString responseBuffer;
     const size_t expectedBodyLength =
         contentLength > 0 ? static_cast<size_t>(contentLength) : 0;
     const bool withinResponseLimit =
         contentLength <= 0 || expectedBodyLength <= MAX_HTTP_RESPONSE_BYTES;
     const size_t expectedBufferLength =
         expectedBodyLength + prefixLength + suffixLength + 1;
-    size_t reservedCapacity = expectedBufferLength;
+    const bool knownLength = contentLength >= 0;
+    StreamString responseBuffer;
+    size_t reservedCapacity = 0;
     bool bufferAllocated = false;
-    if (withinResponseLimit) {
+    if (withinResponseLimit && expectedBufferLength <= UINT32_MAX) {
       bufferAllocated = responseBuffer.reserve(
           static_cast<unsigned int>(expectedBufferLength));
-      if (!bufferAllocated) {
-        const size_t initialReserve =
-            expectedBufferLength < INITIAL_HTTP_RESPONSE_RESERVE_BYTES
-                ? expectedBufferLength
-                : INITIAL_HTTP_RESPONSE_RESERVE_BYTES;
-        bufferAllocated = responseBuffer.reserve(
-            static_cast<unsigned int>(initialReserve));
-        if (bufferAllocated) {
-          reservedCapacity = initialReserve;
-        }
-      }
+      if (bufferAllocated) reservedCapacity = expectedBufferLength;
+    }
+    if (withinResponseLimit && !bufferAllocated) {
+      const size_t initialReserve =
+          expectedBufferLength < INITIAL_HTTP_RESPONSE_RESERVE_BYTES
+              ? expectedBufferLength
+              : INITIAL_HTTP_RESPONSE_RESERVE_BYTES;
+      bufferAllocated = responseBuffer.reserve(
+          static_cast<unsigned int>(initialReserve));
+      if (bufferAllocated) reservedCapacity = initialReserve;
     }
     const auto reserveForWrite = [&responseBuffer, &reservedCapacity](
                                      size_t requiredCapacity) {
       if (reservedCapacity >= requiredCapacity) {
         return true;
       }
-      if (reservedCapacity == 0) {
-        reservedCapacity = INITIAL_HTTP_RESPONSE_RESERVE_BYTES;
-      }
-      size_t nextCapacity = reservedCapacity;
+      size_t nextCapacity = reservedCapacity == 0
+                                ? INITIAL_HTTP_RESPONSE_RESERVE_BYTES
+                                : reservedCapacity;
       while (nextCapacity < requiredCapacity) {
         if (nextCapacity > static_cast<size_t>(UINT32_MAX) / 2) {
           nextCapacity = requiredCapacity;
@@ -456,27 +505,43 @@ bool request(const char* method, const String& url, const String& body,
       reservedCapacity = nextCapacity;
       return true;
     };
-    const bool prefixWritten =
-        bufferAllocated &&
-        (prefixLength == 0 ||
-         (reserveForWrite(prefixLength + 1) &&
-          responseBuffer.write(
-              reinterpret_cast<const uint8_t*>(responsePrefix),
-              prefixLength) == prefixLength));
+    bool prefixWritten = bufferAllocated;
+    int prefixError = 0;
+    const char* prefixFailureStage = nullptr;
+    if (prefixWritten && prefixLength > 0) {
+      if (!reserveForWrite(prefixLength + 1)) {
+        prefixWritten = false;
+        prefixError = HTTPC_ERROR_TOO_LESS_RAM;
+        prefixFailureStage = "prefix allocation";
+      } else if (responseBuffer.write(
+                     reinterpret_cast<const uint8_t*>(responsePrefix),
+                     prefixLength) != prefixLength) {
+        prefixWritten = false;
+        prefixError = HTTPC_ERROR_STREAM_WRITE;
+        prefixFailureStage = "prefix write";
+      }
+    }
     const bool bufferReserved = bufferAllocated && prefixWritten;
-    int readResult = -1;
-    if (bufferReserved && contentLength >= 0) {
-      NetworkClient* stream = http.getStreamPtr();
+    int readResult = bufferAllocated ? -1 : HTTPC_ERROR_TOO_LESS_RAM;
+    const char* failureStage = !bufferAllocated
+        ? "buffer allocation"
+        : knownLength ? "network read" : "stream read";
+    if (bufferAllocated && !prefixWritten) {
+      readResult = prefixError;
+      failureStage = prefixFailureStage;
+    }
+    size_t bodyBytesRead = 0;
+    if (bufferReserved && knownLength) {
+      Client* stream = http.getStreamPtr();
       if (contentLength == 0) {
         readResult = 0;
       } else if (stream == nullptr) {
         readResult = HTTPC_ERROR_NOT_CONNECTED;
       } else {
         uint8_t readBuffer[512];
-        size_t bytesRead = 0;
         unsigned long lastProgress = millis();
         int streamError = 0;
-        while (bytesRead < static_cast<size_t>(contentLength)) {
+        while (bodyBytesRead < expectedBodyLength) {
           const int available = stream->available();
           if (available <= 0) {
             if (!stream->connected()) {
@@ -493,7 +558,7 @@ bool request(const char* method, const String& url, const String& body,
 
           size_t chunkSize = sizeof(readBuffer);
           const size_t remaining =
-              static_cast<size_t>(contentLength) - bytesRead;
+              expectedBodyLength - bodyBytesRead;
           if (chunkSize > remaining) chunkSize = remaining;
           if (chunkSize > static_cast<size_t>(available)) {
             chunkSize = static_cast<size_t>(available);
@@ -511,51 +576,58 @@ bool request(const char* method, const String& url, const String& body,
             delay(1);
             continue;
           }
-          const size_t requiredCapacity =
-              responseBuffer.length() + static_cast<size_t>(received) + 1;
-          const size_t written =
-              reserveForWrite(requiredCapacity)
-                  ? responseBuffer.write(readBuffer,
-                                         static_cast<size_t>(received))
-                  : 0;
-          if (written != static_cast<size_t>(received)) {
-            streamError = HTTPC_ERROR_STREAM_WRITE;
+          const size_t receivedSize = static_cast<size_t>(received);
+          if (!reserveForWrite(responseBuffer.length() + receivedSize + 1)) {
+            streamError = HTTPC_ERROR_TOO_LESS_RAM;
+            failureStage = "buffer growth";
             break;
           }
-          bytesRead += static_cast<size_t>(received);
+          if (responseBuffer.write(readBuffer, receivedSize) != receivedSize) {
+            streamError = HTTPC_ERROR_STREAM_WRITE;
+            failureStage = "buffer write";
+            break;
+          }
+          bodyBytesRead += static_cast<size_t>(received);
           lastProgress = millis();
         }
         readResult = streamError < 0 ? streamError
-                                     : static_cast<int>(bytesRead);
+                                     : static_cast<int>(bodyBytesRead);
       }
     } else if (bufferReserved) {
       readResult = http.writeToStream(&responseBuffer);
     }
-    const unsigned int bytesBuffered = responseBuffer.length();
-    bool completeRead =
-        bufferReserved && readResult >= 0 &&
+    size_t bytesBuffered = responseBuffer.length();
+    bool completeRead = bufferReserved && readResult >= 0 &&
         (contentLength < 0 || readResult == contentLength);
-    if (completeRead && suffixLength > 0 &&
-        (!reserveForWrite(responseBuffer.length() + suffixLength + 1) ||
-         responseBuffer.write(
-             reinterpret_cast<const uint8_t*>(responseSuffix),
-             suffixLength) != suffixLength)) {
-      completeRead = false;
+    if (completeRead && suffixLength > 0) {
+      if (!reserveForWrite(responseBuffer.length() + suffixLength + 1)) {
+        completeRead = false;
+        readResult = HTTPC_ERROR_TOO_LESS_RAM;
+        failureStage = "suffix allocation";
+      } else if (responseBuffer.write(
+                     reinterpret_cast<const uint8_t*>(responseSuffix),
+                     suffixLength) != suffixLength) {
+        completeRead = false;
+        readResult = HTTPC_ERROR_STREAM_WRITE;
+        failureStage = "suffix write";
+      }
     }
+    bytesBuffered = responseBuffer.length();
     if (completeRead) {
       *responseBody = static_cast<String&&>(responseBuffer);
-    } else {
+    } else if (!completeRead) {
       responseBody->clear();
     }
     if (!completeRead) {
+      responseReadSucceeded = false;
       chikoLog(
           LOG_TAG,
           "HTTPS %s body read failed at %s: HTTP %d, Content-Length %d, "
           "read result %d, bytes %u, heap %u, largest block %u.",
-          method, bufferReserved ? "stream read" : "buffer reserve", status,
+          method, failureStage, status,
           contentLength, readResult, bytesBuffered,
-          static_cast<unsigned>(readFreeHeap),
-          static_cast<unsigned>(readLargestBlock));
+          static_cast<unsigned>(ESP.getFreeHeap()),
+          static_cast<unsigned>(ESP.getMaxAllocHeap()));
     }
   } else if (responseSize != nullptr && status > 0) {
     *responseSize = http.getSize();
@@ -567,7 +639,7 @@ bool request(const char* method, const String& url, const String& body,
              static_cast<unsigned>(largestBlock),
              static_cast<unsigned>(body.length()));
   }
-  return status >= 200 && status < 300;
+  return status >= 200 && status < 300 && responseReadSucceeded;
 }
 
 uint32_t tokenLifetimeSeconds(JsonDocument& response, const char* camelCaseKey) {
@@ -693,6 +765,15 @@ bool databaseRequest(const char* method, const String& path,
                  responseSuffix);
 }
 
+bool databaseRequestJson(const char* method, const String& path,
+                         const String& body, JsonDocument* responseDocument,
+                         int* statusCode = nullptr,
+                         int* responseSize = nullptr) {
+  const String url = databaseUrl(path + ".json?auth=" + idToken);
+  return request(method, url, body, nullptr, statusCode, "application/json",
+                 responseSize, nullptr, nullptr, responseDocument);
+}
+
 bool registerRobotDevice() {
   JsonDocument registration;
   registration.set(userId);
@@ -728,24 +809,17 @@ void publishState() {
 }
 
 bool syncConfig() {
-  String responseBody;
+  JsonDocument responseDocument;
   int statusCode = 0;
   int responseSize = -1;
-  if (!databaseRequest("GET", robotPath("/config"), "", &responseBody,
-                       &statusCode, &responseSize)) {
+  if (!databaseRequestJson("GET", robotPath("/config"), "", &responseDocument,
+                           &statusCode, &responseSize)) {
     chikoLog(LOG_TAG,
              "Failed to read remote configuration (HTTP %d, Content-Length %d).",
              statusCode, responseSize);
     return false;
   }
-  if (responseBody.isEmpty()) {
-    chikoLog(LOG_TAG,
-             "Remote configuration response was empty (HTTP %d, Content-Length %d, heap %u, largest block %u); retrying next poll.",
-             statusCode, responseSize, static_cast<unsigned>(ESP.getFreeHeap()),
-             static_cast<unsigned>(ESP.getMaxAllocHeap()));
-    return false;
-  }
-  if (responseBody == "null") {
+  if (responseDocument.isNull()) {
     if (exportConfigHandler == nullptr) {
       return true;
     }
@@ -763,7 +837,7 @@ bool syncConfig() {
     }
     return true;
   }
-  const uint64_t responseFingerprint = configFingerprint(responseBody);
+  const uint64_t responseFingerprint = configFingerprint(responseDocument);
   if (hasSyncedConfigFingerprint &&
       responseFingerprint == syncedConfigFingerprint) {
     return true;
@@ -771,7 +845,7 @@ bool syncConfig() {
   const char* errorReason = nullptr;
   const ChikoFirebaseConfigResult result =
       configHandler != nullptr
-          ? configHandler(responseBody.c_str(), nullptr, &errorReason)
+          ? configHandler(responseDocument, nullptr, &errorReason)
           : ChikoFirebaseConfigResult::Rejected;
   if (result == ChikoFirebaseConfigResult::Applied) {
     syncedConfigFingerprint = responseFingerprint;
@@ -860,47 +934,30 @@ bool readConfigRevisionSet(ChikoFirebaseConfigRevisions* revisions) {
 }
 
 bool syncConfigSection(const char* section) {
-  String responseBody;
+  JsonDocument responseDocument;
   int statusCode = 0;
   int responseSize = -1;
   const String path = String("/config/") + section;
   const bool collection =
       strcmp(section, "actions") == 0 || strcmp(section, "acts") == 0;
-  const char* responsePrefix =
-      strcmp(section, "actions") == 0
-          ? "{\"collectionsVersion\":1,\"actions\":"
-          : strcmp(section, "acts") == 0
-                ? "{\"collectionsVersion\":1,\"acts\":"
-                : strcmp(section, "settings") == 0
-                      ? "{\"settings\":"
-                      : "{\"playground\":";
-  if (!databaseRequest("GET", robotPath(path), "", &responseBody,
-                       &statusCode, &responseSize, responsePrefix, "}")) {
+  if (!databaseRequestJson("GET", robotPath(path), "", &responseDocument,
+                           &statusCode, &responseSize)) {
     chikoLog(LOG_TAG,
              "Failed to read changed %s configuration (HTTP %d, Content-Length %d).",
              section, statusCode, responseSize);
     return false;
   }
-  const size_t prefixLength = strlen(responsePrefix);
-  if (responseBody.length() <= prefixLength + 1) {
-    chikoLog(LOG_TAG,
-             "Changed %s configuration response was empty (HTTP %d, Content-Length %d).",
-             section, statusCode, responseSize);
-    return false;
-  }
-  const bool missingSection =
-      responseBody.length() == prefixLength + 5 &&
-      responseBody.startsWith(responsePrefix) && responseBody.endsWith("null}");
-  if (missingSection && !collection) {
-    chikoLog(LOG_TAG, "Changed %s configuration is unexpectedly missing.",
+  if (responseDocument.isNull() && !collection) {
+    chikoLog(LOG_TAG, "Cloud %s configuration is absent; preserving local values.",
              section);
-    return false;
+    return true;
   }
+  if (responseDocument.isNull()) responseDocument.to<JsonArray>();
 
   const char* errorReason = nullptr;
   const ChikoFirebaseConfigResult result =
       configHandler != nullptr
-          ? configHandler(responseBody.c_str(), section, &errorReason)
+          ? configHandler(responseDocument, section, &errorReason)
           : ChikoFirebaseConfigResult::Rejected;
   if (result == ChikoFirebaseConfigResult::Applied) {
     hasSyncedConfigFingerprint = false;
@@ -917,6 +974,89 @@ bool syncConfigSection(const char* section) {
   return false;
 }
 
+struct ConfigSectionPresence {
+  bool actions = false;
+  bool acts = false;
+  bool playground = false;
+  bool settings = false;
+  bool collectionsVersion = false;
+};
+
+bool readConfigSectionPresence(ConfigSectionPresence* presence,
+                               bool* configExists) {
+  if (presence == nullptr || configExists == nullptr) return false;
+  const String url =
+      databaseUrl(robotPath("/config") +
+                  ".json?shallow=true&auth=" + idToken);
+  String responseBody;
+  int statusCode = 0;
+  int responseSize = -1;
+  if (!request("GET", url, "", &responseBody, &statusCode, "application/json",
+               &responseSize)) {
+    chikoLog(LOG_TAG,
+             "Failed to read configuration section index (HTTP %d, Content-Length %d).",
+             statusCode, responseSize);
+    return false;
+  }
+  if (responseBody.isEmpty()) {
+    chikoLog(LOG_TAG,
+             "Configuration section index was empty (HTTP %d, Content-Length %d).",
+             statusCode, responseSize);
+    return false;
+  }
+  if (responseBody == "null") {
+    *presence = ConfigSectionPresence{};
+    *configExists = false;
+    return true;
+  }
+
+  JsonDocument document;
+  const DeserializationError parseError =
+      deserializeJson(document, responseBody);
+  if (parseError || !document.is<JsonObjectConst>()) {
+    chikoLog(LOG_TAG, "Configuration section index is invalid%s%s.",
+             parseError ? ": " : "",
+             parseError ? parseError.c_str() : "");
+    return false;
+  }
+  const auto present = [&document](const char* key) {
+    return document[key].is<bool>() && document[key].as<bool>();
+  };
+  presence->actions = present("actions");
+  presence->acts = present("acts");
+  presence->playground = present("playground");
+  presence->settings = present("settings");
+  presence->collectionsVersion = present("collectionsVersion");
+  *configExists = true;
+  return true;
+}
+
+bool syncConfigSections(const ConfigSectionPresence& presence) {
+  if ((presence.actions || presence.collectionsVersion) &&
+      !syncConfigSection("actions")) {
+    return false;
+  }
+  if ((presence.acts || presence.collectionsVersion) &&
+      !syncConfigSection("acts")) {
+    return false;
+  }
+  if (presence.settings && !syncConfigSection("settings")) return false;
+  if (presence.playground && !syncConfigSection("playground")) return false;
+  return true;
+}
+
+bool syncConfigSectionsOrInitialize() {
+  ConfigSectionPresence presence;
+  bool configExists = false;
+  if (!readConfigSectionPresence(&presence, &configExists)) return false;
+  if (!configExists) return syncConfig();
+  if (!presence.actions && !presence.acts && !presence.playground &&
+      !presence.settings && !presence.collectionsVersion) {
+    return syncConfig();
+  }
+  return syncConfigSections(presence);
+}
+
 char* configRevisionForSection(ChikoFirebaseConfigRevisions* revisions,
                                const char* section) {
   if (strcmp(section, "settings") == 0) return revisions->settings;
@@ -930,7 +1070,7 @@ bool syncConfigRevisions() {
   ChikoFirebaseConfigRevisions remoteRevisions;
   if (!readConfigRevisionSet(&remoteRevisions)) return false;
   if (!hasSyncedConfigRevisions) {
-    if (!syncConfig()) return false;
+    if (!syncConfigSectionsOrInitialize()) return false;
     syncedConfigRevisions = remoteRevisions;
     hasSyncedConfigRevisions = true;
     lastConfigReconcile = millis();
@@ -967,7 +1107,10 @@ bool syncConfigRevisions() {
 
 bool reconcileConfig() {
   ChikoFirebaseConfigRevisions remoteRevisions;
-  if (!readConfigRevisionSet(&remoteRevisions) || !syncConfig()) return false;
+  if (!readConfigRevisionSet(&remoteRevisions) ||
+      !syncConfigSectionsOrInitialize()) {
+    return false;
+  }
   syncedConfigRevisions = remoteRevisions;
   hasSyncedConfigRevisions = true;
   lastConfigReconcile = millis();
@@ -1472,7 +1615,7 @@ CommandStreamResult readCommandStream(String& eventName, String& eventData) {
              static_cast<unsigned>(ESP.getMaxAllocHeap()));
     return CommandStreamResult::Retry;
   }
-  NetworkClient* stream = http.getStreamPtr();
+  Client* stream = http.getStreamPtr();
   if (stream == nullptr) {
     chikoLog(LOG_TAG, "Firebase command stream is unavailable.");
     return CommandStreamResult::Retry;
@@ -1606,6 +1749,10 @@ void FirebaseTask(void*) {
       streamRetryPending = false;
       streamRetryIntervalMs = STREAM_RETRY_INTERVAL_MS;
       vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
+    if (runChikoFirmwareUpdateIfPending()) {
+      firmwareUpdateWasActive = true;
       continue;
     }
     // Keep the OTA HTTPS stream as the only TLS client while it owns the heap.

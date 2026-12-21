@@ -22,6 +22,23 @@ int main() {
 
   document.clear();
   assert(!deserializeJson(document,
+      "[{\"name\":\"first\"},null,{\"name\":\"third\"}]"));
+  assert(normalizeFirebaseCollection(document, "actions", 6, true));
+  assert(document.is<JsonArray>());
+  assert(document.size() == 2);
+  assert(document[1]["name"] == "third");
+
+  document.clear();
+  assert(!deserializeJson(document,
+      "{\"4\":{\"name\":\"last\"},\"0\":{\"name\":\"first\"}}"));
+  assert(normalizeFirebaseCollection(document, "actions", 6, true));
+  assert(document.is<JsonArray>());
+  assert(document.size() == 2);
+  assert(document[0]["name"] == "first");
+  assert(document[1]["name"] == "last");
+
+  document.clear();
+  assert(!deserializeJson(document,
       "{\"actions\":[{\"name\":\"first\"},{\"name\":\"second\"}]}"));
   assert(normalizeFirebaseCollection(document, "actions", 6));
   assert(document["actions"].size() == 2);

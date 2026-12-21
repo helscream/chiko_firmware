@@ -14,6 +14,7 @@ struct ChikoFirmwareUpdateStatus {
 
 bool prepareChikoFirmwareUpdate(const char* channel, const char* version);
 void startChikoFirmwareUpdate();
+bool runChikoFirmwareUpdateIfPending();
 bool isChikoFirmwareUpdateActive();
 void getChikoFirmwareUpdateStatus(ChikoFirmwareUpdateStatus* output);
 

@@ -38,7 +38,8 @@ constexpr uint8_t PLAYGROUND_BUTTON_ACT = 3;
 constexpr uint8_t DIRECTION_PAD_BINDING_COUNT = 4;
 constexpr uint8_t DIRECTION_PAD_BINDINGS_VERSION = 1;
 constexpr uint8_t DOUBLE_TAP_BINDING_COUNT = 6;
-constexpr uint8_t DOUBLE_TAP_BINDINGS_VERSION = 1;
+constexpr uint8_t DOUBLE_TAP_BINDINGS_VERSION = 2;
+constexpr uint8_t DOUBLE_TAP_MAX_LOOP_COUNT = 5;
 constexpr uint8_t DIRECTION_PAD_UNASSIGNED = 0;
 constexpr uint8_t DIRECTION_PAD_ACTION = 1;
 constexpr uint8_t DIRECTION_PAD_LEGACY_DISABLED = 2;
@@ -79,6 +80,19 @@ struct StoredDoubleTapBindings {
   uint8_t version;
   WifiDoubleTapBinding bindings[DOUBLE_TAP_BINDING_COUNT];
 };
+
+struct LegacyWifiDoubleTapBinding {
+  uint8_t type;
+  char target[WIFI_DOUBLE_TAP_TARGET_CAPACITY];
+  int8_t faceSlot;
+};
+
+struct LegacyStoredDoubleTapBindings {
+  uint8_t version;
+  LegacyWifiDoubleTapBinding bindings[DOUBLE_TAP_BINDING_COUNT];
+};
+
+bool saveDoubleTapBindings(const WifiDoubleTapBinding* bindings);
 
 size_t boundedStringLength(const char* value, size_t capacity) {
   size_t length = 0;
@@ -283,6 +297,7 @@ void makeDefaultDoubleTapBindings(WifiDoubleTapBinding* bindings) {
   for (uint8_t index = 0; index < DOUBLE_TAP_BINDING_COUNT; ++index) {
     bindings[index].type = WIFI_DOUBLE_TAP_DEFAULT;
     bindings[index].faceSlot = -1;
+    bindings[index].loopCount = 1;
   }
 }
 
@@ -299,6 +314,11 @@ bool isValidDoubleTapBindings(const WifiDoubleTapBinding* bindings) {
       }
     } else if (binding.type == DOUBLE_TAP_BINDINGS_FACE &&
                (binding.faceSlot < 0 || binding.faceSlot >= 6)) {
+      return false;
+    }
+    if (binding.loopCount == 0 ||
+        binding.loopCount > DOUBLE_TAP_MAX_LOOP_COUNT ||
+        (binding.type == DOUBLE_TAP_BINDINGS_ACT && binding.loopCount != 1)) {
       return false;
     }
   }
@@ -329,6 +349,30 @@ bool loadDoubleTapBindings(WifiDoubleTapBinding* bindings) {
     return true;
   }
 
+  if (storedSize == sizeof(LegacyStoredDoubleTapBindings)) {
+    LegacyStoredDoubleTapBindings legacy = {};
+    const bool loaded =
+        preferences.getBytes(DOUBLE_TAP_KEY, &legacy, sizeof(legacy)) ==
+            sizeof(legacy) &&
+        legacy.version == 1;
+    preferences.end();
+    if (!loaded) {
+      chikoLog(LOG_TAG, "Stored double-tap assignments are invalid.");
+      return false;
+    }
+    makeDefaultDoubleTapBindings(bindings);
+    for (uint8_t index = 0; index < DOUBLE_TAP_BINDING_COUNT; ++index) {
+      bindings[index].type = legacy.bindings[index].type;
+      memcpy(bindings[index].target, legacy.bindings[index].target,
+             sizeof(bindings[index].target));
+      bindings[index].faceSlot = legacy.bindings[index].faceSlot;
+    }
+    if (!isValidDoubleTapBindings(bindings) ||
+        !saveDoubleTapBindings(bindings)) {
+      return false;
+    }
+    return true;
+  }
   StoredDoubleTapBindings stored = {};
   const bool loaded =
       storedSize == sizeof(stored) &&
@@ -633,6 +677,7 @@ void WifiLandingPageServerTask(void*) {
       } else if (binding.type == DOUBLE_TAP_BINDINGS_FACE) {
         item["target"] = binding.faceSlot;
       }
+      item["loopCount"] = binding.loopCount;
     }
     if (measureJson(document) + 1 > outputCapacity) {
       return false;
@@ -781,6 +826,17 @@ void WifiLandingPageServerTask(void*) {
         }
         binding.type = static_cast<uint8_t>(type);
         binding.faceSlot = -1;
+        long loopCount = 1;
+        if (!item["loopCount"].isNull() &&
+            !parseJsonInteger(item["loopCount"], 1,
+                              DOUBLE_TAP_MAX_LOOP_COUNT, &loopCount)) {
+          return false;
+        }
+        binding.loopCount = static_cast<uint8_t>(loopCount);
+        if (binding.type == DOUBLE_TAP_BINDINGS_ACT &&
+            binding.loopCount != 1) {
+          return false;
+        }
         if (binding.type == DOUBLE_TAP_BINDINGS_ACTION ||
             binding.type == DOUBLE_TAP_BINDINGS_ACT) {
           if (!item["target"].is<const char*>() ||

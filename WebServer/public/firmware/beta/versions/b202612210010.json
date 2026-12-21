@@ -1,0 +1,8 @@
+{
+  "target": "chiko_main",
+  "channel": "beta",
+  "version": "b202612210010",
+  "binary": "b202612210010.bin",
+  "size": 1473504,
+  "sha256": "d0546270b98b3ee549bc6c08d78e77904c83a101289f52e5bd7bfaac22514acd"
+}

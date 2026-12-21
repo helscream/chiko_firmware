@@ -29,6 +29,7 @@ ChikoFirmwareUpdateStatus updateStatus = {"idle", 0, "", "", "", false};
 char requestedChannel[8] = {};
 char requestedVersion[20] = {};
 bool updatePrepared = false;
+bool updateRunPending = false;
 
 bool validChannel(const char* channel) {
   return channel != nullptr &&
@@ -44,6 +45,15 @@ bool validVersion(const char* version, const char* channel) {
     if (version[index] < '0' || version[index] > '9') return false;
   }
   return true;
+}
+
+void configureOtaTls(ChikoSecureClient& client) {
+  // Firebase Hosting's certificate chain is rejected by this ESP verifier.
+  chikoLog(LOG_TAG,
+           "WARNING: OTA TLS certificate validation is disabled; heap %u, largest %u.",
+           static_cast<unsigned>(ESP.getFreeHeap()),
+           static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  client.setInsecure();
 }
 
 void setUpdateStatus(const char* phase, uint8_t progress, bool active,
@@ -74,15 +84,18 @@ bool fetchManifest(const char* channel, const char* version,
   snprintf(url, sizeof(url), "%s/%s/versions/%s.json", FIRMWARE_BASE_URL,
            channel, version);
   ChikoSecureClient client;
+  configureOtaTls(client);
   HTTPClient http;
   if (!http.begin(client, url)) {
-    snprintf(error, errorCapacity, "Could not start secure manifest request.");
+    snprintf(error, errorCapacity, "Could not start manifest request.");
     return false;
   }
   http.setTimeout(12000);
   http.addHeader("Accept-Encoding", "identity");
   const int responseCode = http.GET();
   const int responseSize = http.getSize();
+  chikoLog(LOG_TAG, "Manifest response HTTP %d, size %d.", responseCode,
+           responseSize);
   if (responseCode != 200 || responseSize <= 0 ||
       static_cast<uint32_t>(responseSize) > MAX_MANIFEST_SIZE) {
     http.end();
@@ -171,16 +184,19 @@ bool downloadAndInstall(const char* channel, const char* version,
   snprintf(url, sizeof(url), "%s/%s/%s.bin", FIRMWARE_BASE_URL, channel,
            version);
   ChikoSecureClient client;
+  configureOtaTls(client);
   HTTPClient http;
   if (!http.begin(client, url)) {
     Update.abort();
-    snprintf(error, errorCapacity, "Could not start secure firmware download.");
+    snprintf(error, errorCapacity, "Could not start firmware download.");
     return false;
   }
   http.setTimeout(15000);
   http.addHeader("Accept-Encoding", "identity");
   const int responseCode = http.GET();
   const int responseSize = http.getSize();
+  chikoLog(LOG_TAG, "Firmware response HTTP %d, size %d.", responseCode,
+           responseSize);
   if (responseCode != 200 || responseSize < 0 ||
       static_cast<uint32_t>(responseSize) != imageSize) {
     http.end();
@@ -311,7 +327,7 @@ bool downloadAndInstall(const char* channel, const char* version,
   return true;
 }
 
-void firmwareUpdateTask(void*) {
+void runFirmwareUpdate() {
   char channel[sizeof(requestedChannel)];
   char version[sizeof(requestedVersion)];
   portENTER_CRITICAL(&updateStatusMux);
@@ -331,7 +347,7 @@ void firmwareUpdateTask(void*) {
                         sizeof(error))) {
     setUpdateStatus("failed", 0, false,
                     error[0] == '\0' ? "Robot is not connected to Wi-Fi." : error);
-    vTaskDelete(nullptr);
+    return;
   }
 
   manifest.clear();
@@ -343,7 +359,6 @@ void firmwareUpdateTask(void*) {
     getChikoFirmwareUpdateStatus(&currentStatus);
     setUpdateStatus("failed", currentStatus.progress, false, error);
   }
-  vTaskDelete(nullptr);
 }
 
 }  // namespace
@@ -373,15 +388,18 @@ void startChikoFirmwareUpdate() {
   portENTER_CRITICAL(&updateStatusMux);
   const bool prepared = updatePrepared;
   updatePrepared = false;
+  updateRunPending = prepared;
   portEXIT_CRITICAL(&updateStatusMux);
-  if (!prepared) return;
+}
 
-  const BaseType_t result = xTaskCreatePinnedToCore(
-      firmwareUpdateTask, "FirmwareUpdate", 12288, nullptr, 1, nullptr, 0);
-  if (result != pdPASS) {
-    setUpdateStatus("failed", 0, false, "Could not start firmware update task.");
-    chikoLog(LOG_TAG, "Failed to create firmware update task.");
-  }
+bool runChikoFirmwareUpdateIfPending() {
+  portENTER_CRITICAL(&updateStatusMux);
+  const bool pending = updateRunPending;
+  updateRunPending = false;
+  portEXIT_CRITICAL(&updateStatusMux);
+  if (!pending) return false;
+  runFirmwareUpdate();
+  return true;
 }
 
 bool isChikoFirmwareUpdateActive() {

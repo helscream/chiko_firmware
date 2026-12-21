@@ -270,10 +270,16 @@
     jointAwaitingUpdate = false;
   }
 
+  function hasFreshRobotState(state) {
+    const lastSeen = Number(state?.lastSeen);
+    if (!Number.isFinite(lastSeen) || lastSeen <= 0) return false;
+    const age = Date.now() - lastSeen;
+    return age >= -45000 && age < 45000;
+  }
+
   function renderRobotStatus() {
     const state = robotState;
-    const online = Boolean(state && Number(state.lastSeen) > 0 &&
-      Date.now() - Number(state.lastSeen) < 45000);
+    const online = hasFreshRobotState(state);
     const onlineLabel = accountBar.querySelector("#chiko-online");
     const status = stateError ? "Status unavailable"
       : (online ? "Online" : (state ? "Offline · last reported" : "Offline"));
@@ -442,17 +448,25 @@
   }
 
   function getConfiguredAlarms(settings) {
-    if (Array.isArray(settings.alarms)) return settings.alarms;
+    if (Array.isArray(settings.alarms)) {
+      return settings.alarms.map((alarm, index) => ({
+        ...alarm,
+        name: typeof alarm?.name === "string" && alarm.name.trim()
+          ? alarm.name.trim() : `Alarm ${index + 1}`,
+        runCount: alarm?.type === "act" ? 1 : alarm?.runCount,
+      }));
+    }
     const alarmTime = settings.alarmTime || "07:00";
     const runCount = settings.alarmRunCount ?? 1;
     if (settings.alarmEnabled || settings.alarmTarget ||
         alarmTime !== "07:00" || runCount !== 1 || settings.alarmType === "act") {
       return [{
+        name: "Alarm 1",
         enabled: Boolean(settings.alarmEnabled),
         time: alarmTime,
         type: settings.alarmType === "act" ? "act" : "action",
         target: settings.alarmTarget || "",
-        runCount,
+        runCount: settings.alarmType === "act" ? 1 : runCount,
         days: 127,
       }];
     }
@@ -470,10 +484,31 @@
     });
   }
 
+  function reportedAlarms(settings) {
+    if (Array.isArray(settings.alarms)) return settings.alarms;
+    if (settings.alarms !== undefined && settings.alarms !== null) return null;
+    const reportsNoAlarms = settings.alarmEnabled === false &&
+      settings.alarmTime === "07:00" && settings.alarmType === "action" &&
+      settings.alarmTarget === "" && settings.alarmRunCount === 1;
+    return reportsNoAlarms ? [] : null;
+  }
+
+  function alarmSyncStatusFromState(alarms, state) {
+    if (!hasFreshRobotState(state)) return "unavailable";
+    if (!(state.alarmVersion >= 2)) return "unsupported";
+    const settings = state.settings;
+    if (!settings || typeof settings !== "object") return "pending";
+    const current = reportedAlarms(settings);
+    if (current === null) return "pending";
+    return configuredAlarmsMatch(current, alarms)
+      ? "synchronized" : "pending";
+  }
+
+  window.ChikoAlarmSync = {statusFromState: alarmSyncStatusFromState};
+  window.ChikoRobotState = {isFresh: hasFreshRobotState};
+
   function settingsSyncStatus(settings, state) {
-    const lastSeen = Number(state.lastSeen || 0);
-    if (!lastSeen || Date.now() - lastSeen >= 45000)
-      return "unavailable";
+    if (!hasFreshRobotState(state)) return "unavailable";
     const current = state.settings;
     if (!current || typeof current !== "object") return "pending";
     const scalarFields = [
@@ -506,15 +541,7 @@
   }
 
   function alarmSyncStatus(settings, state) {
-    const lastSeen = Number(state.lastSeen || 0);
-    if (!lastSeen || Date.now() - lastSeen >= 45000)
-      return "unavailable";
-    if (!(state.alarmVersion >= 2)) return "unsupported";
-    const current = state.settings;
-    if (!current || typeof current !== "object" ||
-        !Array.isArray(current.alarms)) return "pending";
-    return configuredAlarmsMatch(current.alarms,
-      getConfiguredAlarms(settings)) ? "synchronized" : "pending";
+    return alarmSyncStatusFromState(getConfiguredAlarms(settings), state);
   }
 
   async function getConfig() {
@@ -561,18 +588,23 @@
             Array.isArray(binding) || !Number.isInteger(Number(binding.type)))) {
         throw new Error("Invalid double-tap assignments.");
       }
-      return entries.map((binding) => ({
-        type: Number(binding?.type ?? 0),
-        target: binding?.target ?? "",
-      }));
+      return entries.map((binding) => {
+        const type = Number(binding?.type ?? 0);
+        return {
+          type,
+          target: binding?.target ?? "",
+          loopCount: type === 1 || type === 3
+            ? Number(binding?.loopCount ?? 1) : 1,
+        };
+      });
     }
 
     const bindings = Array.from({length: doubleTapInputCount}, () =>
-      ({type: 0, target: ""}));
+      ({type: 0, target: "", loopCount: 1}));
     for (const action of config.actions || []) {
       const face = Number(action.gestureFace ?? -1);
       if (Number.isInteger(face) && face >= 0 && face < doubleTapInputCount) {
-        bindings[face] = {type: 1, target: action.name};
+        bindings[face] = {type: 1, target: action.name, loopCount: 1};
       }
     }
     return bindings;
@@ -1085,7 +1117,7 @@
   async function validateActFaces(steps, requireSynced = true) {
     if (!steps.some((step) => step.faceSlot !== undefined)) return;
     const state = await getState();
-    if (state.actFaceVersion !== 1 || !state.lastSeen || Date.now() - state.lastSeen >= 45000)
+    if (state.actFaceVersion !== 1 || !hasFreshRobotState(state))
       throw new Error("Connect a robot with firmware that supports Act faces.");
     const meta = (await root.child("faceMeta").once("value")).val() || {};
     for (const step of steps) {
@@ -1250,21 +1282,32 @@
       getState(),
       root.child("faceMeta").once("value").then((snapshot) => snapshot.val() || {}),
     ]);
-    if (state.doubleTapBindingsVersion !== 1 ||
-        !state.lastSeen || Date.now() - Number(state.lastSeen) >= 45000) {
+    if (state.doubleTapBindingsVersion !== 2 ||
+        !hasFreshRobotState(state)) {
       throw new Error("Connect a robot with firmware that supports double-tap assignments.");
     }
-    const bindings = JSON.parse(form.bindings || "null");
-    if (!Array.isArray(bindings) || bindings.length !== doubleTapInputCount) {
-      throw new Error("Choose an assignment for each double-tap face.");
-    }
     const currentBindings = getDoubleTapBindings(config);
+    let bindings;
+    if (form.index !== undefined) {
+      const index = Number(form.index);
+      if (!Number.isInteger(index) || index < 0 ||
+          index >= doubleTapInputCount) {
+        throw new Error("Choose a valid double-tap face.");
+      }
+      bindings = currentBindings.map((binding) => ({...binding}));
+      bindings[index] = JSON.parse(form.binding || "null");
+    } else {
+      bindings = JSON.parse(form.bindings || "null");
+      if (!Array.isArray(bindings) || bindings.length !== doubleTapInputCount) {
+        throw new Error("Choose an assignment for each double-tap face.");
+      }
+    }
     const normalized = bindings.map((binding, index) => {
       const type = Number(binding?.type);
       if (!Number.isInteger(type) || type < 0 || type > 3) {
         throw new Error("Invalid double-tap target type.");
       }
-      if (type === 0) return {type: 0, target: ""};
+      if (type === 0) return {type: 0, target: "", loopCount: 1};
       const target = type === 3 ? Number(binding.target) : String(binding.target || "");
       if ((type === 1 || type === 2) &&
           (!target || target.length > 24 || !/^[A-Za-z0-9 _-]+$/.test(target))) {
@@ -1273,15 +1316,23 @@
       if (type === 3 && (!Number.isInteger(target) || target < 0 || target >= 6)) {
         throw new Error("Select a valid saved Face.");
       }
+      const loopCount = type === 1 || type === 3
+        ? Number(binding?.loopCount ?? 1) : 1;
+      if ((type === 1 || type === 3) &&
+          (!Number.isInteger(loopCount) || loopCount < 1 || loopCount > 5)) {
+        throw new Error("Choose a loop count from 1 to 5 for each Action or Face.");
+      }
       const normalizedBinding = {
         type,
         target: type === 3 ? target : String(target),
+        loopCount,
       };
       const unchanged = currentBindings[index].type === type &&
-        String(currentBindings[index].target) === normalizedBinding.target;
+        String(currentBindings[index].target) === normalizedBinding.target &&
+        Number(currentBindings[index].loopCount ?? 1) === loopCount;
       const existingTarget = doubleTapTarget(currentBindings[index], config, faceMeta);
       const nextTarget = doubleTapTarget(normalizedBinding, config, faceMeta);
-      if (type !== 0 && !nextTarget) {
+      if (type !== 0 && !nextTarget && !unchanged) {
         throw new Error("The selected Action, Act, or Face is unavailable.");
       }
       if (!unchanged && ((!access.role || access.role !== "admin") &&
@@ -1291,7 +1342,13 @@
       }
       return normalizedBinding;
     });
-    for (const faceTarget of normalized.filter((binding) => binding.type === 3)) {
+    for (let index = 0; index < normalized.length; index += 1) {
+      const faceTarget = normalized[index];
+      const previous = currentBindings[index];
+      const unchanged = previous.type === faceTarget.type &&
+        String(previous.target) === String(faceTarget.target) &&
+        Number(previous.loopCount ?? 1) === faceTarget.loopCount;
+      if (faceTarget.type !== 3 || unchanged) continue;
       const slot = faceTarget.target;
       const meta = faceMeta[`slot${slot}`];
       if (state.faceStorageVersion !== 1 ||
@@ -1798,7 +1855,7 @@
     }
     if (importedActions.length) await ensureCollectionsVersion(config, access);
     if (type === "acts" && content.item.steps.some((step) => step.faceSlot !== undefined) &&
-        (state.actFaceVersion !== 1 || !state.lastSeen || Date.now() - state.lastSeen >= 45000)) {
+        (state.actFaceVersion !== 1 || !hasFreshRobotState(state))) {
       throw new Error("Connect a robot with firmware that supports Act faces.");
     }
 
@@ -2008,8 +2065,7 @@
       const requireAdminOnlineRobot = async () => {
         const access = await getAccess();
         if (access.role !== "admin") throw new Error("Administrator access is required.");
-        const lastSeen = Number(state.lastSeen || 0);
-        if (!lastSeen || Date.now() - lastSeen >= 45000)
+        if (!hasFreshRobotState(state))
           throw new Error("Connect to the robot before using this control.");
       };
       if (path === "/api/firmware" && method === "GET") {
@@ -2018,7 +2074,6 @@
         const channel = storedChannel || "release";
         if (!firmwareChannels.includes(channel))
           throw new Error("Firmware update channel setting is invalid.");
-        const lastSeen = Number(state.lastSeen || 0);
         return jsonResponse({
           channel,
           isAdmin: access.role === "admin",
@@ -2027,7 +2082,7 @@
           firmwareVersion: typeof state.firmwareVersion === "string"
             ? state.firmwareVersion : "unavailable",
           firmwareUpdate: state.firmwareUpdate || {},
-          online: lastSeen > 0 && Date.now() - lastSeen < 45000,
+          online: hasFreshRobotState(state),
         });
       }
       if (path === "/api/firmware/channel" && method === "POST") {
@@ -2239,8 +2294,7 @@
           runningActIndex: Number(state.runningActIndex ?? -1),
           lastSeen,
           actionSyncAvailable: state.configSyncVersion === 1 &&
-            lastSeen > 0 &&
-            Date.now() - lastSeen < 45000 &&
+            hasFreshRobotState(state) &&
             typeof desiredActionRevision === "string" &&
             desiredActionRevision.length > 0,
           desiredActionRevision,
@@ -2278,8 +2332,8 @@
               }]
               : [];
           }),
-          supported: state.doubleTapBindingsVersion === 1,
-          online: Boolean(state.lastSeen && Date.now() - Number(state.lastSeen) < 45000),
+          supported: state.doubleTapBindingsVersion === 2,
+          online: hasFreshRobotState(state),
           lastSeen: Number(state.lastSeen || 0),
         });
       }
@@ -2323,8 +2377,7 @@
           runningActionIndex: Number(state.runningActionIndex ?? -1),
           lastSeen,
           actSyncAvailable: state.configSyncVersion === 1 &&
-            lastSeen > 0 &&
-            Date.now() - lastSeen < 45000 &&
+            hasFreshRobotState(state) &&
             typeof desiredActRevision === "string" &&
             desiredActRevision.length > 0,
           desiredActRevision,
@@ -2408,6 +2461,8 @@
         const access = await getAccess();
         return jsonResponse({
           alarms: getConfiguredAlarms(settings),
+          timezoneOffsetMinutes: settings.timezoneOffsetMinutes,
+          daylightOffsetMinutes: settings.daylightOffsetMinutes,
           alarmSupported: state.alarmVersion >= 2,
           isAdmin: access.role === "admin",
           settingsSync: settingsSyncStatus(settings, state),
@@ -2436,6 +2491,9 @@
         for (const alarm of alarms) {
           if (!alarm || typeof alarm !== "object" || Array.isArray(alarm) ||
               typeof alarm.enabled !== "boolean" ||
+              (alarm.name !== undefined &&
+                (typeof alarm.name !== "string" || !alarm.name.trim() ||
+                  alarm.name.trim().length > 32)) ||
               !/^([01]\d|2[0-3]):[0-5]\d$/.test(alarm.time || "") ||
               !["action", "act"].includes(alarm.type) ||
               typeof alarm.target !== "string" || alarm.target.length > 24 ||
@@ -2443,13 +2501,18 @@
               alarm.runCount > 5 || !Number.isInteger(alarm.days) ||
               alarm.days < 1 || alarm.days > 127)
             return errorResponse("One or more alarm settings are invalid.", 400);
+          const name = alarm.name === undefined
+            ? `Alarm ${savedAlarms.length + 1}` : alarm.name.trim();
           const targets = alarm.type === "act" ? config.acts || [] : config.actions || [];
           if (alarm.enabled &&
               (!alarm.target || !targets.some((target) => target.name === alarm.target)))
             return errorResponse("Each enabled alarm must use an existing Action or Act.", 400);
           savedAlarms.push({
+            name,
             enabled: alarm.enabled, time: alarm.time, type: alarm.type,
-            target: alarm.target, runCount: alarm.runCount, days: alarm.days,
+            target: alarm.target,
+            runCount: alarm.type === "act" ? 1 : alarm.runCount,
+            days: alarm.days,
           });
         }
         const firstAlarm = savedAlarms[0];

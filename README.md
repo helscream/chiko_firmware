@@ -43,12 +43,16 @@ indication. The single-color LED uses a continuous fast blink in access-point
 mode, with distinct patterns for connection, low-battery, and update states.
 Existing settings are migrated automatically when the stored format is upgraded.
 Playground can route each of the six double-tap sensor sides to any saved
-Action, Act, or Face, or restore its built-in default. The defaults are Top:
-look up, Bottom: look down, Left: clock, Right: Wi-Fi, Back: robot ID, and
-Front: built-in dance. The Actions editor retains a per-action trigger toggle;
-new Actions are disabled until assigned in Playground. The Actions editor can
-expand or collapse all commands and proportionally scale joint-command speeds
-across its routines.
+Action, Act, or Face, or restore its built-in default. Actions and Faces can
+run 1–5 loops per double-tap assignment; Acts always run once. The defaults
+are Top: look up, Bottom: look down, Left: clock, Right: Wi-Fi, Back: robot ID,
+and Front: built-in dance. Each sensor side has its own Save control. See the
+[double-tap assignment API and firmware contract](WebServer/README.md#playground-double-tap-assignment-api-and-firmware-contract)
+for the cloud endpoint, Firebase schema and rules, capability version, storage
+migration, and shared playback libraries. The Actions editor retains a
+per-action trigger toggle; new Actions are disabled until assigned in
+Playground. The Actions editor can expand or collapse all commands and
+proportionally scale joint-command speeds across its routines.
 
 ## Shared Firmware Communication and Controls
 
@@ -66,6 +70,41 @@ complete string payload and streams responses with a smaller-reservation
 fallback and geometric growth, so future state/configuration fields are not
 constrained by a hard-coded 4 KB state buffer. Known-length HTTP response
 bodies are limited to 64 KiB to protect the ESP32 heap.
+When adding stack-backed character arrays to an ArduinoJson document, pass them
+through a `const char*` pointer so the document copies the text before the
+source storage expires. Passing a const character array directly can make the
+document retain a pointer to temporary state and publish corrupted strings.
+For configuration sync, the robot first reads Firebase's shallow section
+index and then fetches Actions, Acts, Settings, and Playground individually
+instead of buffering the full configuration document.
+
+Alarm scheduling, its API contract, runtime behavior, and troubleshooting are
+documented in [`WebServer/README.md`](./WebServer/README.md#alarm-synchronization-contract-and-diagnosis).
+Settings, Actions, Acts, and Playground changes are written to Realtime
+Database with a section revision and a `syncConfig` notification. The robot
+applies the changed section and publishes state immediately; periodic revision
+checks recover if a notification is missed. Alarm sync status compares the
+saved alarm list with the alarms reported in the robot's live state. On serial
+at 115200 baud, look for `Applied N alarm settings`, `Rejected cloud
+configuration`, `Applied changed settings configuration`, and `Failed to read
+configuration revisions` to distinguish a rejected alarm from a communication
+or publication delay. Firebase TLS starts only after system time is valid, so
+an initial `Waiting for valid system time before Firebase TLS` message is
+expected until NTP completes.
+
+Firebase uses the ESP32 Arduino framework's `HTTPClient` and secure Wi-Fi
+client for HTTPS. Response reading uses the Arduino `Client` interface rather
+than depending directly on the framework's `NetworkClient` type. The framework
+`Network` library remains a required PlatformIO dependency: the framework's
+Wi-Fi headers include it. Its networking implementation cannot be replaced by
+a local robot communication API because Firebase is reached over Wi-Fi/HTTPS.
+Known-length response buffers are allocated after the HTTPS request begins,
+then the TLS connection is closed before copying the response into a `String`.
+Do not reserve a large response buffer before TLS certificate verification;
+doing so can starve the TLS handshake. Configuration section requests keep
+those response buffers smaller. In serial errors, `-10` is
+`HTTPC_ERROR_STREAM_WRITE` (response-buffer failure), not an HTTP transport
+status; HTTP 200 confirms the server returned a successful response.
 
 The main loop polls `pollChikoPowerButton()` as the common physical stop
 control. When stop is enabled, a press calls `stopCustomAction()` (the shared
@@ -156,7 +195,11 @@ reinstall or downgrade, with beta builds available by opt-in. OTA requires a
 robot already running compatible firmware and a dual-app partition layout;
 older robots need a one-time wired flash. Keep the robot powered on and
 connected during installation. A newly installed image that fails to boot may
-require wired recovery.
+require wired recovery. OTA uses the shared secure client, but currently
+disables certificate validation for its two requests because Firebase Hosting's
+chain is rejected by the ESP verifier. This does not disable certificate
+validation for other Firebase traffic; see the OTA security warning in
+[`WebServer/README.md`](WebServer/README.md#ota-firmware-updates).
 
 ## Contributing
 Contributions are welcome! Please fork the repo and submit a merge request.

@@ -61,14 +61,166 @@ async function main() {
   assert.doesNotMatch(storeMarkup, /Your public name|public-screen-name/);
   assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
   const playgroundMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "remote.html"), "utf8");
+  const cloudMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8");
+  assert.match(playgroundMarkup, /viewport-fit=cover/);
+  assert.match(playgroundMarkup, /env\(safe-area-inset-top\)/);
+  assert.match(playgroundMarkup, /min-height:100dvh/);
+  assert.match(playgroundMarkup, /@media\(max-width:700px\)[\s\S]*font-size:16px/);
+  assert.match(playgroundMarkup, /Runs \(Action Loop only\)/);
+  assert.match(playgroundMarkup, /runCount\.disabled=!editable\|\|actSelected/);
+  assert.match(playgroundMarkup, /if\(actSelected\)runCount\.value="1"/);
+  assert.match(playgroundMarkup, /Schedule up to 8 alarms using the robot's local time\./);
+  const faceLoaderStart = playgroundMarkup.indexOf("async function loadPlaygroundFaces(){");
+  const faceLoaderEnd = playgroundMarkup.indexOf("\nasync function sendPlaygroundFace", faceLoaderStart);
+  assert.ok(faceLoaderStart >= 0 && faceLoaderEnd > faceLoaderStart,
+    "Playground face loader is present");
+  const makeFaceNode = () => ({
+    children: [], dataset: {},
+    append(...children) { this.children.push(...children); },
+    appendChild(child) { this.children.push(child); },
+    setAttribute() {},
+  });
+  const faceList = {
+    children: [],
+    textContent: "Loading faces...",
+    replaceChildren() { this.children = []; this.textContent = ""; },
+    appendChild(child) { this.children.push(child); },
+    querySelector() { return null; },
+  };
+  const faceStatus = {textContent: ""};
+  const faceLoaderContext = {
+    document: {
+      activeElement: {},
+      getElementById: (id) => id === "playgroundFaces" ? faceList : faceStatus,
+      createElement: makeFaceNode,
+      createTextNode: (text) => ({textContent: text}),
+    },
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        faces: [{slot: 0, name: "Smile", synced: true}],
+        lastSeen: Date.now(), runningFaceIndex: -1, pendingFaceIndex: -1,
+      }),
+    }),
+    window: {
+      ChikoRobotState: {isFresh: () => true},
+      ChikoIcons: {setContentIcon() {}, svg: () => "<svg></svg>"},
+    },
+    faceRefreshSequence: 0,
+    faceStatusFresh: false,
+    faceStatusChecked: false,
+    faceStatusLastSeen: 0,
+    faceSyncAvailable: false,
+    pendingFaceCommand: null,
+    playgroundFaces: [],
+    runningFaceIndex: -1,
+    pendingFaceIndex: -1,
+    facePlayback: {observe() {}, message: ""},
+    makeActionIconButton: makeFaceNode,
+    updatePlaygroundFaceButtons() {},
+    Date,
+  };
+  vm.runInNewContext(playgroundMarkup.slice(faceLoaderStart, faceLoaderEnd), faceLoaderContext);
+  await faceLoaderContext.loadPlaygroundFaces();
+  assert.equal(faceList.children.length, 1);
+  assert.equal(faceList.textContent, "");
+  const availabilityHelper = playgroundMarkup.match(
+    /function updateGestureRobotAvailability\(\)\{[\s\S]*?\n\}/,
+  );
+  assert.ok(availabilityHelper, "Playground robot availability helper is present");
+  let availabilityRenders = 0;
+  const availabilityContext = {
+    gestureData: {online: false},
+    gestureRobotState: {lastSeen: Date.now()},
+    window: {ChikoRobotState: {isFresh: (state) =>
+      Number(state?.lastSeen) > Date.now() - 45000}},
+    renderGestureAssignments() { availabilityRenders++; },
+  };
+  vm.runInNewContext(`${availabilityHelper[0]}\nthis.update=updateGestureRobotAvailability;`,
+    availabilityContext);
+  availabilityContext.update();
+  assert.equal(availabilityContext.gestureData.online, true);
+  assert.equal(availabilityRenders, 1);
+  availabilityContext.gestureRobotState.lastSeen = Date.now() - 60000;
+  availabilityContext.update();
+  assert.equal(availabilityContext.gestureData.online, false);
+  assert.equal(availabilityRenders, 2);
   assert.match(playgroundMarkup, /id="playgroundAlarmForm"/);
   assert.match(playgroundMarkup, /Schedule up to 8 alarms/);
   assert.match(playgroundMarkup, /id="alarmSyncStatus"/);
   assert.match(playgroundMarkup, /days:alarmWeekdays/);
+  assert.match(playgroundMarkup, /makeAlarmControl\("input",alarm\.name\|\|"Alarm "\+\(index\+1\),"name"\)/);
+  assert.match(playgroundMarkup, /getCurrentRobotAlarmTime/);
+  assert.match(playgroundMarkup, /getAlarmDaysSummary/);
+  assert.match(playgroundMarkup, /edit\.dataset\.intent="positive"/);
+  assert.match(playgroundMarkup, /edit\.dataset\.action="edit"/);
+  assert.match(playgroundMarkup, /window\.ChikoIcons\.set\(remove,"delete"/);
+  assert.match(playgroundMarkup, /className="alarm-entry-save"/);
+  assert.match(playgroundMarkup, /actionsWrap\.append\(edit,save,remove\)/);
+  assert.match(playgroundMarkup, /classList\.toggle\("is-dirty",changed\)/);
+  assert.match(playgroundMarkup, /save\.disabled=!editable\|\|!changed/);
+  assert.match(playgroundMarkup, /\.alarm-entry-save:not\(:disabled\):hover[^}]*transform:translateY\(-2px\) scale\(1\.06\)/);
+  assert.match(playgroundMarkup, /\.alarm-entry-save:disabled,.alarm-save-empty:disabled\{[^}]*color:var\(--muted\);[^}]*opacity:\.58/);
+  assert.match(playgroundMarkup, /rows\.length===0&&structureChanged/);
+  assert.doesNotMatch(playgroundMarkup, /id="savePlaygroundAlarm"/);
+  assert.match(playgroundMarkup, /aria-controls/);
+  assert.match(playgroundMarkup, /grid-template-rows:0fr/);
+  assert.match(playgroundMarkup, /\.alarm-entry-editor[^}]*transition:none/);
+  const alarmTimeHelper = playgroundMarkup.match(
+    /function getCurrentRobotAlarmTime\(\)\{[\s\S]*?\n\}/,
+  );
+  assert.ok(alarmTimeHelper, "alarm time helper exists");
+  class FixedDate extends Date {
+    static now() { return Date.UTC(2024, 0, 1, 23, 30); }
+  }
+  const alarmClockContext = {
+    Date: FixedDate,
+    playgroundAlarmConfig: {timezoneOffsetMinutes: 120, daylightOffsetMinutes: 60},
+  };
+  vm.runInNewContext(`${alarmTimeHelper[0]}\nthis.alarmTime=getCurrentRobotAlarmTime();`,
+    alarmClockContext);
+  assert.equal(alarmClockContext.alarmTime, "02:30");
+  const alarmDaysHelper = playgroundMarkup.match(
+    /function getAlarmDaysSummary\(mask\)\{[\s\S]*?\n\}/,
+  );
+  assert.ok(alarmDaysHelper, "alarm repeat-day summary helper exists");
+  const daySummaryContext = {
+    alarmDays: [
+      ["Monday", "Mon", 2], ["Tuesday", "Tue", 4], ["Wednesday", "Wed", 8],
+      ["Thursday", "Thu", 16], ["Friday", "Fri", 32], ["Saturday", "Sat", 64],
+      ["Sunday", "Sun", 1],
+    ],
+    alarmWeekdays: 62,
+    alarmWeekends: 65,
+  };
+  vm.runInNewContext(`${alarmDaysHelper[0]}\nthis.summaries=[62,65,127,42].map(getAlarmDaysSummary);`,
+    daySummaryContext);
+  assert.deepEqual(Array.from(daySummaryContext.summaries),
+    ["Weekdays", "Weekends", "Every day", "Mon · Wed · Fri"]);
   assert.match(playgroundMarkup, /addEventListener\("chiko:robot-state"/);
   assert.match(playgroundMarkup, /chiko:robot-state-error/);
-  assert.match(playgroundMarkup, /<section class="playground-automation"[\s\S]*<details class="custom gesture-card">/);
-  assert.doesNotMatch(playgroundMarkup.match(/<details class="custom gesture-card"[^>]*>/)[0], /\bopen\b/);
+  assert.match(playgroundMarkup, /window\.ChikoAlarmSync\.statusFromState/);
+  assert.match(playgroundMarkup, /window\.ChikoRobotState\.isFresh/);
+  assert.match(cloudMarkup, /window\.ChikoRobotState\s*=\s*\{\s*isFresh:\s*hasFreshRobotState\s*\}/);
+  assert.match(playgroundMarkup, /Robot status is offline or stale/);
+  assert.match(cloudMarkup, /age\s*>=\s*-45000\s*&&\s*age\s*<\s*45000/);
+  const controlsPosition = playgroundMarkup.indexOf('<div class="playground-control-column">');
+  const gesturePosition = playgroundMarkup.indexOf('<section class="custom gesture-card"');
+  const alarmPosition = playgroundMarkup.indexOf('<section class="custom alarm-card"');
+  const libraryPosition = playgroundMarkup.indexOf('<div class="playground-library">');
+  assert.ok(controlsPosition < gesturePosition && gesturePosition < alarmPosition &&
+    alarmPosition < libraryPosition,
+  "small-screen section order is Controls, Double-tap, Alarm, then libraries");
+  assert.match(playgroundMarkup,
+    /grid-template-areas:"controls" "gesture" "alarm" "library"/);
+  assert.match(playgroundMarkup,
+    /grid-template-areas:"controls gesture" "library alarm"/);
+  assert.match(playgroundMarkup, /Choose what happens when you double-tap each side/);
+  assert.doesNotMatch(playgroundMarkup, /<details class="custom gesture-card"/);
+  const libraryDetails = playgroundMarkup.match(/<details class="custom library-card"[^>]*>/g) || [];
+  assert.equal(libraryDetails.length, 3);
+  assert.ok(libraryDetails.every((details) => !/\bopen\b/.test(details)),
+    "Actions, Acts, and Faces libraries start collapsed");
   const refs = new Map();
   const databaseReads = [];
   const state = {
@@ -223,7 +375,9 @@ async function main() {
     setTimeout, clearTimeout, setInterval() {}, MutationObserver, ResizeObserver,
     TextEncoder, btoa, console,
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8"), context);
+  vm.runInNewContext(cloudMarkup, context);
+  assert.equal(window.ChikoRobotState.isFresh({lastSeen: Date.now()}), true);
+  assert.equal(window.ChikoRobotState.isFresh({lastSeen: Date.now() - 60000}), false);
   assert.match(gate.html, /<form id="chiko-login" hidden aria-labelledby="chiko-login-intro">/);
   const loginMarkup = gate.html.match(/<form id="chiko-login"[\s\S]*?<\/form>/)[0];
   assert.doesNotMatch(loginMarkup, /Chikobot Cloud|Robot credentials are managed separately/);
@@ -360,20 +514,78 @@ async function main() {
   assert.equal(alarmConfig.alarmSupported, true);
   assert.equal(alarmConfig.alarmSyncStatus, "synchronized");
   assert.deepEqual(alarmConfig.alarms, []);
+  assert.equal(alarmConfig.timezoneOffsetMinutes, 0);
+  assert.equal(alarmConfig.daylightOffsetMinutes, 0);
+  const noAlarmStateSettings = {
+    ...structuredClone(savedSettings),
+    alarmEnabled: false, alarmTime: "07:00", alarmType: "action",
+    alarmTarget: "", alarmRunCount: 1,
+  };
+  delete noAlarmStateSettings.alarms;
+  const noAlarmConfigSettings = structuredClone(savedSettings);
+  delete noAlarmConfigSettings.alarms;
+  delete noAlarmConfigSettings.alarmEnabled;
+  delete noAlarmConfigSettings.alarmTime;
+  delete noAlarmConfigSettings.alarmType;
+  delete noAlarmConfigSettings.alarmTarget;
+  delete noAlarmConfigSettings.alarmRunCount;
+  state.settings = noAlarmStateSettings;
+  values["robots/first/config"].settings = noAlarmConfigSettings;
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "synchronized");
+  state.settings.alarmTarget = "Unknown";
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "pending");
+  state.settings.alarmTarget = "";
+  state.settings.alarms = {0: {target: "Unknown"}};
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "pending");
+  delete state.settings.alarms;
+  values["robots/first/config"].settings = structuredClone(savedSettings);
+  state.settings = structuredClone(noAlarmStateSettings);
   const alarmList = [
-    {enabled: true, time: "08:15", type: "action", target: "Wave", runCount: 3, days: 62},
-    {enabled: true, time: "09:30", type: "act", target: "Dance", runCount: 1, days: 65},
+    {name: "Morning routine", enabled: true, time: "08:15", type: "action", target: "Wave", runCount: 3, days: 62},
+    {name: "Evening dance", enabled: true, time: "09:30", type: "act", target: "Dance", runCount: 4, days: 65},
   ];
+  const normalizedAlarmList = alarmList.map((alarm) => ({
+    ...alarm, runCount: alarm.type === "act" ? 1 : alarm.runCount,
+  }));
   const alarmForm = new URLSearchParams({alarms: JSON.stringify(alarmList)});
   alarmResponse = await window.fetch("/api/playground/alarm", {
     method: "POST", body: alarmForm,
   });
   assert.equal(alarmResponse.status, 200);
   assert.equal((await alarmResponse.json()).alarmSyncStatus, "pending");
-  assert.deepEqual(values["robots/first/config/settings"].alarms, alarmList);
+  assert.deepEqual(values["robots/first/config/settings"].alarms, normalizedAlarmList);
+  const savedAlarmSettings = structuredClone(values["robots/first/config/settings"]);
+  const legacyActAlarmSettings = structuredClone(savedAlarmSettings);
+  legacyActAlarmSettings.alarms[1].runCount = 4;
+  values["robots/first/config"].settings = legacyActAlarmSettings;
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarms[1].runCount, 1);
+  values["robots/first/config"].settings = structuredClone(savedAlarmSettings);
+  values["robots/first/config"].settings.alarms = [{...alarmList[0], name: undefined}];
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarms[0].name, "Alarm 1");
+  values["robots/first/config"].settings = savedAlarmSettings;
   values["robots/first/config"].settings =
     structuredClone(values["robots/first/config/settings"]);
   alarmForm.set("alarms", JSON.stringify([{...alarmList[0], days: 0}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], name: "  "}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], name: "A".repeat(33)}]));
+  alarmResponse = await window.fetch("/api/playground/alarm", {
+    method: "POST", body: alarmForm,
+  });
+  assert.equal(alarmResponse.status, 400);
+  alarmForm.set("alarms", JSON.stringify([{...alarmList[0], name: 7}]));
   alarmResponse = await window.fetch("/api/playground/alarm", {
     method: "POST", body: alarmForm,
   });
@@ -405,13 +617,18 @@ async function main() {
     method: "POST", body: settingsForm,
   });
   assert.equal(settingsResponse.status, 200);
-  assert.deepEqual(values["robots/first/config/settings"].alarms, alarmList);
-  state.settings.alarms = structuredClone(alarmList);
+  assert.deepEqual(values["robots/first/config/settings"].alarms, normalizedAlarmList);
+  state.settings.alarms = structuredClone(normalizedAlarmList);
   alarmResponse = await window.fetch("/api/playground/alarm");
   assert.equal((await alarmResponse.json()).alarmSyncStatus, "synchronized");
   assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
     "synchronized");
   state.lastSeen = Date.now() - 60000;
+  alarmResponse = await window.fetch("/api/playground/alarm");
+  assert.equal((await alarmResponse.json()).alarmSyncStatus, "unavailable");
+  assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
+    "unavailable");
+  state.lastSeen = Date.now() + 60000;
   alarmResponse = await window.fetch("/api/playground/alarm");
   assert.equal((await alarmResponse.json()).alarmSyncStatus, "unavailable");
   assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,

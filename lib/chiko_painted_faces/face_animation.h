@@ -8,9 +8,11 @@ class PaintedFaceAnimation {
   static constexpr int WAIT = -1;
   static constexpr int FINISHED = -2;
 
-  void start() {
+  void start(uint8_t loopCount = 0) {
     phase_ = 0;
     frame_ = 0;
+    loopCount_ = loopCount;
+    completedLoops_ = 0;
     visible_ = false;
     redraw_ = false;
     exitAfterEntry_ = false;
@@ -59,11 +61,18 @@ class PaintedFaceAnimation {
         return index;
       }
       if (phase_ == 0) {
-        phase_ = exitAfterEntry_ ? 2 : 1;
+        phase_ = exitAfterEntry_ || (loopCount_ > 0 && !manifest.counts[1])
+                     ? 2
+                     : 1;
         frame_ = 0;
       } else if (phase_ == 1) {
         if (!count) return WAIT;
-        frame_ = 0;
+        if (loopCount_ > 0 && ++completedLoops_ >= loopCount_) {
+          phase_ = 2;
+          frame_ = 0;
+        } else {
+          frame_ = 0;
+        }
       } else {
         return FINISHED;
       }
@@ -74,6 +83,8 @@ class PaintedFaceAnimation {
  private:
   uint8_t phase_ = 0;
   uint8_t frame_ = 0;
+  uint8_t loopCount_ = 0;
+  uint8_t completedLoops_ = 0;
   bool visible_ = false;
   bool redraw_ = false;
   bool exitAfterEntry_ = false;

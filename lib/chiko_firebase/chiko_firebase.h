@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <ArduinoJson.h>
 #include <WiFiClientSecure.h>
 
 class String;
@@ -30,7 +31,7 @@ struct ChikoFirebaseConfigRevisions {
   char playground[33] = {};
 };
 using ChikoFirebaseConfigHandler =
-    ChikoFirebaseConfigResult (*)(const char* configJson, const char* section,
+    ChikoFirebaseConfigResult (*)(JsonDocument& config, const char* section,
                                   const char** errorReason);
 using ChikoFirebaseConfigExportHandler = bool (*)(String& configJson);
 using ChikoFirebaseStateHandler =

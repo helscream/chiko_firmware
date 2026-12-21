@@ -15,16 +15,451 @@ Admins can use the Playground gear to assign arrows and rename or assign
 shortcuts in place. Save applies the shared settings; Cancel discards edits.
 Stop remains available while editing.
 Playground double-tap assignments route any of the six sensor sides to a saved
-Action, Act, or Face. The built-in defaults are shown for each side and can be
-restored from its selector; assigning Back replaces its default robot-ID view.
+Action, Act, or Face. Each Action can run its Loop routine 1–5 times (Enter and
+Exit still run once), and Faces can repeat their loop animation phase 1–5 times.
+Acts always run once. Each sensor side has its own Save button, so saving one
+assignment preserves the other sides. The built-in defaults are shown for each
+side and can be restored from its selector; assigning Back replaces its default
+robot-ID view.
 Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
+
+### Playground responsive layout and 3D model
+
+The Playground uses CSS grid areas in `public/remote.html`. At 850 pixels and
+wider, Controls and Double-tap share the first row; the libraries sit below
+Controls and Alarm sits below Double-tap. Below that breakpoint, the DOM order
+stacks as Controls, Double-tap, Alarm, then libraries. iPhone Safari safe-area
+padding is enabled with `viewport-fit=cover`; `100dvh` has a `100vh` fallback,
+and mobile form text stays at least 16 pixels to prevent Safari's focus zoom.
+On screens up to 520 pixels wide, the six sensor buttons move into rows above
+and below the 3D viewer so their labels do not cover the model.
+
+#### Double-tap 3D client functions
+
+These functions live in the inline Playground script in `public/remote.html`.
+The sensor order is Top, Bottom, Left, Right, Back, Front (indices 0–5).
+
+| Function | Responsibility |
+| --- | --- |
+| `gestureInputValues(data)` | Returns the server-provided sensor names and defaults, or the built-in fallback list. |
+| `gestureBindingValue(binding)` | Converts a binding to the select option key used by the assignment controls. |
+| `focusGesturePreview(index, tap)` | Sets the camera preset, marks the matching sensor button selected, and optionally plays brief tap feedback. |
+| `gestureTargetLabel(index, value)` | Resolves a binding into the target text shown on its 3D-view badge. |
+| `updateGestureModelBadge(index, value)` | Updates a sensor badge's visible target, title, and accessible label. |
+| `selectGestureAssignment(index, focus)` | Selects a sensor, shows its assignment row, focuses its selector, and points the camera at that side. |
+| `gestureBindingForRow(row, index)` | Reads a row's target and loop count into the API binding shape. |
+| `sameGestureBinding(left, right)` | Compares target type, target, and normalized loop count. |
+| `updateGestureLoopControl(row, index)` | Enables loops only for Actions and Faces, applies online/editability state, and refreshes the badge/save state. |
+| `updateGestureRowSaveState(row, index)` | Compares the row draft with the saved binding and enables Save only when online and changed. |
+| `renderGestureAssignments()` | Builds the six assignment rows and options, showing only the currently selected sensor's editor. |
+| `updateGestureRobotAvailability()` | Updates assignment editability when the shared robot freshness state changes. |
+| `markGestureAssignmentsUnavailable(message)` | Clears stale assignment state and presents the supplied load/save error. |
+| `reloadGestureAssignments()` | Loads and validates the six bindings, target lists, and live-state timestamp before rendering. |
+| `saveGestureAssignment(index)` | Validates and saves one sensor binding, preserving other row drafts and reporting failures. |
+
+The `chiko:robot-state` and `chiko:robot-state-error` listeners, plus the
+five-second freshness check, update whether assignments can be edited. The
+side-button and selector handlers keep the camera, selected row, and visible
+badge target in sync.
+
+#### Replacing or editing the 3D model
+
+The Playground loads **`public/assets/bleebloop.glb`** from the `src` attribute
+of `#gestureModel` in `public/remote.html`. Replace that exact file in place;
+the browser does not load the source STL, OBJ, or 3MF files. Keep the filename
+and path so Firebase Hosting continues to serve the asset without a code change.
+
+Export a self-contained glTF 2.0 binary (`.glb`) with materials and textures
+embedded. Preserve the current model orientation and proportions:
+
+- glTF Y-up, centered near the origin, with the head above the two feet.
+- The black screen faces the robot's front, toward negative Z; the two feet
+  remain at the bottom.
+- Keep roughly the existing 100-unit overall height and proportions so the
+  camera framing and side badges remain appropriate.
+- Preserve the leg/body/screen colors, correct outward normals, and the thin
+  shell walls. Avoid mesh decimation that closes or collapses thin features.
+- Keep the exported asset optimized for web loading; the current GLB is about
+  4 MB and has roughly 230,000 triangles. Avoid external texture or buffer files.
+
+If the replacement changes orientation, proportions, or the meaning of a
+sensor side, update `gesturePreviewOrbits` and the six side buttons in
+`remote.html` together. Validate the front screen and bottom feet, each side
+camera preset, material appearance, and touch interaction in iOS Safari as
+well as desktop browsers.
+
+### Playground double-tap assignment API and firmware contract
+
+#### Request path and endpoints
+
+The assignment API is a client-side shim, not a robot HTTP endpoint or Cloud
+Function. `public/remote.html` sends same-origin `fetch` requests;
+`public/cloud.js` intercepts `/api/playground/gestures`, checks the selected
+robot and signed-in user's access, then reads or writes Firebase Realtime
+Database through the shared Firebase client. Firmware does not serve this API.
+The ESP32 receives the changed Playground section through the common
+`syncConfig` configuration flow.
+
+`GET /api/playground/gestures` returns the six assignments and the available
+targets:
+
+```json
+{
+  "bindings": [
+    {"type": 1, "target": "Wave", "loopCount": 3},
+    {"type": 2, "target": "Celebrate", "loopCount": 1},
+    {"type": 3, "target": 2, "loopCount": 2},
+    {"type": 0, "target": "", "loopCount": 1},
+    {"type": 0, "target": "", "loopCount": 1},
+    {"type": 0, "target": "", "loopCount": 1}
+  ],
+  "supported": true,
+  "online": true
+}
+```
+
+The response also includes `inputs` (sensor names and built-in behavior),
+`actions` and `acts` (names and `canModify` flags), `faces` (slot, name,
+`canModify`, and whether the saved revision is synced to the robot), and
+`lastSeen`. `supported` is true only when the robot advertises
+`doubleTapBindingsVersion = 2`; `online` reflects the shared 45-second live
+state freshness check.
+
+`POST /api/playground/gestures` uses
+`Content-Type: application/x-www-form-urlencoded`. The Playground saves one
+sensor row at a time using these fields:
+
+| Field | Contract |
+| --- | --- |
+| `index` | Sensor index as a string, `0`–`5` (Top, Bottom, Left, Right, Back, Front). |
+| `binding` | JSON string containing one binding object. |
+
+Example form values:
+
+```text
+index=0
+binding={"type":1,"target":"Wave","loopCount":3}
+```
+
+For compatibility, the shim also accepts `bindings`, a JSON string containing
+the complete six-item array. A successful response is
+`{ "ok": true, "bindings": [...] }` with the normalized full map. Errors return
+an `{ "error": "..." }` body; invalid indices or targets, unavailable or stale
+firmware, unauthorized content changes, and unsynced Faces are rejected.
+The row's Save control is enabled only for a changed assignment and reports
+success or failure beside that sensor. Other unsaved rows remain drafts and
+remain marked unsaved; saving one row does not submit those drafts. The row
+controls share 44-pixel heights at desktop and mobile breakpoints, and reuse
+the Playground's shared icon-save treatment and theme intent colors.
+
+#### Binding and storage schema
+
+The canonical map is stored under
+`/robots/{robotId}/config/playground/doubleTapBindings`, indexed by sensor
+order. Each record has `type`, an optional `target` for the built-in default,
+and `loopCount`:
+
+| `type` | `target` | `loopCount` behavior |
+| --- | --- | --- |
+| `0` | Empty or omitted. Run the built-in behavior for that sensor. | Normalized to `1`; no custom loop is run. |
+| `1` | Saved Action name, 1–24 allowed characters. | Integer `1`–`5`; runs the Action's Loop routine this many times. Enter and Exit each run once. |
+| `2` | Saved Act name, 1–24 allowed characters. | Always normalized to `1`; one complete Act playback. An Act's own step loop counts are unchanged. |
+| `3` | Integer Face slot `0`–`5`. | Integer `1`–`5`; runs Entry once, the Face's Loop phase this many times, then Exit once. A Face without Loop frames proceeds from Entry to Exit. |
+
+Missing `loopCount` on older records means one loop. New API writes include
+the normalized value. Realtime Database Rules in
+`WebServer/generate-database-rules.js` validate the six slots, target types,
+target existence, Face slot range, and loop-count bounds; regenerate the
+published `WebServer/database.rules.json` after changing those rules:
+
+```text
+node WebServer/generate-database-rules.js
+```
+
+The cloud shim checks firmware capability and state freshness, verifies
+selected targets, enforces content ownership for non-admin members, and
+requires the selected Face revision to be synced. It merges a one-row request
+with the current map before writing the full map, so other sensor assignments
+are preserved. Each successful write advances
+`/robots/{robotId}/configRevision/playground` and queues a `syncConfig`
+notification for the `playground` section. The robot's periodic revision
+reconciliation recovers if a notification is missed.
+
+#### Firmware application and shared libraries
+
+Firmware advertises
+`/robots/{robotId}/state/doubleTapBindingsVersion = 2`. The shared Firebase
+state callback in `lib/chikobot/chikobot.cpp` publishes the capability; the
+configuration callback applies the Playground section. A robot reporting a
+lower or missing version cannot be configured with the loop-count API.
+
+`lib/chiko_wifi/chiko_wifi_server.h` defines `WifiDoubleTapBinding`; its
+implementation in `chiko_wifi_server.cpp` validates, serializes, and persists
+the six bindings in Preferences (`chiko_tap` / `bindings`). The exported local
+Playground configuration includes `loopCount`, and applying older configuration
+without that field defaults it to one. The local Preferences v1 record is
+migrated to v2 on read, preserving each existing assignment and setting its
+loop count to one.
+
+The shared firmware configuration interface is:
+
+| API | Purpose |
+| --- | --- |
+| `exportWifiPlaygroundConfig(char* output, size_t outputCapacity)` | Serialize local Playground settings, including the six `doubleTapBindings`, to JSON. |
+| `applyWifiPlaygroundConfig(const char* configJson)` | Validate and apply the cloud Playground section; omitted legacy loop counts default to one. |
+| `getWifiDoubleTapBinding(uint8_t face, WifiDoubleTapBinding* binding)` | Read one validated sensor binding for runtime dispatch. |
+
+`WifiDoubleTapBinding` contains `type`, the Action/Act `target`, `faceSlot`,
+and `loopCount`. Invalid target references, out-of-range loop counts, and Acts
+configured with a count other than one are rejected before bindings are saved.
+
+Playback uses existing shared runtime components rather than a separate
+double-tap runner:
+
+- `lib/chiko_custom_actions`' Action runner receives the binding loop count.
+  A finite Action playback runs Enter once, Loop 1–5 times, and Exit once.
+- The shared `triggerCustomAction(index, gestureFace, loopCount)` runner in
+  `lib/chikobot/chikobot.cpp` owns Action execution and stop behavior.
+- `lib/chiko_painted_faces/face_animation.h` applies finite loop counts to the
+  Face animation's Loop phase through `PaintedFaceAnimation::start(loopCount)`;
+  its existing phase/timing machinery still owns frame progression and
+  completion. A zero count retains the animation's existing indefinite-loop
+  behavior for callers outside double-tap assignments; the assignment API only
+  accepts finite counts from one to five.
+- An Act is started through the normal Act runner once. The binding's count
+  does not alter its configured step loop counts.
+- Type `0` dispatches to the sensor's existing built-in behavior.
+
+When adding related cloud-backed behavior, keep using the shared
+`lib/chiko_firebase` configuration/state callbacks and revision notifications.
+For browser freshness feedback, use the shared `chiko:robot-state` event and
+`window.ChikoRobotState.isFresh()` rather than opening a feature-specific
+Firebase state listener. The action editor's trigger toggle remains tied to
+whether an Action is assigned; disabling it clears that Action's Playground
+assignments.
+
+Focused regression coverage is in
+`test/playground_gesture_assignments_test.js`. Firebase Rules integration
+coverage is in `test/direct_database_access_test.js` and runs only when a local
+Realtime Database emulator is configured.
+
 Admins can schedule up to eight alarms in Playground's Automation section.
-Each alarm can run a saved Action or Act one to five times on selected days;
-weekdays are selected by default. After each run, double-taps are ignored
-during playback and can dismiss the alarm during its 15-second wait window.
+Each alarm can repeat an Action's Loop one to five times or run a complete Act
+once on selected days; the Runs field is disabled for Acts. Weekdays are
+selected by default. Alarms repeat their playback until dismissed: after each
+playback the robot waits 15 seconds for a double-tap before playing it again.
 Alarm editing is available only on firmware that advertises alarm support, and
 the Playground updates its sync status from the shared live robot-state stream.
+Saving an alarm writes the full alarm list under `config/settings`, advances
+the settings revision, and queues a `syncConfig` notification. The robot
+applies that section and publishes its reported alarms; a periodic revision
+check is the recovery path if the notification is missed. A pending status
+means the live robot state does not yet match the saved alarm list; an
+unavailable status means the robot state is stale or unreachable. For serial
+diagnosis, use the PlatformIO monitor at 115200 baud and check firmware logs
+for alarm-configuration rejection, applied-alarm count, configuration revision
+read failures, or TLS waiting for valid NTP time.
+
+### Alarm synchronization contract and diagnosis
+
+#### User behavior and schedule rules
+
+Only robot admins can edit or save alarm schedules. The alarm editor is
+available when the selected robot reports `alarmVersion >= 2`. The editor can
+hold up to eight alarms; each row has an enabled switch, display name, robot
+local time, target, repeat days, and Save/Edit controls. Saving any row saves
+the entire ordered list, not just that row. The Save control is enabled only
+when the list differs from the last loaded copy. Removing the last row leaves a
+Save control so the empty schedule can be persisted.
+
+Alarm time uses 24-hour `HH:MM` in the robot's local timezone. The displayed
+timezone is derived from the robot's `timezoneOffsetMinutes` and
+`daylightOffsetMinutes`; new alarm times default to the current time in that
+timezone. Firmware waits for valid local system time before checking schedule
+entries. If the robot's clock has not synchronized, alarms cannot trigger
+reliably.
+
+`days` is a seven-bit mask with Sunday as bit 0: Sunday `1`, Monday `2`,
+Tuesday `4`, Wednesday `8`, Thursday `16`, Friday `32`, Saturday `64`.
+Weekdays default to `62`, weekends to `65`, and every day to `127`. At a
+matching local hour and minute, firmware starts an enabled alarm only if its
+day bit is set. It records that alarm as triggered for the local calendar day
+so the minute poll does not start it again.
+
+`runCount` is the Action's Loop iteration count for one playback, from 1 to 5.
+Enter executes once before those loops and Exit once after them. An Act always
+executes in full once per playback; its own step and nested Action settings
+still apply, but the alarm Runs input is disabled for Acts. Older Act records
+with a larger `runCount` are normalized to one by the web client and firmware.
+After a playback the alarm enters a 15-second dismissal window. A double-tap
+during that window dismisses the active alarm; without dismissal, playback
+starts again after the window. Taps while the alarm is executing are consumed
+by the alarm and do not invoke the configured double-tap action. Firmware runs
+one alarm at a time and scans configured alarms in list order.
+
+#### Data contract and API
+
+The alarm endpoints are a client-side API shim, not a deployed HTTP server or
+Cloud Function. `public/cloud.js` intercepts same-origin `/api/...` fetches and
+uses the signed-in Firebase SDK against the currently selected robot. The
+Playground in `public/remote.html` calls the shim with `fetch`.
+
+The canonical schedule is stored at
+`/robots/{robotId}/config/settings/alarms` as an ordered array:
+
+| Field | Contract |
+| --- | --- |
+| `name` | Optional on older records; dashboard display name, trimmed, 1–32 characters. Defaults to `Alarm N`. Firmware does not use or report it. |
+| `enabled` | Boolean. |
+| `time` | Robot-local 24-hour time formatted as `HH:MM`. |
+| `type` | `action` or `act`. |
+| `target` | Saved Action or Act name, at most 24 characters. An enabled alarm must reference an existing target. A disabled alarm may have an empty target. |
+| `runCount` | Integer 1–5 for Actions; stored and reported as `1` for Acts. |
+| `days` | Integer mask 1–127; see the weekday bit values above. |
+
+Example request value for `POST /api/playground/alarm`:
+
+```json
+{
+  "alarms": [
+    {
+      "name": "Morning routine",
+      "enabled": true,
+      "time": "07:30",
+      "type": "action",
+      "target": "Wake up",
+      "runCount": 3,
+      "days": 62
+    },
+    {
+      "name": "Evening routine",
+      "enabled": true,
+      "time": "20:00",
+      "type": "act",
+      "target": "Good night",
+      "runCount": 1,
+      "days": 127
+    }
+  ]
+}
+```
+
+The request is form-encoded: the `alarms` field contains the JSON string. The
+GET response includes `alarms`, timezone offsets, `actions`, `acts`,
+`isAdmin`, `alarmSupported`, `settingsSync`, and `alarmSyncStatus`. Successful
+POST returns `{ "ok": true, "settingsSync": "...", "alarmSyncStatus": "..." }`.
+The shim returns an `{ "error": "..." }` body for failures: `400` for malformed
+or invalid input, `403` for non-admin writes, and `409` when firmware does not
+support alarm configuration. Database Rules independently validate authorized
+writes and schedule shape; do not rely on client-side controls for validation.
+
+For backwards compatibility the first entry is mirrored to legacy settings
+fields `alarmEnabled`, `alarmTime`, `alarmType`, `alarmTarget`, and
+`alarmRunCount`. With an empty list, these fields represent the disabled
+default alarm. These fields do not replace the canonical `alarms` list.
+`name` is dashboard metadata and deliberately does not participate in the
+firmware schedule comparison.
+
+#### Apply and playback implementation
+
+Saving writes the full settings section, advances
+`/robots/{robotId}/configRevision/settings`, and queues a `syncConfig`
+notification. The robot also checks revisions periodically, which recovers
+from a missed notification. The Firebase settings callback validates each
+alarm's shape and checks that every enabled target exists before applying the
+settings. Invalid alarm configuration is rejected; it is not partially applied.
+Applying a changed schedule cancels any in-progress alarm playback.
+
+Firmware advertises support as `/robots/{robotId}/state/alarmVersion = 2`.
+Applied settings are exported in
+`/robots/{robotId}/state/settings/alarms`; this report has executable schedule
+fields but not display names. For an Act, firmware clamps the internal run
+count to one when reading configuration, and the scheduler completes after
+one full Action or Act playback. An Action's configured Loop count is handled
+inside its playback by the shared Action runner.
+
+The runtime has three phases: `Idle` scans the configured list for an enabled
+alarm matching local weekday and minute; `Executing` runs the selected Action
+or Act and waits for it to finish; `Waiting` accepts a double-tap dismissal or
+starts another playback when its 15-second window expires. `days` uses the
+`struct tm` weekday convention where Sunday is zero. The per-alarm
+once-per-day guard is held in RAM and resets when firmware reboots, so a reboot
+during a scheduled minute can allow that alarm to start again that day.
+Only one alarm can own the playback state at a time. Avoid scheduling alarms
+for the same minute: an alarm that is still ringing blocks later alarms until
+it is dismissed, and those alarms may miss their scheduled minute.
+
+The Playground reads the desired list through `/api/playground/alarm` and
+rechecks the reported list on each `chiko:robot-state` event. Both the API and
+page compare alarm count, order, and all six fields: `enabled`, `time`, `type`,
+`target`, `runCount`, and numeric `days` bitmask. They report `synchronized`
+only when these values match, `pending` when a fresh, alarm-capable robot
+reports different or missing values, `unsupported` when `alarmVersion` is
+below 2, and `unavailable` when `lastSeen` is absent or more than 45 seconds
+away from the browser clock (older or future). `settingsSync` also checks
+unrelated settings; use the alarm-specific `alarmSyncStatus` when diagnosing
+this page.
+Alarm display names are editable, saved with the desired alarm records, and
+default to `Alarm N` for records created by older clients. Names are dashboard
+metadata: firmware does not apply them, and they are intentionally excluded
+from the executable schedule comparison. New alarm times default to the
+current time in the robot's configured timezone and daylight offsets.
+Alarm cards follow the shared dashboard visual system in `public/site.css`:
+use theme tokens for surfaces, borders, and intent colors, plus icons from
+`public/icons.js`. Edit and Done controls use the shared amber hover animation;
+Done uses `data-intent="positive"` for its green success treatment. Delete uses
+the shared danger-red hover state. Save icons remain neutral until alarm data
+changes, then use the positive-green token. Do not introduce one-off button
+colors. Keep icon-only controls accessible with descriptive labels, and
+respect reduced-motion preferences.
+Each card has a Save icon beside Edit/Done. It remains disabled until its alarm
+data changes, then highlights. The API persists the complete ordered alarm
+list, so any card's Save commits all current alarm edits. If the last alarm is
+removed, a Save icon remains beside Add alarm so the empty list can be saved.
+Enabled Save icons lift and brighten on hover; disabled ones use muted theme
+colors and do not animate.
+Realtime Database may omit an empty `alarms` array. The alarm-specific check
+accepts that as an empty reported list only when the robot's legacy fields
+explicitly report the disabled default alarm; missing or inconsistent state
+continues to show pending.
+
+For a persistent pending status, first verify that the dashboard has the
+intended robot selected, then compare these Realtime Database values:
+
+- Desired alarms: `/robots/{robotId}/config/settings/alarms`
+- Robot-reported alarms: `/robots/{robotId}/state/settings/alarms`
+- Firmware capability and heartbeat:
+  `/robots/{robotId}/state/alarmVersion` and
+  `/robots/{robotId}/state/lastSeen`
+- Desired and applied settings revisions:
+  `/robots/{robotId}/configRevision/settings` and
+  `/robots/{robotId}/state/appliedConfigRevisions/settings`
+
+The revision confirms that the section was processed; it does not replace the
+field-by-field alarm comparison. If revisions differ, inspect the robot's
+Firebase command stream and serial logs for TLS, configuration, or state-write
+errors. If revisions match but alarm values differ, compare the two lists
+field-by-field, including order and `days`. If both lists match while the page
+still says pending, check `lastSeen`, the selected robot, and the loaded
+`/cloud.js` version; hard-reload the Playground after deploying Hosting assets.
+If only the reported `target` is garbled while the legacy `alarmTarget` looks
+correct, inspect firmware JSON serialization: stack-backed character arrays
+must be copied into the state document before the callback returns.
+With the current page logic, `alarmVersion` below 2 displays `unsupported`,
+not `pending`. If the database shows version 1 while the page says pending,
+the page/API and inspected database record are using different robot-state
+snapshots; verify the selected robot and reload before changing database rules.
+The database rules grant robot-state reads to authorized robot users and writes
+to the robot identity, so no alarm-specific rule or server-side function is
+required.
+
+Changes under `public/` require a Hosting deployment; changes to
+`database.rules.json` require a Database Rules deployment. Firmware changes
+must be built and installed separately. The `dashboard_shell_test.js` test
+covers alarm saving and the API's synchronized, pending, unsupported, and
+unavailable results.
+
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
 Admins can enable or dim the status LED and disable its activity indication.
@@ -42,6 +477,33 @@ update first. Historical-version installs require firmware that supports the
 versioned OTA manifest path; older OTA firmware can still install the latest
 published version. Serial logs report OTA download throughput and free heap
 every ten seconds to help distinguish Wi-Fi/TLS delays from flash-write issues.
+OTA uses the shared `ChikoSecureClient`, but certificate validation is
+deliberately disabled on the manifest and firmware-download client instances.
+The Firebase Hosting chain fails ESP certificate validation with an
+unacceptable-signature-hash error, including when tested with the WR3
+intermediate. This is scoped to OTA; Firebase authentication, commands, and
+other traffic continue to use certificate validation. TLS still encrypts the
+connection, but the robot cannot authenticate the server.
+
+**Security warning:** the manifest SHA-256 check detects a binary that differs
+from the manifest, but it does not authenticate the manifest. A network attacker
+able to intercept OTA traffic can replace both and install arbitrary firmware.
+Only update over a trusted network; do not use this workaround on public or
+otherwise untrusted Wi-Fi. The OTA manifest is not digitally signed.
+
+Requirements for an update to work remain: the robot must be connected to
+Wi-Fi, have synchronized system time, receive a valid manifest and matching
+firmware file, and have a compatible OTA partition. The manifest size and
+SHA-256 must match the binary, and each image must fit the 0x330000-byte OTA
+slot in the current 8 MB dual-app layout. A larger image requires more flash
+capacity and a compatible dual-app partition table.
+
+Reconsider this choice when Firebase serves a chain accepted by the ESP
+certificate bundle, when OTA moves to a compatible HTTPS host, or before using
+OTA on untrusted networks. Restore certificate validation when the chain is
+fixed. Alternatively, add signed-manifest verification with a protected
+publisher key before considering untrusted networks; the current SHA-256 check
+alone is not authentication.
 
 Each successful `chiko_main` build publishes a versioned image, immutable
 version manifest, rolling channel catalog, and latest-version legacy manifest
@@ -206,6 +668,10 @@ immediately before reading. Responses with a known Content-Length are read in
 The robot retains only a 64-bit fingerprint of the last-applied configuration
 instead of another full JSON copy, and publishes state immediately after
 applying settings.
+For initial sync and periodic reconciliation, firmware reads a shallow
+Realtime Database section index and fetches each present section separately,
+avoiding one large combined configuration response; this behavior requires no
+Hosting-side change.
 Configuration changes carry per-section revisions for settings, Actions, Acts
 and Playground. The dashboard sends a lightweight `syncConfig` notification on
 the existing command stream after updating a revision, so the robot fetches the

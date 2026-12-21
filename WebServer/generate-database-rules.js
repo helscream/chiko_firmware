@@ -144,9 +144,10 @@ const doubleTapBindings = {
   ".write": allowed,
   ".validate": "newData.hasChildren(['0','1','2','3','4','5']) && !newData.child('6').exists()",
   "$face": {
-    ".validate": `$face.matches(/^[0-5]$/) && newData.hasChildren(['type']) && ${number("type", 0, 3)} && ((newData.child('type').val() === 0 && (!newData.child('target').exists() || newData.child('target').val() === '')) || (newData.child('type').val() === 1 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActionExists}) || (newData.child('type').val() === 2 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActExists}) || (newData.child('type').val() === 3 && ${number("target", 0, 5)} && ${doubleTapFaceExists}))`,
+    ".validate": `$face.matches(/^[0-5]$/) && newData.hasChildren(['type']) && ${number("type", 0, 3)} && (!newData.child('loopCount').exists() || (newData.child('type').val() === 2 ? newData.child('loopCount').val() === 1 : ${number("loopCount", 1, 5)})) && ((newData.child('type').val() === 0 && (!newData.child('target').exists() || newData.child('target').val() === '')) || (newData.child('type').val() === 1 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActionExists}) || (newData.child('type').val() === 2 && newData.child('target').isString() && newData.child('target').val().matches(/^[A-Za-z0-9 _-]{1,24}$/) && ${doubleTapActExists}) || (newData.child('type').val() === 3 && ${number("target", 0, 5)} && ${doubleTapFaceExists}))`,
     "type": {".validate": "newData.isNumber()"},
     "target": {".validate": "newData.isString() || newData.isNumber()"},
+    "loopCount": {".validate": "newData.isNumber()"},
     "$other": {".validate": "false"},
   },
 };
