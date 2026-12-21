@@ -14,6 +14,7 @@ struct WifiDoubleTapBinding {
   uint8_t type;
   char target[WIFI_DOUBLE_TAP_TARGET_CAPACITY];
   int8_t faceSlot;
+  uint8_t loopCount;
 };
 
 bool startWifiLandingPageServer();

@@ -73,18 +73,22 @@ border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transfor
 .gesture-content>p{margin:0 0 14px}
 .gesture-form{margin:0}
 .gesture-grid{display:grid;grid-template-columns:1fr;gap:8px}
-.gesture-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(160px,1.2fr);
-align-items:center;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border-subtle);
+.gesture-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(160px,1.2fr) minmax(112px,.6fr) 44px;
+grid-template-areas:"side target loops save" "status status status status";
+align-items:end;gap:12px;min-width:0;padding:10px 12px;border:1px solid var(--border-subtle);
 border-radius:12px;background:var(--bg);color:var(--muted);font-size:.82rem}
-.gesture-info{display:grid;gap:2px}
+.gesture-info{grid-area:side;display:grid;gap:2px}
 .gesture-side{color:var(--text);font-size:.82rem;font-weight:650}
-.gesture-row select{width:100%;min-width:0;min-height:42px;padding:8px;border:1px solid var(--border);
-border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.gesture-row select{width:100%;min-width:0;height:44px;padding:8px;border:1px solid var(--border);
+grid-area:target;border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+.gesture-loop-control{grid-area:loops;display:grid;grid-template-rows:10px 44px;gap:2px;
+color:var(--muted);font-size:.72rem;line-height:10px}
+.gesture-loop-control[aria-hidden="true"]{visibility:hidden}
+.gesture-loop-control input{width:100%;min-width:0;height:44px;padding:6px;border:1px solid var(--border);
+border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
 .gesture-default{font-size:.72rem;color:var(--muted)}
-.gesture-save{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;
-margin-top:12px;padding:8px 16px;border-radius:12px;font-size:.9rem}
-.gesture-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
-.gesture-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.gesture-row-save{grid-area:save;align-self:end}
+.gesture-row-status{grid-area:status;margin:0;font-size:.78rem}
 .gesture-status:empty{display:none}
 .custom.alarm-card{overflow:hidden;background:linear-gradient(135deg,var(--surface),rgba(70,160,180,.1))}
 .alarm-heading{display:flex;align-items:center;gap:12px}
@@ -142,10 +146,10 @@ font-size:.76rem;font-weight:600}
 box-shadow .24s ease,transform .24s cubic-bezier(.2,.8,.2,1),filter .24s ease}
 .alarm-entry-save svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
 .alarm-entry-save.is-dirty{border-color:var(--intent-positive);background:var(--intent-positive);color:#fff;
-box-shadow:0 0 0 3px var(--control-active)}
+box-shadow:none}
 .alarm-entry-save:not(:disabled):hover,.alarm-save-empty:not(:disabled):hover{
 transform:translateY(-2px) scale(1.06);filter:brightness(1.08);
-box-shadow:0 0 0 3px var(--control-active),var(--shadow)}
+box-shadow:var(--shadow)}
 .alarm-entry-save:disabled,.alarm-save-empty:disabled{
 border-color:var(--border-subtle);background:var(--control);color:var(--muted);
 box-shadow:none;opacity:.58;cursor:not-allowed;filter:none;transform:none}
@@ -184,7 +188,9 @@ stroke-linecap:round;stroke-linejoin:round}
 border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
 @keyframes playground-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}.alarm-entry,.alarm-entry-editor,.alarm-entry-fields input,.alarm-entry-fields select,.alarm-entry-save,.alarm-save-empty{transition:none}.alarm-entry-actions button:hover,.alarm-entry-save:not(:disabled):hover,.alarm-save-empty:not(:disabled):hover{transform:none}}
-@media(max-width:420px){.gesture-row{grid-template-columns:1fr;gap:6px}}
+@media(max-width:520px){.gesture-row{grid-template-columns:minmax(0,1fr) minmax(88px,.48fr) 44px;
+grid-template-areas:"side side side" "target loops save" "status status status";gap:8px;align-items:end}
+.gesture-loop-control[aria-hidden="true"]{display:none}}
 @media(max-width:600px){.alarm-entry-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .alarm-entry-summary{grid-column:1/-1}.alarm-entry-heading>label{grid-column:1;grid-row:2}
 .alarm-entry-actions{grid-column:2;grid-row:2}.alarm-entry-fields{grid-template-columns:minmax(0,1fr)}
@@ -250,13 +256,11 @@ type="submit" aria-label="Save alarm changes" title="Save alarm changes" hidden 
 <details class="custom gesture-card">
 <summary class="gesture-summary"><span data-ui-icon="settings" aria-hidden="true"></span>
 <strong>Double-tap assignments</strong></summary>
-<div class="gesture-content"><p>Choose what happens when you double-tap each sensor side. Built-in default keeps the robot’s original behavior.</p>
-<form id="gestureAssignmentForm" class="gesture-form">
+<div class="gesture-content"><p>Choose what happens when you double-tap each sensor side. Actions and Faces can run 1–5 loops; Acts always run once. Built-in default keeps the robot’s original behavior.</p>
+<div id="gestureAssignmentPanel" class="gesture-form">
 <div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
-<button id="saveGestureAssignments" class="gesture-save" type="submit" disabled>
-<span data-ui-icon="save" aria-hidden="true"></span>Save assignments</button>
 <p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
-</form></div></details>
+</div></div></details>
 </section>
 </div><div class="playground-library">
 <section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
@@ -298,10 +302,9 @@ const controlSettingsStatus=document.getElementById("controlSettingsStatus");
 const editControls=document.getElementById("editControls");
 const cancelControls=document.getElementById("cancelControls");
 const shortcutStatus=document.getElementById("shortcutStatus");
-const gestureAssignmentForm=document.getElementById("gestureAssignmentForm");
+const gestureAssignmentPanel=document.getElementById("gestureAssignmentPanel");
 const gestureAssignments=document.getElementById("gestureAssignments");
 const gestureAssignmentStatus=document.getElementById("gestureAssignmentStatus");
-const saveGestureAssignments=document.getElementById("saveGestureAssignments");
 const playgroundAlarmForm=document.getElementById("playgroundAlarmForm");
 const playgroundAlarmStatus=document.getElementById("alarmStatus");
 const playgroundAlarmList=document.getElementById("playgroundAlarmList");
@@ -578,22 +581,54 @@ function gestureBindingValue(binding){
     binding.type===2?`2:${binding.target}`:
     binding.type===3?`3:${binding.target}`:"0:";
 }
+function gestureBindingForRow(row,index){
+  const select=row.querySelector("select[data-gesture-index]");
+  const loopInput=row.querySelector("input[data-gesture-index]");
+  const [type,target]=select.value.split(":",2);
+  const parsedType=Number(type);
+  return {type:parsedType,target:parsedType===3?Number(target):target||"",
+    loopCount:parsedType===1||parsedType===3?Number(loopInput.value):1};
+}
+function sameGestureBinding(left,right){
+  return gestureBindingValue(left)===gestureBindingValue(right)&&
+    Number(left.loopCount||1)===Number(right.loopCount||1);
+}
+function updateGestureLoopControl(row,index){
+  const select=row.querySelector("select[data-gesture-index]");
+  const loopControl=row.querySelector(".gesture-loop-control");
+  const loopInput=row.querySelector("input[data-gesture-index]");
+  const type=Number(select.value.split(":",1)[0]);
+  const canLoop=type===1||type===3;
+  loopControl.setAttribute("aria-hidden",String(!canLoop));
+  loopInput.disabled=!gestureData?.online||!canLoop;
+  select.disabled=!gestureData?.online;
+  updateGestureRowSaveState(row,index);
+}
+function updateGestureRowSaveState(row,index){
+  const saveButton=row.querySelector(".gesture-row-save");
+  const isDirty=!sameGestureBinding(
+    gestureBindingForRow(row,index),gestureBindings[index]||{type:0,target:"",loopCount:1});
+  saveButton.classList.toggle("is-dirty",isDirty);
+  saveButton.disabled=!gestureData?.online||!isDirty;
+  const name=gestureInputValues(gestureData)[index]?.name||"sensor";
+  saveButton.setAttribute("aria-label",`Save ${name} double-tap assignment`);
+  saveButton.title=`Save ${name} double-tap assignment`;
+}
 function renderGestureAssignments(){
   gestureAssignmentsReady=Boolean(gestureData);
   gestureAssignments.replaceChildren();
   if(!gestureData){
     gestureAssignments.textContent="Unable to load double-tap assignments.";
-    saveGestureAssignments.disabled=true;
     return;
   }
   if(!gestureData.supported){
     gestureAssignments.textContent="Update the robot firmware to configure double-tap targets.";
-    saveGestureAssignments.disabled=true;
     return;
   }
   gestureInputValues(gestureData).forEach((input,index)=>{
-    const row=document.createElement("label");
+    const row=document.createElement("div");
     row.className="gesture-row";
+    row.dataset.gestureIndex=String(index);
     const info=document.createElement("span");
     info.className="gesture-info";
     const side=document.createElement("span");
@@ -633,7 +668,7 @@ function renderGestureAssignments(){
       faceGroup.appendChild(option);
     });
     select.appendChild(faceGroup);
-    const current=gestureBindings[index]||{type:0,target:""};
+    const current=gestureBindings[index]||{type:0,target:"",loopCount:1};
     const currentValue=gestureBindingValue(current);
     if(current.type!==0&&![...select.options].some(option=>option.value===currentValue)){
       const unavailable=new Option("Unavailable target",currentValue);
@@ -641,10 +676,42 @@ function renderGestureAssignments(){
       select.add(unavailable);
     }
     select.value=currentValue;
-    row.appendChild(select);
+    const loopControl=document.createElement("label");
+    loopControl.className="gesture-loop-control";
+    loopControl.textContent="Loops";
+    const loopInput=document.createElement("input");
+    loopInput.type="number";
+    loopInput.min="1";
+    loopInput.max="5";
+    loopInput.step="1";
+    loopInput.dataset.gestureIndex=String(index);
+    loopInput.setAttribute("aria-label",`Double-tap ${input.name} loop count`);
+    loopInput.value=String(current.loopCount||1);
+    loopControl.appendChild(loopInput);
+    const saveButton=document.createElement("button");
+    saveButton.type="button";
+    saveButton.className="alarm-entry-save gesture-row-save";
+    saveButton.dataset.icon="save";
+    saveButton.disabled=true;
+    window.ChikoIcons.set(saveButton,"save",
+      `Save ${input.name} double-tap assignment`);
+    saveButton.addEventListener("click",()=>saveGestureAssignment(index));
+    const rowStatus=document.createElement("p");
+    rowStatus.className="gesture-row-status";
+    rowStatus.setAttribute("role","status");
+    rowStatus.setAttribute("aria-live","polite");
+    select.addEventListener("change",()=>{
+      rowStatus.textContent="";
+      updateGestureLoopControl(row,index);
+    });
+    loopInput.addEventListener("input",()=>{
+      rowStatus.textContent="";
+      updateGestureRowSaveState(row,index);
+    });
+    row.append(info,select,loopControl,saveButton,rowStatus);
     gestureAssignments.appendChild(row);
+    updateGestureLoopControl(row,index);
   });
-  saveGestureAssignments.disabled=!gestureData.online;
   if(!gestureData.online){
     gestureAssignmentStatus.textContent=gestureOfflineMessage;
   }else if(gestureAssignmentStatus.textContent===gestureOfflineMessage){
@@ -664,7 +731,6 @@ function markGestureAssignmentsUnavailable(message){
   gestureBindings=[];
   gestureAssignments.replaceChildren();
   gestureAssignments.textContent=message;
-  saveGestureAssignments.disabled=true;
 }
 async function reloadGestureAssignments(){
   const response=await fetch("/api/playground/gestures",{cache:"no-store"});
@@ -693,48 +759,73 @@ window.addEventListener("chiko:robot-state-error",()=>{
   updateGestureRobotAvailability();
 });
 setInterval(updateGestureRobotAvailability,5000);
-gestureAssignmentForm.addEventListener("submit",async event=>{
-  event.preventDefault();
+async function saveGestureAssignment(index){
   if(!gestureAssignmentsReady||!gestureData?.supported||!gestureData.online)return;
-  const desired=[...gestureAssignments.querySelectorAll("select[data-gesture-index]")]
-    .map(select=>{
-      const [type,target]=select.value.split(":",2);
-      return {type:Number(type),target:type==="3"?Number(target):target||""};
-    });
-  if(desired.length!==6){
-    gestureAssignmentStatus.textContent="Choose a target for each double-tap face.";
+  const rows=[...gestureAssignments.querySelectorAll(".gesture-row")];
+  const row=rows[index];
+  if(!row)return;
+  const binding=gestureBindingForRow(row,index);
+  const rowStatus=row.querySelector(".gesture-row-status");
+  if((binding.type===1||binding.type===3)&&
+      (!Number.isInteger(binding.loopCount)||binding.loopCount<1||binding.loopCount>5)){
+    rowStatus.textContent="Choose a loop count from 1 to 5.";
     return;
   }
-  if(desired.every((binding,index)=>gestureBindingValue(binding)===
-      gestureBindingValue(gestureBindings[index]))){
-    gestureAssignmentStatus.textContent="No assignment changes to save.";
+  if(sameGestureBinding(binding,gestureBindings[index])){
+    rowStatus.textContent="No changes to save.";
     return;
   }
-  gestureAssignmentForm.inert=true;
-  saveGestureAssignments.disabled=true;
-  gestureAssignmentStatus.textContent="Saving double-tap assignments...";
+  const selects=[...gestureAssignments.querySelectorAll("select[data-gesture-index]")];
+  const loopInputs=[...gestureAssignments.querySelectorAll("input[data-gesture-index]")];
+  const drafts=selects.map((select,draftIndex)=>({
+    value:select.value,loopCount:loopInputs[draftIndex].value,
+  }));
+  gestureAssignmentPanel.inert=true;
+  rowStatus.textContent="Saving...";
   try{
     const response=await fetch("/api/playground/gestures",{method:"POST",
       headers:{"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({bindings:JSON.stringify(desired)})});
+      body:new URLSearchParams({index:String(index),binding:JSON.stringify(binding)})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
-    await reloadGestureAssignments();
-    gestureAssignmentStatus.textContent="Double-tap assignments saved.";
+    if(!Array.isArray(result.bindings)||result.bindings.length!==6)
+      throw new Error("invalid double-tap assignments response");
+    gestureBindings=result.bindings.map(item=>({...item}));
+    const currentRows=[...gestureAssignments.querySelectorAll(".gesture-row")];
+    currentRows.forEach((currentRow,rowIndex)=>{
+      updateGestureRowSaveState(currentRow,rowIndex);
+      currentRow.querySelector(".gesture-row-status").textContent=
+        rowIndex===index?"Saved.":
+          (sameGestureBinding(gestureBindingForRow(currentRow,rowIndex),
+            gestureBindings[rowIndex])?"":"Unsaved changes.");
+    });
   }catch(error){
-    gestureAssignmentStatus.textContent="Assignments not saved: "+error.message;
     try{
       await reloadGestureAssignments();
+      const currentRows=[...gestureAssignments.querySelectorAll(".gesture-row")];
+      drafts.forEach((draft,draftIndex)=>{
+        const currentRow=currentRows[draftIndex];
+        const select=currentRow.querySelector("select[data-gesture-index]");
+        const loopInput=currentRow.querySelector("input[data-gesture-index]");
+        select.value=draft.value;
+        loopInput.value=draft.loopCount;
+        updateGestureLoopControl(currentRow,draftIndex);
+        currentRow.querySelector(".gesture-row-status").textContent=
+          draftIndex===index?"Not saved: "+error.message:
+            (sameGestureBinding(gestureBindingForRow(currentRow,draftIndex),
+              gestureBindings[draftIndex])?"":"Unsaved changes.");
+      });
     }catch(reloadError){
       markGestureAssignmentsUnavailable("Refresh Playground before changing assignments.");
-      gestureAssignmentStatus.textContent+=" Current assignments could not be reloaded: "+reloadError.message;
+      gestureAssignmentStatus.textContent="Assignment not saved: "+error.message+
+        " Current assignments could not be reloaded: "+reloadError.message;
     }
   }finally{
-    gestureAssignmentForm.inert=false;
-    saveGestureAssignments.disabled=!gestureAssignmentsReady||
-      !gestureData?.online||!gestureData?.supported;
+    gestureAssignmentPanel.inert=false;
+    [...gestureAssignments.querySelectorAll(".gesture-row")].forEach((currentRow,rowIndex)=>
+      updateGestureRowSaveState(currentRow,rowIndex));
   }
-});
+}
 async function runPlaygroundShortcut(index){
   shortcutStatus.textContent="Sending custom command...";
   try{

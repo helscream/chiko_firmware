@@ -588,18 +588,23 @@
             Array.isArray(binding) || !Number.isInteger(Number(binding.type)))) {
         throw new Error("Invalid double-tap assignments.");
       }
-      return entries.map((binding) => ({
-        type: Number(binding?.type ?? 0),
-        target: binding?.target ?? "",
-      }));
+      return entries.map((binding) => {
+        const type = Number(binding?.type ?? 0);
+        return {
+          type,
+          target: binding?.target ?? "",
+          loopCount: type === 1 || type === 3
+            ? Number(binding?.loopCount ?? 1) : 1,
+        };
+      });
     }
 
     const bindings = Array.from({length: doubleTapInputCount}, () =>
-      ({type: 0, target: ""}));
+      ({type: 0, target: "", loopCount: 1}));
     for (const action of config.actions || []) {
       const face = Number(action.gestureFace ?? -1);
       if (Number.isInteger(face) && face >= 0 && face < doubleTapInputCount) {
-        bindings[face] = {type: 1, target: action.name};
+        bindings[face] = {type: 1, target: action.name, loopCount: 1};
       }
     }
     return bindings;
@@ -1277,21 +1282,32 @@
       getState(),
       root.child("faceMeta").once("value").then((snapshot) => snapshot.val() || {}),
     ]);
-    if (state.doubleTapBindingsVersion !== 1 ||
+    if (state.doubleTapBindingsVersion !== 2 ||
         !hasFreshRobotState(state)) {
       throw new Error("Connect a robot with firmware that supports double-tap assignments.");
     }
-    const bindings = JSON.parse(form.bindings || "null");
-    if (!Array.isArray(bindings) || bindings.length !== doubleTapInputCount) {
-      throw new Error("Choose an assignment for each double-tap face.");
-    }
     const currentBindings = getDoubleTapBindings(config);
+    let bindings;
+    if (form.index !== undefined) {
+      const index = Number(form.index);
+      if (!Number.isInteger(index) || index < 0 ||
+          index >= doubleTapInputCount) {
+        throw new Error("Choose a valid double-tap face.");
+      }
+      bindings = currentBindings.map((binding) => ({...binding}));
+      bindings[index] = JSON.parse(form.binding || "null");
+    } else {
+      bindings = JSON.parse(form.bindings || "null");
+      if (!Array.isArray(bindings) || bindings.length !== doubleTapInputCount) {
+        throw new Error("Choose an assignment for each double-tap face.");
+      }
+    }
     const normalized = bindings.map((binding, index) => {
       const type = Number(binding?.type);
       if (!Number.isInteger(type) || type < 0 || type > 3) {
         throw new Error("Invalid double-tap target type.");
       }
-      if (type === 0) return {type: 0, target: ""};
+      if (type === 0) return {type: 0, target: "", loopCount: 1};
       const target = type === 3 ? Number(binding.target) : String(binding.target || "");
       if ((type === 1 || type === 2) &&
           (!target || target.length > 24 || !/^[A-Za-z0-9 _-]+$/.test(target))) {
@@ -1300,15 +1316,23 @@
       if (type === 3 && (!Number.isInteger(target) || target < 0 || target >= 6)) {
         throw new Error("Select a valid saved Face.");
       }
+      const loopCount = type === 1 || type === 3
+        ? Number(binding?.loopCount ?? 1) : 1;
+      if ((type === 1 || type === 3) &&
+          (!Number.isInteger(loopCount) || loopCount < 1 || loopCount > 5)) {
+        throw new Error("Choose a loop count from 1 to 5 for each Action or Face.");
+      }
       const normalizedBinding = {
         type,
         target: type === 3 ? target : String(target),
+        loopCount,
       };
       const unchanged = currentBindings[index].type === type &&
-        String(currentBindings[index].target) === normalizedBinding.target;
+        String(currentBindings[index].target) === normalizedBinding.target &&
+        Number(currentBindings[index].loopCount ?? 1) === loopCount;
       const existingTarget = doubleTapTarget(currentBindings[index], config, faceMeta);
       const nextTarget = doubleTapTarget(normalizedBinding, config, faceMeta);
-      if (type !== 0 && !nextTarget) {
+      if (type !== 0 && !nextTarget && !unchanged) {
         throw new Error("The selected Action, Act, or Face is unavailable.");
       }
       if (!unchanged && ((!access.role || access.role !== "admin") &&
@@ -1318,7 +1342,13 @@
       }
       return normalizedBinding;
     });
-    for (const faceTarget of normalized.filter((binding) => binding.type === 3)) {
+    for (let index = 0; index < normalized.length; index += 1) {
+      const faceTarget = normalized[index];
+      const previous = currentBindings[index];
+      const unchanged = previous.type === faceTarget.type &&
+        String(previous.target) === String(faceTarget.target) &&
+        Number(previous.loopCount ?? 1) === faceTarget.loopCount;
+      if (faceTarget.type !== 3 || unchanged) continue;
       const slot = faceTarget.target;
       const meta = faceMeta[`slot${slot}`];
       if (state.faceStorageVersion !== 1 ||
@@ -2302,7 +2332,7 @@
               }]
               : [];
           }),
-          supported: state.doubleTapBindingsVersion === 1,
+          supported: state.doubleTapBindingsVersion === 2,
           online: hasFreshRobotState(state),
           lastSeen: Number(state.lastSeen || 0),
         });

@@ -43,12 +43,16 @@ indication. The single-color LED uses a continuous fast blink in access-point
 mode, with distinct patterns for connection, low-battery, and update states.
 Existing settings are migrated automatically when the stored format is upgraded.
 Playground can route each of the six double-tap sensor sides to any saved
-Action, Act, or Face, or restore its built-in default. The defaults are Top:
-look up, Bottom: look down, Left: clock, Right: Wi-Fi, Back: robot ID, and
-Front: built-in dance. The Actions editor retains a per-action trigger toggle;
-new Actions are disabled until assigned in Playground. The Actions editor can
-expand or collapse all commands and proportionally scale joint-command speeds
-across its routines.
+Action, Act, or Face, or restore its built-in default. Actions and Faces can
+run 1–5 loops per double-tap assignment; Acts always run once. The defaults
+are Top: look up, Bottom: look down, Left: clock, Right: Wi-Fi, Back: robot ID,
+and Front: built-in dance. Each sensor side has its own Save control. See the
+[double-tap assignment API and firmware contract](WebServer/README.md#playground-double-tap-assignment-api-and-firmware-contract)
+for the cloud endpoint, Firebase schema and rules, capability version, storage
+migration, and shared playback libraries. The Actions editor retains a
+per-action trigger toggle; new Actions are disabled until assigned in
+Playground. The Actions editor can expand or collapse all commands and
+proportionally scale joint-command speeds across its routines.
 
 ## Shared Firmware Communication and Controls
 

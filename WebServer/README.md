@@ -15,10 +15,170 @@ Admins can use the Playground gear to assign arrows and rename or assign
 shortcuts in place. Save applies the shared settings; Cancel discards edits.
 Stop remains available while editing.
 Playground double-tap assignments route any of the six sensor sides to a saved
-Action, Act, or Face. The built-in defaults are shown for each side and can be
-restored from its selector; assigning Back replaces its default robot-ID view.
+Action, Act, or Face. Each Action can run its Loop routine 1–5 times (Enter and
+Exit still run once), and Faces can repeat their loop animation phase 1–5 times.
+Acts always run once. Each sensor side has its own Save button, so saving one
+assignment preserves the other sides. The built-in defaults are shown for each
+side and can be restored from its selector; assigning Back replaces its default
+robot-ID view.
 Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
+
+### Playground double-tap assignment API and firmware contract
+
+#### Request path and endpoints
+
+The assignment API is a client-side shim, not a robot HTTP endpoint or Cloud
+Function. `public/remote.html` sends same-origin `fetch` requests;
+`public/cloud.js` intercepts `/api/playground/gestures`, checks the selected
+robot and signed-in user's access, then reads or writes Firebase Realtime
+Database through the shared Firebase client. Firmware does not serve this API.
+The ESP32 receives the changed Playground section through the common
+`syncConfig` configuration flow.
+
+`GET /api/playground/gestures` returns the six assignments and the available
+targets:
+
+```json
+{
+  "bindings": [
+    {"type": 1, "target": "Wave", "loopCount": 3},
+    {"type": 2, "target": "Celebrate", "loopCount": 1},
+    {"type": 3, "target": 2, "loopCount": 2},
+    {"type": 0, "target": "", "loopCount": 1},
+    {"type": 0, "target": "", "loopCount": 1},
+    {"type": 0, "target": "", "loopCount": 1}
+  ],
+  "supported": true,
+  "online": true
+}
+```
+
+The response also includes `inputs` (sensor names and built-in behavior),
+`actions` and `acts` (names and `canModify` flags), `faces` (slot, name,
+`canModify`, and whether the saved revision is synced to the robot), and
+`lastSeen`. `supported` is true only when the robot advertises
+`doubleTapBindingsVersion = 2`; `online` reflects the shared 45-second live
+state freshness check.
+
+`POST /api/playground/gestures` uses
+`Content-Type: application/x-www-form-urlencoded`. The Playground saves one
+sensor row at a time using these fields:
+
+| Field | Contract |
+| --- | --- |
+| `index` | Sensor index as a string, `0`–`5` (Top, Bottom, Left, Right, Back, Front). |
+| `binding` | JSON string containing one binding object. |
+
+Example form values:
+
+```text
+index=0
+binding={"type":1,"target":"Wave","loopCount":3}
+```
+
+For compatibility, the shim also accepts `bindings`, a JSON string containing
+the complete six-item array. A successful response is
+`{ "ok": true, "bindings": [...] }` with the normalized full map. Errors return
+an `{ "error": "..." }` body; invalid indices or targets, unavailable or stale
+firmware, unauthorized content changes, and unsynced Faces are rejected.
+The row's Save control is enabled only for a changed assignment and reports
+success or failure beside that sensor. Other unsaved rows remain drafts and
+remain marked unsaved; saving one row does not submit those drafts. The row
+controls share 44-pixel heights at desktop and mobile breakpoints, and reuse
+the Playground's shared icon-save treatment and theme intent colors.
+
+#### Binding and storage schema
+
+The canonical map is stored under
+`/robots/{robotId}/config/playground/doubleTapBindings`, indexed by sensor
+order. Each record has `type`, an optional `target` for the built-in default,
+and `loopCount`:
+
+| `type` | `target` | `loopCount` behavior |
+| --- | --- | --- |
+| `0` | Empty or omitted. Run the built-in behavior for that sensor. | Normalized to `1`; no custom loop is run. |
+| `1` | Saved Action name, 1–24 allowed characters. | Integer `1`–`5`; runs the Action's Loop routine this many times. Enter and Exit each run once. |
+| `2` | Saved Act name, 1–24 allowed characters. | Always normalized to `1`; one complete Act playback. An Act's own step loop counts are unchanged. |
+| `3` | Integer Face slot `0`–`5`. | Integer `1`–`5`; runs Entry once, the Face's Loop phase this many times, then Exit once. A Face without Loop frames proceeds from Entry to Exit. |
+
+Missing `loopCount` on older records means one loop. New API writes include
+the normalized value. Realtime Database Rules in
+`WebServer/generate-database-rules.js` validate the six slots, target types,
+target existence, Face slot range, and loop-count bounds; regenerate the
+published `WebServer/database.rules.json` after changing those rules:
+
+```text
+node WebServer/generate-database-rules.js
+```
+
+The cloud shim checks firmware capability and state freshness, verifies
+selected targets, enforces content ownership for non-admin members, and
+requires the selected Face revision to be synced. It merges a one-row request
+with the current map before writing the full map, so other sensor assignments
+are preserved. Each successful write advances
+`/robots/{robotId}/configRevision/playground` and queues a `syncConfig`
+notification for the `playground` section. The robot's periodic revision
+reconciliation recovers if a notification is missed.
+
+#### Firmware application and shared libraries
+
+Firmware advertises
+`/robots/{robotId}/state/doubleTapBindingsVersion = 2`. The shared Firebase
+state callback in `lib/chikobot/chikobot.cpp` publishes the capability; the
+configuration callback applies the Playground section. A robot reporting a
+lower or missing version cannot be configured with the loop-count API.
+
+`lib/chiko_wifi/chiko_wifi_server.h` defines `WifiDoubleTapBinding`; its
+implementation in `chiko_wifi_server.cpp` validates, serializes, and persists
+the six bindings in Preferences (`chiko_tap` / `bindings`). The exported local
+Playground configuration includes `loopCount`, and applying older configuration
+without that field defaults it to one. The local Preferences v1 record is
+migrated to v2 on read, preserving each existing assignment and setting its
+loop count to one.
+
+The shared firmware configuration interface is:
+
+| API | Purpose |
+| --- | --- |
+| `exportWifiPlaygroundConfig(char* output, size_t outputCapacity)` | Serialize local Playground settings, including the six `doubleTapBindings`, to JSON. |
+| `applyWifiPlaygroundConfig(const char* configJson)` | Validate and apply the cloud Playground section; omitted legacy loop counts default to one. |
+| `getWifiDoubleTapBinding(uint8_t face, WifiDoubleTapBinding* binding)` | Read one validated sensor binding for runtime dispatch. |
+
+`WifiDoubleTapBinding` contains `type`, the Action/Act `target`, `faceSlot`,
+and `loopCount`. Invalid target references, out-of-range loop counts, and Acts
+configured with a count other than one are rejected before bindings are saved.
+
+Playback uses existing shared runtime components rather than a separate
+double-tap runner:
+
+- `lib/chiko_custom_actions`' Action runner receives the binding loop count.
+  A finite Action playback runs Enter once, Loop 1–5 times, and Exit once.
+- The shared `triggerCustomAction(index, gestureFace, loopCount)` runner in
+  `lib/chikobot/chikobot.cpp` owns Action execution and stop behavior.
+- `lib/chiko_painted_faces/face_animation.h` applies finite loop counts to the
+  Face animation's Loop phase through `PaintedFaceAnimation::start(loopCount)`;
+  its existing phase/timing machinery still owns frame progression and
+  completion. A zero count retains the animation's existing indefinite-loop
+  behavior for callers outside double-tap assignments; the assignment API only
+  accepts finite counts from one to five.
+- An Act is started through the normal Act runner once. The binding's count
+  does not alter its configured step loop counts.
+- Type `0` dispatches to the sensor's existing built-in behavior.
+
+When adding related cloud-backed behavior, keep using the shared
+`lib/chiko_firebase` configuration/state callbacks and revision notifications.
+For browser freshness feedback, use the shared `chiko:robot-state` event and
+`window.ChikoRobotState.isFresh()` rather than opening a feature-specific
+Firebase state listener. The action editor's trigger toggle remains tied to
+whether an Action is assigned; disabling it clears that Action's Playground
+assignments.
+
+Focused regression coverage is in
+`test/playground_gesture_assignments_test.js`. Firebase Rules integration
+coverage is in `test/direct_database_access_test.js` and runs only when a local
+Realtime Database emulator is configured.
+
 Admins can schedule up to eight alarms in Playground's Automation section.
 Each alarm can repeat an Action's Loop one to five times or run a complete Act
 once on selected days; the Runs field is disabled for Acts. Weekdays are

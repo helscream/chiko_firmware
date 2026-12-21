@@ -132,6 +132,7 @@ PaintedFaceAnimation paintedFaceAnimation;
 bool paintedFacePendingEye = false;
 bool paintedFaceEyeActive = false;
 bool paintedFacePendingStop = false;
+uint8_t paintedFacePendingLoopCount = 0;
 bool paintedFaceEyeTransient = false;
 uint8_t paintedFaceEye = LOOK_STRAIGHT;
 // Variables for interrupt and timing
@@ -158,7 +159,7 @@ bool previewCustomAct(const CustomActDefinition& act);
 bool setWifiJointPower(bool enabled);
 bool setWifiCustomEyes(uint8_t target);
 bool playPaintedFace(uint8_t slot, const char* revision = nullptr,
-                     bool allowFinishing = false);
+                     bool allowFinishing = false, uint8_t loopCount = 0);
 void stopPaintedFace();
 bool stopCustomAction(void);
 bool resetCustomPose(void);
@@ -1060,7 +1061,7 @@ bool exportFirebaseState(
   state["collectionsVersion"] = 1;
   state["faceStorageVersion"] = 1;
   state["actFaceVersion"] = 1;
-  state["doubleTapBindingsVersion"] = 1;
+  state["doubleTapBindingsVersion"] = 2;
   state["configSyncVersion"] = 1;
   state["configSyncReady"] = configSyncReady;
   if (appliedRevisions != nullptr) {
@@ -1385,7 +1386,8 @@ void drawFirmwareUpdateProgress(const ChikoFirmwareUpdateStatus& status) {
   u8g2.sendBuffer();
 }
 
-bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
+bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing,
+                     uint8_t loopCount) {
   if (!paintedFaceMutex || slot >= PAINTED_FACE_SLOTS) return false;
   xSemaphoreTake(paintedFaceMutex, portMAX_DELAY);
   if (paintedFaceActive == slot || paintedFacePending == slot) {
@@ -1418,6 +1420,7 @@ bool playPaintedFace(uint8_t slot, const char* revision, bool allowFinishing) {
   paintedFacePendingManifest = manifest;
   paintedFacePendingEye = false;
   paintedFacePendingStop = false;
+  paintedFacePendingLoopCount = loopCount;
   if (paintedFaceActive >= 0) paintedFaceAnimation.exit();
   xSemaphoreGive(paintedFaceMutex);
   return true;
@@ -1471,7 +1474,7 @@ bool updatePaintedFace() {
     paintedFaceManifest = paintedFacePendingManifest;
     paintedFacePending = -1;
     stateChanged = true;
-    paintedFaceAnimation.start();
+    paintedFaceAnimation.start(paintedFacePendingLoopCount);
     if (paintedFacePendingStop) {
       paintedFaceAnimation.exitAfterEntry();
       paintedFacePendingStop = false;
@@ -2348,7 +2351,8 @@ void triggerDoubleTapBinding(TapFace face) {
     if (!getCustomActions(&actions)) return;
     for (uint8_t index = 0; index < actions.count; ++index) {
       if (strcmp(actions.actions[index].name, binding.target) == 0) {
-        if (!triggerCustomAction(index, static_cast<int8_t>(face))) {
+        if (!triggerCustomAction(index, static_cast<int8_t>(face),
+                                 binding.loopCount)) {
           chikoLog(LOG_TAG, "Could not start double-tap Action: %s",
                    binding.target);
         }
@@ -2375,7 +2379,7 @@ void triggerDoubleTapBinding(TapFace face) {
   }
   if (binding.type == WIFI_DOUBLE_TAP_FACE) {
     if (!playPaintedFace(static_cast<uint8_t>(binding.faceSlot), nullptr,
-                         true)) {
+                         true, binding.loopCount)) {
       chikoLog(LOG_TAG, "Double-tap Face %d is unavailable.",
                binding.faceSlot);
       return;
