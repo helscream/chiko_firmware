@@ -62,6 +62,7 @@ async function main() {
   assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
   const playgroundMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "remote.html"), "utf8");
   const cloudMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8");
+  assert.doesNotMatch(cloudMarkup, /href="\/buy-robot"|href="\/shop-admin"/);
   assert.match(playgroundMarkup, /viewport-fit=cover/);
   assert.match(playgroundMarkup, /env\(safe-area-inset-top\)/);
   assert.match(playgroundMarkup, /min-height:100dvh/);

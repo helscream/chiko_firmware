@@ -94,10 +94,14 @@ h1, h2, h3, p { margin-top: 0; }
 h2 { margin-bottom: 0; font-size: clamp(2.6rem, 4.7vw, 4.6rem); font-weight: 820; line-height: 1.03; letter-spacing: -.065em; }
 h2 em { color: var(--heading-accent); font-style: normal; }
 .feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.feature-card { position: relative; display: flex; flex-direction: column; min-height: 310px; padding: 28px; border-radius: 18px; color: #1b2a38; }
+.feature-card { position: relative; display: flex; flex-direction: column; min-height: 310px; padding: 28px; border-radius: 18px; color: #1b2a38; transition: transform .22s ease, box-shadow .22s ease; }
+.feature-card:hover { transform: translateY(-6px); box-shadow: 0 18px 38px #1b2a3820; }
 .card-sky { background: #d7f2f8; }
 .card-mist { background: #e0eef7; }
 .card-ice { background: #e2f2f1; }
+.card-lime { background: #dff2d7; }
+.card-peach { background: #f7e6d4; }
+.card-blue { background: #cfe2f4; }
 .card-icon { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 25px; border: 1px solid #1b2a3835; border-radius: 15px; font-size: 1.7rem; }
 .card-icon .inline-icon { width: 1em; height: 1em; }
 .card-number { margin-bottom: 9px; font-size: .63rem; font-weight: 800; letter-spacing: .13em; opacity: .65; }
@@ -133,6 +137,7 @@ h2 em { color: var(--heading-accent); font-style: normal; }
   .hero { grid-template-columns: 1fr 1fr; gap: 30px; }
   .hero h1 { font-size: clamp(3.2rem, 7vw, 4.6rem); }
   .hero-art { min-height: 420px; }
+  .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .feature-card { padding: 21px; }
 }
 @media (max-width: 680px) {
