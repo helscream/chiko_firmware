@@ -125,6 +125,10 @@ function setupBindingsApi({supported = true, owned = true} = {}) {
     getAccess: async () => ({role: "member", owner: "owner"}),
     getConfig: async () => config,
     getState: async () => state,
+    hasFreshRobotState: (robotState) => {
+      const age = Date.now() - Number(robotState?.lastSeen);
+      return age >= -45000 && age < 45000;
+    },
     getDoubleTapBindings: () => defaultBindings,
     doubleTapTarget(binding) {
       if (binding.type === 1) return actions.find((item) => item.name === binding.target) || null;

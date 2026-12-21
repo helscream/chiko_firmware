@@ -66,6 +66,39 @@ complete string payload and streams responses with a smaller-reservation
 fallback and geometric growth, so future state/configuration fields are not
 constrained by a hard-coded 4 KB state buffer. Known-length HTTP response
 bodies are limited to 64 KiB to protect the ESP32 heap.
+When adding stack-backed character arrays to an ArduinoJson document, pass them
+through a `const char*` pointer so the document copies the text before the
+source storage expires. Passing a const character array directly can make the
+document retain a pointer to temporary state and publish corrupted strings.
+For configuration sync, the robot first reads Firebase's shallow section
+index and then fetches Actions, Acts, Settings, and Playground individually
+instead of buffering the full configuration document.
+
+Settings, Actions, Acts, and Playground changes are written to Realtime
+Database with a section revision and a `syncConfig` notification. The robot
+applies the changed section and publishes state immediately; periodic revision
+checks recover if a notification is missed. Alarm sync status compares the
+saved alarm list with the alarms reported in the robot's live state. On serial
+at 115200 baud, look for `Applied N alarm settings`, `Rejected cloud
+configuration`, `Applied changed settings configuration`, and `Failed to read
+configuration revisions` to distinguish a rejected alarm from a communication
+or publication delay. Firebase TLS starts only after system time is valid, so
+an initial `Waiting for valid system time before Firebase TLS` message is
+expected until NTP completes.
+
+Firebase uses the ESP32 Arduino framework's `HTTPClient` and secure Wi-Fi
+client for HTTPS. Response reading uses the Arduino `Client` interface rather
+than depending directly on the framework's `NetworkClient` type. The framework
+`Network` library remains a required PlatformIO dependency: the framework's
+Wi-Fi headers include it. Its networking implementation cannot be replaced by
+a local robot communication API because Firebase is reached over Wi-Fi/HTTPS.
+Known-length response buffers are allocated after the HTTPS request begins,
+then the TLS connection is closed before copying the response into a `String`.
+Do not reserve a large response buffer before TLS certificate verification;
+doing so can starve the TLS handshake. Configuration section requests keep
+those response buffers smaller. In serial errors, `-10` is
+`HTTPC_ERROR_STREAM_WRITE` (response-buffer failure), not an HTTP transport
+status; HTTP 200 confirms the server returned a successful response.
 
 The main loop polls `pollChikoPowerButton()` as the common physical stop
 control. When stop is enabled, a press calls `stopCustomAction()` (the shared

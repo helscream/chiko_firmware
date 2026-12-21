@@ -20,11 +20,107 @@ restored from its selector; assigning Back replaces its default robot-ID view.
 Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
 Admins can schedule up to eight alarms in Playground's Automation section.
-Each alarm can run a saved Action or Act one to five times on selected days;
-weekdays are selected by default. After each run, double-taps are ignored
-during playback and can dismiss the alarm during its 15-second wait window.
+Each alarm can repeat an Action's Loop one to five times or run a complete Act
+once on selected days; the Runs field is disabled for Acts. Weekdays are
+selected by default. After playback,
+double-taps can dismiss the alarm during its 15-second wait window.
 Alarm editing is available only on firmware that advertises alarm support, and
 the Playground updates its sync status from the shared live robot-state stream.
+Saving an alarm writes the full alarm list under `config/settings`, advances
+the settings revision, and queues a `syncConfig` notification. The robot
+applies that section and publishes its reported alarms; a periodic revision
+check is the recovery path if the notification is missed. A pending status
+means the live robot state does not yet match the saved alarm list; an
+unavailable status means the robot state is stale or unreachable. For serial
+diagnosis, use the PlatformIO monitor at 115200 baud and check firmware logs
+for alarm-configuration rejection, applied-alarm count, configuration revision
+read failures, or TLS waiting for valid NTP time.
+
+### Alarm synchronization contract and diagnosis
+
+The alarm page is static Hosting content; it does not call a Cloud Function.
+`public/cloud.js` intercepts the page's `/api/playground/alarm` fetches and
+uses the signed-in Firebase web SDK. Saving alarms validates and writes the
+complete list to `/robots/{robotId}/config/settings/alarms`, mirrors the first
+alarm into legacy settings fields, advances
+`/robots/{robotId}/configRevision/settings`, and queues a `syncConfig`
+notification. The robot applies the settings section and publishes its applied
+alarms in `/robots/{robotId}/state/settings/alarms`.
+
+The Playground reads the desired list through `/api/playground/alarm` and
+rechecks the reported list on each `chiko:robot-state` event. Both the API and
+page compare alarm count, order, and all six fields: `enabled`, `time`, `type`,
+`target`, `runCount`, and numeric `days` bitmask. They report `synchronized`
+only when these values match, `pending` when a fresh, alarm-capable robot
+reports different or missing values, `unsupported` when `alarmVersion` is
+below 2, and `unavailable` when `lastSeen` is absent or more than 45 seconds
+away from the browser clock (older or future). `settingsSync` also checks
+unrelated settings; use the alarm-specific `alarmSyncStatus` when diagnosing
+this page.
+Alarm display names are editable, saved with the desired alarm records, and
+default to `Alarm N` for records created by older clients. Names are dashboard
+metadata: firmware does not apply them, and they are intentionally excluded
+from the executable schedule comparison. New alarm times default to the
+current time in the robot's configured timezone and daylight offsets.
+Alarm cards follow the shared dashboard visual system in `public/site.css`:
+use theme tokens for surfaces, borders, and intent colors, plus icons from
+`public/icons.js`. Edit and Done controls use the shared amber hover animation;
+Done uses `data-intent="positive"` for its green success treatment. Delete uses
+the shared danger-red hover state. Save icons remain neutral until alarm data
+changes, then use the positive-green token. Do not introduce one-off button
+colors. Keep icon-only controls accessible with descriptive labels, and
+respect reduced-motion preferences.
+Each card has a Save icon beside Edit/Done. It remains disabled until its alarm
+data changes, then highlights. The API persists the complete ordered alarm
+list, so any card's Save commits all current alarm edits. If the last alarm is
+removed, a Save icon remains beside Add alarm so the empty list can be saved.
+Enabled Save icons lift and brighten on hover; disabled ones use muted theme
+colors and do not animate.
+For an Action alarm, the Runs value repeats its Loop routine, with Enter run
+once before the loops and Exit once after them. An Act alarm always executes
+the complete Act once; its steps keep their own Enter/Loop/Exit settings.
+Stored run counts from older Act alarms are normalized to one.
+Realtime Database may omit an empty `alarms` array. The alarm-specific check
+accepts that as an empty reported list only when the robot's legacy fields
+explicitly report the disabled default alarm; missing or inconsistent state
+continues to show pending.
+
+For a persistent pending status, first verify that the dashboard has the
+intended robot selected, then compare these Realtime Database values:
+
+- Desired alarms: `/robots/{robotId}/config/settings/alarms`
+- Robot-reported alarms: `/robots/{robotId}/state/settings/alarms`
+- Firmware capability and heartbeat:
+  `/robots/{robotId}/state/alarmVersion` and
+  `/robots/{robotId}/state/lastSeen`
+- Desired and applied settings revisions:
+  `/robots/{robotId}/configRevision/settings` and
+  `/robots/{robotId}/state/appliedConfigRevisions/settings`
+
+The revision confirms that the section was processed; it does not replace the
+field-by-field alarm comparison. If revisions differ, inspect the robot's
+Firebase command stream and serial logs for TLS, configuration, or state-write
+errors. If revisions match but alarm values differ, compare the two lists
+field-by-field, including order and `days`. If both lists match while the page
+still says pending, check `lastSeen`, the selected robot, and the loaded
+`/cloud.js` version; hard-reload the Playground after deploying Hosting assets.
+If only the reported `target` is garbled while the legacy `alarmTarget` looks
+correct, inspect firmware JSON serialization: stack-backed character arrays
+must be copied into the state document before the callback returns.
+With the current page logic, `alarmVersion` below 2 displays `unsupported`,
+not `pending`. If the database shows version 1 while the page says pending,
+the page/API and inspected database record are using different robot-state
+snapshots; verify the selected robot and reload before changing database rules.
+The database rules grant robot-state reads to authorized robot users and writes
+to the robot identity, so no alarm-specific rule or server-side function is
+required.
+
+Changes under `public/` require a Hosting deployment; changes to
+`database.rules.json` require a Database Rules deployment. Firmware changes
+must be built and installed separately. The `dashboard_shell_test.js` test
+covers alarm saving and the API's synchronized, pending, unsupported, and
+unavailable results.
+
 The selected robot's firmware version appears in Settings. Older firmware
 continues to display its previous identifier or reports it as unavailable.
 Admins can enable or dim the status LED and disable its activity indication.
@@ -206,6 +302,10 @@ immediately before reading. Responses with a known Content-Length are read in
 The robot retains only a 64-bit fingerprint of the last-applied configuration
 instead of another full JSON copy, and publishes state immediately after
 applying settings.
+For initial sync and periodic reconciliation, firmware reads a shallow
+Realtime Database section index and fetches each present section separately,
+avoiding one large combined configuration response; this behavior requires no
+Hosting-side change.
 Configuration changes carry per-section revisions for settings, Actions, Acts
 and Playground. The dashboard sends a lightweight `syncConfig` notification on
 the existing command stream after updating a revision, so the robot fetches the

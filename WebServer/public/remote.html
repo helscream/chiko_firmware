@@ -94,19 +94,38 @@ background:rgba(70,160,180,.16);color:var(--primary)}
 .alarm-mark svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;
 stroke-linecap:round;stroke-linejoin:round}
 .alarm-card>p{margin:8px 0 16px}
-.alarm-entry{margin:14px 0;padding:14px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg)}
-.alarm-entry-heading{display:flex;align-items:center;gap:10px;margin-bottom:12px}
-.alarm-entry-heading strong{flex:1}
-.alarm-entry-heading label{display:flex;align-items:center;gap:7px;font-size:.84rem;font-weight:650}
+.alarm-entry{margin:10px 0;padding:12px;border:1px solid var(--border-subtle);border-radius:14px;
+background:var(--surface);box-shadow:var(--shadow);
+transition:border-color .2s ease,background-color .2s ease,box-shadow .2s ease}
+.alarm-entry[data-expanded="true"]{border-color:var(--primary);background:var(--bg)}
+.alarm-entry-heading{display:flex;align-items:center;gap:10px;min-height:42px}
+.alarm-entry-summary{flex:1;min-width:0}
+.alarm-entry-summary strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alarm-entry-summary span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alarm-entry-summary>span:first-of-type{margin-top:3px;color:var(--muted);font-size:.78rem}
+.alarm-entry-summary .alarm-entry-days{width:fit-content;max-width:100%;margin-top:4px;padding:2px 8px;
+border-radius:999px;background:var(--control);color:var(--primary);font-size:.7rem;font-weight:700}
+.alarm-entry-heading label{display:flex;align-items:center;gap:7px;flex:none;font-size:.82rem;font-weight:650}
 .alarm-entry-heading input{width:18px;height:18px;accent-color:var(--primary)}
-.alarm-delete{width:38px;height:38px;min-height:38px;padding:8px;border:1px solid var(--border);
-border-radius:10px;background:var(--control);color:var(--text)}
-.alarm-delete svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
-.alarm-entry-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.alarm-entry-fields label{display:grid;gap:5px;min-width:0;color:var(--muted);font-size:.82rem}
+.alarm-entry-actions{display:flex;gap:6px;flex:none}
+.alarm-entry-actions button{display:inline-grid;place-items:center;width:42px;height:42px;min-height:42px;
+padding:9px;border:1px solid var(--border);border-radius:12px;background:var(--control);color:var(--text)}
+.alarm-entry-actions button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;
+stroke-linecap:round;stroke-linejoin:round}
+.alarm-entry-editor{display:grid;grid-template-rows:0fr;opacity:0;
+transition:grid-template-rows .24s ease,opacity .18s ease}
+.alarm-entry[data-expanded="true"] .alarm-entry-editor{grid-template-rows:1fr;opacity:1}
+.alarm-entry-editor-inner{min-height:0;overflow:hidden;padding-top:12px}
+.alarm-entry-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;
+padding:14px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--surface);
+box-shadow:var(--shadow)}
+.alarm-entry-fields label{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:.82rem;font-weight:600}
+.alarm-entry-name{grid-column:1/-1}
 .alarm-entry-fields input,.alarm-entry-fields select{display:block;width:100%;min-width:0;max-width:100%;
-min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;
-background:var(--surface);color:var(--text);font:inherit}
+min-height:44px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;
+background:var(--bg);color:var(--text);font:inherit;transition:border-color .18s ease,box-shadow .18s ease}
+.alarm-entry-fields input:focus-visible,.alarm-entry-fields select:focus-visible{
+outline:2px solid var(--primary);outline-offset:1px;border-color:var(--primary)}
 .alarm-entry-fields input[type="time"]{-webkit-appearance:none;appearance:none;box-sizing:border-box;font-size:16px}
 .alarm-entry-fields input[type="time"]::-webkit-date-and-time-value{min-width:0;min-height:1.5em;margin:0;text-align:left}
 .alarm-entry-fields input[type="time"]::-webkit-calendar-picker-indicator{margin:0;padding:0}
@@ -116,21 +135,33 @@ background:var(--surface);color:var(--text);font:inherit}
 .alarm-day-options button{display:grid;place-items:center;min-width:42px;min-height:42px;padding:8px 10px;
 border:1px solid var(--border-subtle);border-radius:10px;background:var(--surface);color:var(--muted);
 font-size:.76rem;font-weight:600}
-.alarm-day-options button[aria-pressed="true"]{border-color:var(--border);background:var(--control-active);color:var(--text)}
+.alarm-day-options button[aria-pressed="true"]{border-color:var(--primary);background:var(--control-active);color:var(--text)}
 .alarm-presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .alarm-presets button{min-height:34px;padding:5px 9px;border-radius:9px;font-size:.76rem}
-.alarm-actions{display:flex;gap:8px}
+.alarm-entry-save{transition:background-color .24s ease,border-color .24s ease,color .24s ease,
+box-shadow .24s ease,transform .24s cubic-bezier(.2,.8,.2,1),filter .24s ease}
+.alarm-entry-save svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-entry-save.is-dirty{border-color:var(--intent-positive);background:var(--intent-positive);color:#fff;
+box-shadow:0 0 0 3px var(--control-active)}
+.alarm-entry-save:not(:disabled):hover,.alarm-save-empty:not(:disabled):hover{
+transform:translateY(-2px) scale(1.06);filter:brightness(1.08);
+box-shadow:0 0 0 3px var(--control-active),var(--shadow)}
+.alarm-entry-save:disabled,.alarm-save-empty:disabled{
+border-color:var(--border-subtle);background:var(--control);color:var(--muted);
+box-shadow:none;opacity:.58;cursor:not-allowed;filter:none;transform:none}
+.alarm-actions{display:flex;align-items:center;gap:8px}
 .alarm-add{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:42px;
 border-radius:12px;background:var(--control);font-size:.9rem}
 .alarm-add svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-save-empty{display:inline-grid;place-items:center;flex:none;width:42px;height:42px;min-height:42px;
+padding:9px;border:1px solid var(--border);border-radius:12px;background:var(--control);color:var(--text);
+transition:background-color .24s ease,border-color .24s ease,color .24s ease,box-shadow .24s ease,
+transform .24s cubic-bezier(.2,.8,.2,1),filter .24s ease}
+.alarm-save-empty svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+.alarm-save-empty.is-dirty{border-color:var(--intent-positive);background:var(--intent-positive);color:#fff}
 .alarm-status-pill{margin-left:auto;padding:5px 10px;border:1px solid var(--border-subtle);
 border-radius:999px;color:var(--muted);font-size:.76rem;font-weight:650}
 .alarm-status-pill.enabled{color:var(--intent-proceed);border-color:var(--intent-proceed)}
-.alarm-save{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:46px;
-margin-top:14px;border-radius:12px;background:var(--intent-proceed);border-color:var(--intent-proceed);
-color:#fff;font-size:.95rem}
-.alarm-save [data-ui-icon]{display:inline-flex;width:18px;height:18px}
-.alarm-save svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
 .alarm-status{margin:8px 0 0;text-align:center;font-size:.84rem}
 .alarm-status:empty{display:none}
 .alarm-sync-status{display:flex;align-items:center;gap:7px;margin:9px 0 0;color:var(--muted);font-size:.8rem}
@@ -152,9 +183,12 @@ stroke-linecap:round;stroke-linejoin:round}
 .playground-spinner{display:block;width:20px;height:20px;border:2px solid currentColor;
 border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
 @keyframes playground-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}}
+@media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}.alarm-entry,.alarm-entry-editor,.alarm-entry-fields input,.alarm-entry-fields select,.alarm-entry-save,.alarm-save-empty{transition:none}.alarm-entry-actions button:hover,.alarm-entry-save:not(:disabled):hover,.alarm-save-empty:not(:disabled):hover{transform:none}}
 @media(max-width:420px){.gesture-row{grid-template-columns:1fr;gap:6px}}
-@media(max-width:600px){.alarm-entry-fields{grid-template-columns:minmax(0,1fr)}.alarm-days{grid-column:auto}}
+@media(max-width:600px){.alarm-entry-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.alarm-entry-summary{grid-column:1/-1}.alarm-entry-heading>label{grid-column:1;grid-row:2}
+.alarm-entry-actions{grid-column:2;grid-row:2}.alarm-entry-fields{grid-template-columns:minmax(0,1fr)}
+.alarm-entry-name,.alarm-days{grid-column:auto}}
 .face-sync-icon{display:inline-flex;width:24px;height:24px;color:var(--muted);flex:none}
 .face-sync-icon svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8;
 stroke-linecap:round;stroke-linejoin:round}
@@ -205,12 +239,12 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <div class="alarm-heading"><span class="alarm-mark" data-ui-icon="clock" aria-hidden="true"></span>
 <h2>Daily alarm</h2><span id="alarmStateBadge" class="alarm-status-pill">Loading</span></div>
 <p id="alarmSyncStatus" class="alarm-sync-status" data-sync-state="checking" role="status">Checking alarm sync…</p>
-<p>Schedule up to 8 alarms using the robot's local time. Each can run a saved Action or Act 1–5 times, then wait 15 seconds for a double-tap to dismiss it.</p>
+<p>Schedule up to 8 alarms using the robot's local time. Actions run Enter once, repeat Loop 1–5 times, then run Exit once. Acts run fully once; Runs is only available for Actions. Afterward, double-tap within 15 seconds to dismiss the alarm.</p>
 <form id="playgroundAlarmForm"><div id="playgroundAlarmList"></div>
 <div class="alarm-actions"><button id="addPlaygroundAlarm" class="alarm-add" type="button">
-<span data-ui-icon="add" aria-hidden="true"></span>Add alarm</button></div>
-<button id="savePlaygroundAlarm" class="alarm-save" type="submit" disabled>
-<span data-ui-icon="save" aria-hidden="true"></span>Save alarms</button>
+<span data-ui-icon="add" aria-hidden="true"></span>Add alarm</button>
+<button id="saveEmptyPlaygroundAlarm" class="alarm-save-empty" data-icon="save"
+type="submit" aria-label="Save alarm changes" title="Save alarm changes" hidden disabled></button></div>
 <p id="alarmStatus" class="alarm-status" role="status">Loading alarm settings…</p>
 </form></section>
 <details class="custom gesture-card">
@@ -289,8 +323,11 @@ let playgroundActions=[];
 let gestureData=null;
 let gestureBindings=[];
 let gestureAssignmentsReady=false;
+let gestureRobotState=null;
+const gestureOfflineMessage="Robot status is offline or stale. Check its connection and wait for a fresh update.";
 let playgroundAlarmConfig=null;
 let playgroundAlarmDirty=false;
+let playgroundAlarmOriginalAlarms=[];
 const alarmWeekdays=0b0111110;
 const alarmWeekends=0b1000001;
 const alarmDays=[["Monday","Mon",2],["Tuesday","Tue",4],["Wednesday","Wed",8],
@@ -609,8 +646,17 @@ function renderGestureAssignments(){
   });
   saveGestureAssignments.disabled=!gestureData.online;
   if(!gestureData.online){
-    gestureAssignmentStatus.textContent="Connect the robot to edit double-tap assignments.";
+    gestureAssignmentStatus.textContent=gestureOfflineMessage;
+  }else if(gestureAssignmentStatus.textContent===gestureOfflineMessage){
+    gestureAssignmentStatus.textContent="";
   }
+}
+function updateGestureRobotAvailability(){
+  if(!gestureData)return;
+  const online=window.ChikoRobotState.isFresh(gestureRobotState);
+  if(gestureData.online===online)return;
+  gestureData.online=online;
+  renderGestureAssignments();
 }
 function markGestureAssignmentsUnavailable(message){
   gestureAssignmentsReady=false;
@@ -630,10 +676,23 @@ async function reloadGestureAssignments(){
       !Array.isArray(result.faces)){
     throw new Error("invalid double-tap assignments response");
   }
-  gestureData=result;
+  const responseLastSeen=Number(result.lastSeen)||0;
+  if(!gestureRobotState||responseLastSeen>Number(gestureRobotState.lastSeen||0)){
+    gestureRobotState={...(gestureRobotState||{}),lastSeen:responseLastSeen};
+  }
+  gestureData={...result,online:window.ChikoRobotState.isFresh(gestureRobotState)};
   gestureBindings=result.bindings.map(binding=>({...binding}));
   renderGestureAssignments();
 }
+window.addEventListener("chiko:robot-state",event=>{
+  gestureRobotState=event.detail;
+  updateGestureRobotAvailability();
+});
+window.addEventListener("chiko:robot-state-error",()=>{
+  gestureRobotState=null;
+  updateGestureRobotAvailability();
+});
+setInterval(updateGestureRobotAvailability,5000);
 gestureAssignmentForm.addEventListener("submit",async event=>{
   event.preventDefault();
   if(!gestureAssignmentsReady||!gestureData?.supported||!gestureData.online)return;
@@ -1073,8 +1132,7 @@ async function loadPlaygroundFaces(){
     faceStatusLastSeen=Number(result.lastSeen)||0;
     const hasFaceStatus=Number.isInteger(result.runningFaceIndex)&&
       Number.isInteger(result.pendingFaceIndex);
-    faceStatusFresh=Number(result.lastSeen)>0&&Date.now()-Number(result.lastSeen)<45000&&
-      hasFaceStatus;
+    faceStatusFresh=window.ChikoRobotState.isFresh({lastSeen:result.lastSeen})&&hasFaceStatus;
     if(hasFaceStatus){
       runningFaceIndex=result.runningFaceIndex;
       pendingFaceIndex=result.pendingFaceIndex;
@@ -1213,24 +1271,10 @@ function updatePlaygroundAlarmSyncStatus(){
   }
   status.dataset.syncState=state;status.textContent=message;
 }
-function alarmSyncStatusFromState(alarms,state){
-  const lastSeen=Number(state?.lastSeen||0);
-  if(!lastSeen||Date.now()-lastSeen>=45000)return "unavailable";
-  if(!(state?.alarmVersion>=2))return "unsupported";
-  const current=state.settings?.alarms;
-  if(!Array.isArray(current)||current.length!==alarms.length)return "pending";
-  const synchronized=alarms.every((alarm,index)=>{
-    const applied=current[index];
-    return applied&&applied.enabled===alarm.enabled&&applied.time===alarm.time&&
-      applied.type===alarm.type&&applied.target===alarm.target&&
-      applied.runCount===alarm.runCount&&applied.days===alarm.days;
-  });
-  return synchronized?"synchronized":"pending";
-}
 window.addEventListener("chiko:robot-state",event=>{
   if(!playgroundAlarmConfig||playgroundAlarmDirty||
     !Array.isArray(playgroundAlarmConfig.alarms))return;
-  playgroundAlarmConfig.alarmSyncStatus=alarmSyncStatusFromState(
+  playgroundAlarmConfig.alarmSyncStatus=window.ChikoAlarmSync.statusFromState(
     playgroundAlarmConfig.alarms,event.detail);
   updatePlaygroundAlarmSyncStatus();
   if(playgroundAlarmStatus.textContent.startsWith("Alarm saved.")){
@@ -1250,22 +1294,69 @@ window.addEventListener("chiko:robot-state-error",()=>{
     playgroundAlarmStatus.textContent="Alarm saved, but robot sync status is unavailable.";
 });
 function markPlaygroundAlarmDirty(){
-  playgroundAlarmDirty=true;updatePlaygroundAlarmSyncStatus();
+  updatePlaygroundAlarmSaveButtons();
+  updatePlaygroundAlarmSyncStatus();
+}
+function collectPlaygroundAlarm(row){
+  const name=row.querySelector('[data-alarm-field="name"]').value.trim();
+  const targetValue=row.querySelector('[data-alarm-field="target"]').value;
+  const splitAt=targetValue.indexOf(":");
+  const days=[...row.querySelectorAll("[data-alarm-day]")].reduce((mask,day)=>
+    day.getAttribute("aria-pressed")==="true"?mask|Number(day.dataset.alarmDay):mask,0);
+  return {
+    name,
+    enabled:row.querySelector('[data-alarm-field="enabled"]').checked,
+    time:row.querySelector('[data-alarm-field="time"]').value,
+    type:splitAt<0?"action":targetValue.slice(0,splitAt),
+    target:splitAt<0?"":targetValue.slice(splitAt+1),
+    runCount:Number(row.querySelector('[data-alarm-field="runCount"]').value),days,
+  };
 }
 function collectPlaygroundAlarms(){
-  return [...playgroundAlarmList.querySelectorAll(".alarm-entry")].map(row=>{
-    const targetValue=row.querySelector('[data-alarm-field="target"]').value;
-    const splitAt=targetValue.indexOf(":");
-    const days=[...row.querySelectorAll("[data-alarm-day]")].reduce((mask,day)=>
-      day.getAttribute("aria-pressed")==="true"?mask|Number(day.dataset.alarmDay):mask,0);
-    return {
-      enabled:row.querySelector('[data-alarm-field="enabled"]').checked,
-      time:row.querySelector('[data-alarm-field="time"]').value,
-      type:splitAt<0?"action":targetValue.slice(0,splitAt),
-      target:splitAt<0?"":targetValue.slice(splitAt+1),
-      runCount:Number(row.querySelector('[data-alarm-field="runCount"]').value),days,
-    };
+  return [...playgroundAlarmList.querySelectorAll(".alarm-entry")].map(collectPlaygroundAlarm);
+}
+function updatePlaygroundAlarmSaveButtons(){
+  const editable=Boolean(playgroundAlarmConfig?.isAdmin&&playgroundAlarmConfig?.alarmSupported);
+  const rows=[...playgroundAlarmList.querySelectorAll(".alarm-entry")];
+  const alarms=rows.map(collectPlaygroundAlarm);
+  const structureChanged=alarms.length!==playgroundAlarmOriginalAlarms.length;
+  let hasChanges=structureChanged;
+  rows.forEach((row,index)=>{
+    const changed=structureChanged||
+      JSON.stringify(alarms[index])!==JSON.stringify(playgroundAlarmOriginalAlarms[index]);
+    const save=row.querySelector(".alarm-entry-save");
+    save.classList.toggle("is-dirty",changed);
+    if(changed)save.dataset.intent="positive";
+    else delete save.dataset.intent;
+    save.disabled=!editable||!changed;
+    hasChanges=hasChanges||changed;
   });
+  const emptySave=document.getElementById("saveEmptyPlaygroundAlarm");
+  const showEmptySave=rows.length===0&&structureChanged;
+  emptySave.hidden=!showEmptySave;
+  emptySave.classList.toggle("is-dirty",showEmptySave);
+  if(showEmptySave)emptySave.dataset.intent="positive";
+  else delete emptySave.dataset.intent;
+  emptySave.disabled=!editable||!showEmptySave;
+  playgroundAlarmDirty=hasChanges;
+}
+function getCurrentRobotAlarmTime(){
+  const timezoneOffset=Number(playgroundAlarmConfig?.timezoneOffsetMinutes??0);
+  const daylightOffset=Number(playgroundAlarmConfig?.daylightOffsetMinutes??0);
+  const offset=(Number.isFinite(timezoneOffset)?timezoneOffset:0)+
+    (Number.isFinite(daylightOffset)?daylightOffset:0);
+  const localTime=new Date(Date.now()+offset*60000);
+  return String(localTime.getUTCHours()).padStart(2,"0")+":"+
+    String(localTime.getUTCMinutes()).padStart(2,"0");
+}
+function getAlarmDaysSummary(mask){
+  const days=Number(mask)&127;
+  if(days===0)return "No days selected";
+  if(days===127)return "Every day";
+  if(days===alarmWeekdays)return "Weekdays";
+  if(days===alarmWeekends)return "Weekends";
+  return alarmDays.filter(([,shortName,bit])=>(days&bit)!==0)
+    .map(([,shortName])=>shortName).join(" · ");
 }
 function makeAlarmField(labelText,control){
   const label=document.createElement("label");
@@ -1273,9 +1364,10 @@ function makeAlarmField(labelText,control){
 }
 function makeAlarmControl(type,value,field){
   const control=document.createElement(type);control.dataset.alarmField=field;
-  if(type==="input")control.type=field==="time"?"time":"number";
+  if(type==="input")control.type=field==="time"?"time":field==="name"?"text":"number";
   control.value=String(value);
   if(field==="runCount"){control.min="1";control.max="5";control.step="1";}
+  if(field==="name"){control.maxLength=32;control.required=true;control.autocomplete="off";}
   return control;
 }
 function renderPlaygroundAlarm(alarms){
@@ -1283,22 +1375,49 @@ function renderPlaygroundAlarm(alarms){
   const actions=playgroundAlarmConfig?.actions||[],acts=playgroundAlarmConfig?.acts||[];
   playgroundAlarmList.replaceChildren();
   alarms.forEach((alarm,index)=>{
-    const row=document.createElement("section");row.className="alarm-entry";
+    const row=document.createElement("section");row.className="alarm-entry";row.dataset.expanded="false";
     const heading=document.createElement("div");heading.className="alarm-entry-heading";
-    const title=document.createElement("strong");title.textContent="Alarm "+(index+1);
+    const summary=document.createElement("div");summary.className="alarm-entry-summary";
+    const title=document.createElement("strong");
+    const summaryText=document.createElement("span");
+    const summaryDays=document.createElement("span");summaryDays.className="alarm-entry-days";
     const enabledLabel=document.createElement("label"),enabled=document.createElement("input");
     enabled.type="checkbox";enabled.dataset.alarmField="enabled";
     enabled.checked=Boolean(alarm.enabled);enabled.disabled=!editable;
     enabledLabel.append(enabled,document.createTextNode("Enabled"));
+    const actionsWrap=document.createElement("div");actionsWrap.className="alarm-entry-actions";
+    const edit=document.createElement("button");edit.type="button";edit.className="alarm-edit";
+    edit.dataset.icon="edit";edit.dataset.action="edit";
+    edit.setAttribute("aria-expanded","false");edit.disabled=!editable;
+    window.ChikoIcons.set(edit,"edit","Edit alarm");
+    const save=document.createElement("button");save.type="submit";save.className="alarm-entry-save";
+    save.dataset.icon="save";save.disabled=!editable;
+    window.ChikoIcons.set(save,"save","Save alarm changes");
+    const editor=document.createElement("div");editor.className="alarm-entry-editor";
+    editor.id="alarm-editor-"+index;editor.setAttribute("aria-hidden","true");editor.inert=true;
+    edit.setAttribute("aria-controls",editor.id);
+    edit.addEventListener("click",()=>{
+      const expanded=row.dataset.expanded!=="true";
+      row.dataset.expanded=String(expanded);
+      editor.setAttribute("aria-hidden",String(!expanded));editor.inert=!expanded;
+      edit.setAttribute("aria-expanded",String(expanded));
+      edit.dataset.icon=expanded?"check":"edit";
+      if(expanded)edit.dataset.intent="positive";
+      else delete edit.dataset.intent;
+      window.ChikoIcons.set(edit,expanded?"check":"edit",
+        expanded?"Done editing alarm":"Edit alarm");
+      if(expanded)name.focus();
+    });
     const remove=document.createElement("button");remove.type="button";remove.className="alarm-delete";
-    remove.setAttribute("aria-label","Remove alarm "+(index+1));remove.title="Remove alarm";
-    remove.innerHTML=window.ChikoIcons.svg("delete");remove.disabled=!editable;
+    remove.dataset.icon="delete";remove.disabled=!editable;
+    window.ChikoIcons.set(remove,"delete","Remove alarm "+(index+1));
     remove.addEventListener("click",()=>{
       const current=collectPlaygroundAlarms();current.splice(index,1);
       renderPlaygroundAlarm(current);markPlaygroundAlarmDirty();
     });
-    heading.append(title,enabledLabel,remove);
+    const name=makeAlarmControl("input",alarm.name||"Alarm "+(index+1),"name");
     const fields=document.createElement("div");fields.className="alarm-entry-fields";
+    const nameField=makeAlarmField("Alarm name",name);nameField.className="alarm-entry-name";
     const time=makeAlarmControl("input",alarm.time||"07:00","time");
     const target=document.createElement("select");target.dataset.alarmField="target";
     target.add(new Option("Choose a saved item",""));
@@ -1312,10 +1431,36 @@ function renderPlaygroundAlarm(alarms){
     if(alarm.target&&![...target.options].some(option=>option.value===selectedTarget))
       target.add(new Option(alarm.target+" (unavailable)",selectedTarget));
     target.value=alarm.target?selectedTarget:"";
-    const runCount=makeAlarmControl("input",alarm.runCount||1,"runCount");
-    [time,target,runCount].forEach(control=>control.disabled=!editable);
-    fields.append(makeAlarmField("Alarm time · robot local time",time),
-      makeAlarmField("Action or Act",target),makeAlarmField("Runs (1–5)",runCount));
+    const runCount=makeAlarmControl("input",alarm.type==="act"?1:(alarm.runCount||1),"runCount");
+    const updateRunCountAvailability=()=>{
+      const actSelected=target.value.startsWith("act:");
+      if(actSelected)runCount.value="1";
+      runCount.disabled=!editable||actSelected;
+    };
+    [name,time,target].forEach(control=>control.disabled=!editable);
+    updateRunCountAvailability();
+    target.addEventListener("change",updateRunCountAvailability);
+    fields.append(nameField,makeAlarmField("Alarm time · robot local time",time),
+      makeAlarmField("Action or Act",target),
+      makeAlarmField("Runs (Action Loop only)",runCount));
+    const editorInner=document.createElement("div");editorInner.className="alarm-entry-editor-inner";
+    editorInner.appendChild(fields);editor.appendChild(editorInner);
+    const updateSummary=()=>{
+      title.textContent=name.value.trim()||"Alarm "+(index+1);
+      const targetSummary=target.value
+        ?(target.value.startsWith("act:")?"Act: ":"Action: ")+target.value.slice(target.value.indexOf(":")+1)
+        :"No action selected";
+      summaryText.textContent=(time.value||"--:--")+" · "+targetSummary;
+      const daysMask=[...dayOptions.querySelectorAll("[data-alarm-day]")].reduce((mask,day)=>
+        day.getAttribute("aria-pressed")==="true"?mask|Number(day.dataset.alarmDay):mask,0);
+      summaryDays.textContent=getAlarmDaysSummary(daysMask);
+    };
+    name.addEventListener("input",updateSummary);
+    time.addEventListener("input",updateSummary);
+    target.addEventListener("change",updateSummary);
+    summary.append(title,summaryText,summaryDays);
+    actionsWrap.append(edit,save,remove);
+    heading.append(summary,enabledLabel,actionsWrap);
     const daysWrap=document.createElement("div");daysWrap.className="alarm-days";
     const daysTitle=document.createElement("span");daysTitle.className="alarm-days-title";
     daysTitle.textContent="Repeat on";daysWrap.appendChild(daysTitle);
@@ -1328,6 +1473,7 @@ function renderPlaygroundAlarm(alarms){
       button.dataset.alarmDay=String(bit);button.disabled=!editable;
       button.addEventListener("click",()=>{
         button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true"));
+        updateSummary();
         markPlaygroundAlarmDirty();
       });
       dayOptions.appendChild(button);
@@ -1339,19 +1485,21 @@ function renderPlaygroundAlarm(alarms){
       button.addEventListener("click",()=>{
         dayOptions.querySelectorAll("[data-alarm-day]").forEach(day=>
           day.setAttribute("aria-pressed",String((Number(mask)&Number(day.dataset.alarmDay))!==0)));
+        updateSummary();
         markPlaygroundAlarmDirty();
       });
       presets.appendChild(button);
     });
     daysWrap.append(dayOptions,presets);fields.appendChild(daysWrap);
-    row.append(heading,fields);playgroundAlarmList.appendChild(row);
+    updateSummary();
+    row.append(heading,editor);playgroundAlarmList.appendChild(row);
   });
   const enabledCount=alarms.filter(alarm=>alarm.enabled).length;
   const badge=document.getElementById("alarmStateBadge");
   badge.textContent=alarms.length?enabledCount+" of "+alarms.length+" enabled":"No alarms";
   badge.classList.toggle("enabled",enabledCount>0);
   document.getElementById("addPlaygroundAlarm").disabled=!editable||alarms.length>=8;
-  document.getElementById("savePlaygroundAlarm").disabled=!editable;
+  updatePlaygroundAlarmSaveButtons();
 }
 async function loadPlaygroundAlarm(){
   try{
@@ -1360,14 +1508,16 @@ async function loadPlaygroundAlarm(){
     if(!response.ok)throw new Error(result.error||("HTTP "+response.status));
     playgroundAlarmConfig=result;playgroundAlarmDirty=false;
     if(!Array.isArray(result.alarms))throw new Error("The robot returned an invalid alarm list.");
-    renderPlaygroundAlarm(result.alarms);updatePlaygroundAlarmSyncStatus();
+    renderPlaygroundAlarm(result.alarms);
+    playgroundAlarmOriginalAlarms=collectPlaygroundAlarms();
+    updatePlaygroundAlarmSaveButtons();updatePlaygroundAlarmSyncStatus();
     if(!result.isAdmin)playgroundAlarmStatus.textContent="Only admins can change the daily alarm.";
     else if(!result.alarmSupported)playgroundAlarmStatus.textContent="Update the robot firmware to configure alarms.";
     else playgroundAlarmStatus.textContent=result.alarmSyncStatus==="synchronized"
       ?"Alarm settings synchronized with the robot.":"Alarm settings loaded.";
     return true;
   }catch(error){
-    playgroundAlarmConfig=null;playgroundAlarmDirty=false;
+    playgroundAlarmConfig=null;playgroundAlarmDirty=false;playgroundAlarmOriginalAlarms=[];
     renderPlaygroundAlarm([]);updatePlaygroundAlarmSyncStatus();
     playgroundAlarmStatus.textContent="Unable to load alarm settings: "+error.message;
     return false;
@@ -1375,17 +1525,20 @@ async function loadPlaygroundAlarm(){
 }
 document.getElementById("addPlaygroundAlarm").addEventListener("click",()=>{
   const alarms=collectPlaygroundAlarms();if(alarms.length>=8)return;
-  alarms.push({enabled:false,time:"07:00",type:"action",target:"",runCount:1,days:alarmWeekdays});
+  alarms.push({name:"Alarm "+(alarms.length+1),enabled:false,time:getCurrentRobotAlarmTime(),
+    type:"action",target:"",runCount:1,days:alarmWeekdays});
   renderPlaygroundAlarm(alarms);markPlaygroundAlarmDirty();
 });
 playgroundAlarmForm.addEventListener("input",markPlaygroundAlarmDirty);
 playgroundAlarmForm.addEventListener("change",markPlaygroundAlarmDirty);
 playgroundAlarmForm.addEventListener("submit",async event=>{
   event.preventDefault();
-  if(!playgroundAlarmConfig?.isAdmin||!playgroundAlarmConfig?.alarmSupported)return;
-  const saveButton=document.getElementById("savePlaygroundAlarm");
-  saveButton.disabled=true;playgroundAlarmForm.inert=true;
-  playgroundAlarmStatus.textContent="Saving alarm…";
+  if(!playgroundAlarmConfig?.isAdmin||!playgroundAlarmConfig?.alarmSupported||
+    !playgroundAlarmDirty)return;
+  [...playgroundAlarmForm.querySelectorAll(".alarm-entry-save,#saveEmptyPlaygroundAlarm")]
+    .forEach(button=>button.disabled=true);
+  playgroundAlarmForm.inert=true;
+  playgroundAlarmStatus.textContent="Saving alarm changes…";
   const syncStatus=document.getElementById("alarmSyncStatus");
   syncStatus.dataset.syncState="saving";syncStatus.textContent="Saving alarm settings…";
   try{
@@ -1402,7 +1555,10 @@ playgroundAlarmForm.addEventListener("submit",async event=>{
       ?"Alarm saved and synchronized with the robot."
       :"Alarm saved. Waiting for robot synchronization…";
   }catch(error){playgroundAlarmStatus.textContent="Alarm was not saved: "+error.message;}
-  finally{playgroundAlarmForm.inert=false;}
+  finally{
+    playgroundAlarmForm.inert=false;
+    updatePlaygroundAlarmSaveButtons();
+  }
 });
 loadPlaygroundAlarm();
 loadPlaygroundFaces();
