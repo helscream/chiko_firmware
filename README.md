@@ -74,6 +74,8 @@ For configuration sync, the robot first reads Firebase's shallow section
 index and then fetches Actions, Acts, Settings, and Playground individually
 instead of buffering the full configuration document.
 
+Alarm scheduling, its API contract, runtime behavior, and troubleshooting are
+documented in [`WebServer/README.md`](./WebServer/README.md#alarm-synchronization-contract-and-diagnosis).
 Settings, Actions, Acts, and Playground changes are written to Realtime
 Database with a section revision and a `syncConfig` notification. The robot
 applies the changed section and publishes state immediately; periodic revision

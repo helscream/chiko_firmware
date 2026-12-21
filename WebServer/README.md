@@ -22,8 +22,8 @@ assign it again from Playground to enable it.
 Admins can schedule up to eight alarms in Playground's Automation section.
 Each alarm can repeat an Action's Loop one to five times or run a complete Act
 once on selected days; the Runs field is disabled for Acts. Weekdays are
-selected by default. After playback,
-double-taps can dismiss the alarm during its 15-second wait window.
+selected by default. Alarms repeat their playback until dismissed: after each
+playback the robot waits 15 seconds for a double-tap before playing it again.
 Alarm editing is available only on firmware that advertises alarm support, and
 the Playground updates its sync status from the shared live robot-state stream.
 Saving an alarm writes the full alarm list under `config/settings`, advances
@@ -38,14 +38,132 @@ read failures, or TLS waiting for valid NTP time.
 
 ### Alarm synchronization contract and diagnosis
 
-The alarm page is static Hosting content; it does not call a Cloud Function.
-`public/cloud.js` intercepts the page's `/api/playground/alarm` fetches and
-uses the signed-in Firebase web SDK. Saving alarms validates and writes the
-complete list to `/robots/{robotId}/config/settings/alarms`, mirrors the first
-alarm into legacy settings fields, advances
+#### User behavior and schedule rules
+
+Only robot admins can edit or save alarm schedules. The alarm editor is
+available when the selected robot reports `alarmVersion >= 2`. The editor can
+hold up to eight alarms; each row has an enabled switch, display name, robot
+local time, target, repeat days, and Save/Edit controls. Saving any row saves
+the entire ordered list, not just that row. The Save control is enabled only
+when the list differs from the last loaded copy. Removing the last row leaves a
+Save control so the empty schedule can be persisted.
+
+Alarm time uses 24-hour `HH:MM` in the robot's local timezone. The displayed
+timezone is derived from the robot's `timezoneOffsetMinutes` and
+`daylightOffsetMinutes`; new alarm times default to the current time in that
+timezone. Firmware waits for valid local system time before checking schedule
+entries. If the robot's clock has not synchronized, alarms cannot trigger
+reliably.
+
+`days` is a seven-bit mask with Sunday as bit 0: Sunday `1`, Monday `2`,
+Tuesday `4`, Wednesday `8`, Thursday `16`, Friday `32`, Saturday `64`.
+Weekdays default to `62`, weekends to `65`, and every day to `127`. At a
+matching local hour and minute, firmware starts an enabled alarm only if its
+day bit is set. It records that alarm as triggered for the local calendar day
+so the minute poll does not start it again.
+
+`runCount` is the Action's Loop iteration count for one playback, from 1 to 5.
+Enter executes once before those loops and Exit once after them. An Act always
+executes in full once per playback; its own step and nested Action settings
+still apply, but the alarm Runs input is disabled for Acts. Older Act records
+with a larger `runCount` are normalized to one by the web client and firmware.
+After a playback the alarm enters a 15-second dismissal window. A double-tap
+during that window dismisses the active alarm; without dismissal, playback
+starts again after the window. Taps while the alarm is executing are consumed
+by the alarm and do not invoke the configured double-tap action. Firmware runs
+one alarm at a time and scans configured alarms in list order.
+
+#### Data contract and API
+
+The alarm endpoints are a client-side API shim, not a deployed HTTP server or
+Cloud Function. `public/cloud.js` intercepts same-origin `/api/...` fetches and
+uses the signed-in Firebase SDK against the currently selected robot. The
+Playground in `public/remote.html` calls the shim with `fetch`.
+
+The canonical schedule is stored at
+`/robots/{robotId}/config/settings/alarms` as an ordered array:
+
+| Field | Contract |
+| --- | --- |
+| `name` | Optional on older records; dashboard display name, trimmed, 1–32 characters. Defaults to `Alarm N`. Firmware does not use or report it. |
+| `enabled` | Boolean. |
+| `time` | Robot-local 24-hour time formatted as `HH:MM`. |
+| `type` | `action` or `act`. |
+| `target` | Saved Action or Act name, at most 24 characters. An enabled alarm must reference an existing target. A disabled alarm may have an empty target. |
+| `runCount` | Integer 1–5 for Actions; stored and reported as `1` for Acts. |
+| `days` | Integer mask 1–127; see the weekday bit values above. |
+
+Example request value for `POST /api/playground/alarm`:
+
+```json
+{
+  "alarms": [
+    {
+      "name": "Morning routine",
+      "enabled": true,
+      "time": "07:30",
+      "type": "action",
+      "target": "Wake up",
+      "runCount": 3,
+      "days": 62
+    },
+    {
+      "name": "Evening routine",
+      "enabled": true,
+      "time": "20:00",
+      "type": "act",
+      "target": "Good night",
+      "runCount": 1,
+      "days": 127
+    }
+  ]
+}
+```
+
+The request is form-encoded: the `alarms` field contains the JSON string. The
+GET response includes `alarms`, timezone offsets, `actions`, `acts`,
+`isAdmin`, `alarmSupported`, `settingsSync`, and `alarmSyncStatus`. Successful
+POST returns `{ "ok": true, "settingsSync": "...", "alarmSyncStatus": "..." }`.
+The shim returns an `{ "error": "..." }` body for failures: `400` for malformed
+or invalid input, `403` for non-admin writes, and `409` when firmware does not
+support alarm configuration. Database Rules independently validate authorized
+writes and schedule shape; do not rely on client-side controls for validation.
+
+For backwards compatibility the first entry is mirrored to legacy settings
+fields `alarmEnabled`, `alarmTime`, `alarmType`, `alarmTarget`, and
+`alarmRunCount`. With an empty list, these fields represent the disabled
+default alarm. These fields do not replace the canonical `alarms` list.
+`name` is dashboard metadata and deliberately does not participate in the
+firmware schedule comparison.
+
+#### Apply and playback implementation
+
+Saving writes the full settings section, advances
 `/robots/{robotId}/configRevision/settings`, and queues a `syncConfig`
-notification. The robot applies the settings section and publishes its applied
-alarms in `/robots/{robotId}/state/settings/alarms`.
+notification. The robot also checks revisions periodically, which recovers
+from a missed notification. The Firebase settings callback validates each
+alarm's shape and checks that every enabled target exists before applying the
+settings. Invalid alarm configuration is rejected; it is not partially applied.
+Applying a changed schedule cancels any in-progress alarm playback.
+
+Firmware advertises support as `/robots/{robotId}/state/alarmVersion = 2`.
+Applied settings are exported in
+`/robots/{robotId}/state/settings/alarms`; this report has executable schedule
+fields but not display names. For an Act, firmware clamps the internal run
+count to one when reading configuration, and the scheduler completes after
+one full Action or Act playback. An Action's configured Loop count is handled
+inside its playback by the shared Action runner.
+
+The runtime has three phases: `Idle` scans the configured list for an enabled
+alarm matching local weekday and minute; `Executing` runs the selected Action
+or Act and waits for it to finish; `Waiting` accepts a double-tap dismissal or
+starts another playback when its 15-second window expires. `days` uses the
+`struct tm` weekday convention where Sunday is zero. The per-alarm
+once-per-day guard is held in RAM and resets when firmware reboots, so a reboot
+during a scheduled minute can allow that alarm to start again that day.
+Only one alarm can own the playback state at a time. Avoid scheduling alarms
+for the same minute: an alarm that is still ringing blocks later alarms until
+it is dismissed, and those alarms may miss their scheduled minute.
 
 The Playground reads the desired list through `/api/playground/alarm` and
 rechecks the reported list on each `chiko:robot-state` event. Both the API and
@@ -76,10 +194,6 @@ list, so any card's Save commits all current alarm edits. If the last alarm is
 removed, a Save icon remains beside Add alarm so the empty list can be saved.
 Enabled Save icons lift and brighten on hover; disabled ones use muted theme
 colors and do not animate.
-For an Action alarm, the Runs value repeats its Loop routine, with Enter run
-once before the loops and Exit once after them. An Act alarm always executes
-the complete Act once; its steps keep their own Enter/Loop/Exit settings.
-Stored run counts from older Act alarms are normalized to one.
 Realtime Database may omit an empty `alarms` array. The alarm-specific check
 accepts that as an empty reported list only when the robot's legacy fields
 explicitly report the disabled default alarm; missing or inconsistent state
