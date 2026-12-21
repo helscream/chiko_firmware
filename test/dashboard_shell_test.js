@@ -62,10 +62,14 @@ async function main() {
   assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
   const playgroundMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "remote.html"), "utf8");
   const cloudMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8");
+  assert.match(playgroundMarkup, /viewport-fit=cover/);
+  assert.match(playgroundMarkup, /env\(safe-area-inset-top\)/);
+  assert.match(playgroundMarkup, /min-height:100dvh/);
+  assert.match(playgroundMarkup, /@media\(max-width:700px\)[\s\S]*font-size:16px/);
   assert.match(playgroundMarkup, /Runs \(Action Loop only\)/);
   assert.match(playgroundMarkup, /runCount\.disabled=!editable\|\|actSelected/);
   assert.match(playgroundMarkup, /if\(actSelected\)runCount\.value="1"/);
-  assert.match(playgroundMarkup, /Acts run fully once; Runs is only available for Actions/);
+  assert.match(playgroundMarkup, /Schedule up to 8 alarms using the robot's local time\./);
   const faceLoaderStart = playgroundMarkup.indexOf("async function loadPlaygroundFaces(){");
   const faceLoaderEnd = playgroundMarkup.indexOf("\nasync function sendPlaygroundFace", faceLoaderStart);
   assert.ok(faceLoaderStart >= 0 && faceLoaderEnd > faceLoaderStart,
@@ -200,8 +204,23 @@ async function main() {
   assert.match(cloudMarkup, /window\.ChikoRobotState\s*=\s*\{\s*isFresh:\s*hasFreshRobotState\s*\}/);
   assert.match(playgroundMarkup, /Robot status is offline or stale/);
   assert.match(cloudMarkup, /age\s*>=\s*-45000\s*&&\s*age\s*<\s*45000/);
-  assert.match(playgroundMarkup, /<section class="playground-automation"[\s\S]*<details class="custom gesture-card">/);
-  assert.doesNotMatch(playgroundMarkup.match(/<details class="custom gesture-card"[^>]*>/)[0], /\bopen\b/);
+  const controlsPosition = playgroundMarkup.indexOf('<div class="playground-control-column">');
+  const gesturePosition = playgroundMarkup.indexOf('<section class="custom gesture-card"');
+  const alarmPosition = playgroundMarkup.indexOf('<section class="custom alarm-card"');
+  const libraryPosition = playgroundMarkup.indexOf('<div class="playground-library">');
+  assert.ok(controlsPosition < gesturePosition && gesturePosition < alarmPosition &&
+    alarmPosition < libraryPosition,
+  "small-screen section order is Controls, Double-tap, Alarm, then libraries");
+  assert.match(playgroundMarkup,
+    /grid-template-areas:"controls" "gesture" "alarm" "library"/);
+  assert.match(playgroundMarkup,
+    /grid-template-areas:"controls gesture" "library alarm"/);
+  assert.match(playgroundMarkup, /Choose what happens when you double-tap each side/);
+  assert.doesNotMatch(playgroundMarkup, /<details class="custom gesture-card"/);
+  const libraryDetails = playgroundMarkup.match(/<details class="custom library-card"[^>]*>/g) || [];
+  assert.equal(libraryDetails.length, 3);
+  assert.ok(libraryDetails.every((details) => !/\bopen\b/.test(details)),
+    "Actions, Acts, and Faces libraries start collapsed");
   const refs = new Map();
   const databaseReads = [];
   const state = {

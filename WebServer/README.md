@@ -24,6 +24,71 @@ robot-ID view.
 Uncheck an Action's trigger in its editor to remove its double-tap assignments;
 assign it again from Playground to enable it.
 
+### Playground responsive layout and 3D model
+
+The Playground uses CSS grid areas in `public/remote.html`. At 850 pixels and
+wider, Controls and Double-tap share the first row; the libraries sit below
+Controls and Alarm sits below Double-tap. Below that breakpoint, the DOM order
+stacks as Controls, Double-tap, Alarm, then libraries. iPhone Safari safe-area
+padding is enabled with `viewport-fit=cover`; `100dvh` has a `100vh` fallback,
+and mobile form text stays at least 16 pixels to prevent Safari's focus zoom.
+On screens up to 520 pixels wide, the six sensor buttons move into rows above
+and below the 3D viewer so their labels do not cover the model.
+
+#### Double-tap 3D client functions
+
+These functions live in the inline Playground script in `public/remote.html`.
+The sensor order is Top, Bottom, Left, Right, Back, Front (indices 0–5).
+
+| Function | Responsibility |
+| --- | --- |
+| `gestureInputValues(data)` | Returns the server-provided sensor names and defaults, or the built-in fallback list. |
+| `gestureBindingValue(binding)` | Converts a binding to the select option key used by the assignment controls. |
+| `focusGesturePreview(index, tap)` | Sets the camera preset, marks the matching sensor button selected, and optionally plays brief tap feedback. |
+| `gestureTargetLabel(index, value)` | Resolves a binding into the target text shown on its 3D-view badge. |
+| `updateGestureModelBadge(index, value)` | Updates a sensor badge's visible target, title, and accessible label. |
+| `selectGestureAssignment(index, focus)` | Selects a sensor, shows its assignment row, focuses its selector, and points the camera at that side. |
+| `gestureBindingForRow(row, index)` | Reads a row's target and loop count into the API binding shape. |
+| `sameGestureBinding(left, right)` | Compares target type, target, and normalized loop count. |
+| `updateGestureLoopControl(row, index)` | Enables loops only for Actions and Faces, applies online/editability state, and refreshes the badge/save state. |
+| `updateGestureRowSaveState(row, index)` | Compares the row draft with the saved binding and enables Save only when online and changed. |
+| `renderGestureAssignments()` | Builds the six assignment rows and options, showing only the currently selected sensor's editor. |
+| `updateGestureRobotAvailability()` | Updates assignment editability when the shared robot freshness state changes. |
+| `markGestureAssignmentsUnavailable(message)` | Clears stale assignment state and presents the supplied load/save error. |
+| `reloadGestureAssignments()` | Loads and validates the six bindings, target lists, and live-state timestamp before rendering. |
+| `saveGestureAssignment(index)` | Validates and saves one sensor binding, preserving other row drafts and reporting failures. |
+
+The `chiko:robot-state` and `chiko:robot-state-error` listeners, plus the
+five-second freshness check, update whether assignments can be edited. The
+side-button and selector handlers keep the camera, selected row, and visible
+badge target in sync.
+
+#### Replacing or editing the 3D model
+
+The Playground loads **`public/assets/bleebloop.glb`** from the `src` attribute
+of `#gestureModel` in `public/remote.html`. Replace that exact file in place;
+the browser does not load the source STL, OBJ, or 3MF files. Keep the filename
+and path so Firebase Hosting continues to serve the asset without a code change.
+
+Export a self-contained glTF 2.0 binary (`.glb`) with materials and textures
+embedded. Preserve the current model orientation and proportions:
+
+- glTF Y-up, centered near the origin, with the head above the two feet.
+- The black screen faces the robot's front, toward negative Z; the two feet
+  remain at the bottom.
+- Keep roughly the existing 100-unit overall height and proportions so the
+  camera framing and side badges remain appropriate.
+- Preserve the leg/body/screen colors, correct outward normals, and the thin
+  shell walls. Avoid mesh decimation that closes or collapses thin features.
+- Keep the exported asset optimized for web loading; the current GLB is about
+  4 MB and has roughly 230,000 triangles. Avoid external texture or buffer files.
+
+If the replacement changes orientation, proportions, or the meaning of a
+sensor side, update `gesturePreviewOrbits` and the six side buttons in
+`remote.html` together. Validate the front screen and bottom feet, each side
+camera preset, material appearance, and touch interaction in iOS Safari as
+well as desktop browsers.
+
 ### Playground double-tap assignment API and firmware contract
 
 #### Request path and endpoints

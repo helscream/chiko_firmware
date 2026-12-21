@@ -1,14 +1,16 @@
 
 <!doctype html><html lang="en"><head><link rel="icon" type="image/svg+xml" href="/assets/brand.svg"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)"><title>Playground | Chikobot</title>
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/site.css">
 <style>
 :root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
-main{width:min(100%,520px);margin:auto;padding:24px 18px 40px}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--text)}
+main{width:min(100%,520px);margin:auto;padding:
+calc(24px + env(safe-area-inset-top)) max(18px,env(safe-area-inset-right))
+calc(40px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
 a{color:var(--link);text-decoration:none}.back{display:inline-block;margin-bottom:24px}
 h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
 p{color:var(--muted);line-height:1.5}.controls-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -27,7 +29,8 @@ gap:12px;width:min(100%,420px);margin:22px auto}
 stroke-linecap:round;stroke-linejoin:round}
 .pad [data-direction="stop"] svg{fill:currentColor;stroke:none}
 button{min-height:82px;border:1px solid var(--border);border-radius:22px;background:var(--control);
-color:var(--text);font-size:1.05rem;font-weight:700;touch-action:manipulation}
+color:var(--text);font-size:1.05rem;font-weight:700;touch-action:manipulation;
+-webkit-appearance:none;appearance:none;font-family:inherit}
 button:active{background:var(--control-active);transform:scale(.97)}.stop{background:var(--danger)}
 .status{text-align:center;min-height:24px}
 .shortcut-heading{width:min(100%,420px);margin:0 auto 10px;font-size:.9rem;color:var(--muted)}
@@ -48,29 +51,61 @@ border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(
 .settings-hint{width:min(100%,420px);margin:12px auto 0;font-size:.86rem}
 .playground-controls [hidden]{display:none}
 .playground-controls .status:empty{display:none}
-.playground-control-column{min-width:0}
-.playground-automation{margin-top:24px}
-.automation-heading{display:flex;align-items:center;gap:10px;margin:0 2px 12px}
-.automation-heading [data-ui-icon]{display:inline-flex;width:22px;height:22px;color:var(--primary)}
-.automation-heading svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
-.automation-heading h2{margin:0;font-size:1.12rem}
-.automation-heading p{margin:3px 0 0;font-size:.84rem}
+.playground-layout{grid-template-areas:"controls" "gesture" "alarm" "library"}
+.playground-control-column{grid-area:controls;min-width:0}
+.gesture-card{grid-area:gesture}
+.alarm-card{grid-area:alarm}
+.playground-library{grid-area:library}
+@media(min-width:850px){
+.playground-layout{grid-template-areas:"controls gesture" "library alarm"}
+}
 .custom{margin-top:34px;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface)}
 .custom h2{margin:0 0 8px}.action-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
 gap:10px;width:min(100%,380px);margin:14px auto}
-body main .gesture-card.custom{margin-top:16px;padding:0;overflow:hidden}
-.gesture-summary{display:flex;align-items:center;gap:10px;padding:16px 18px;cursor:pointer;list-style:none}
-.gesture-summary::-webkit-details-marker{display:none}
-.gesture-summary::marker{content:""}
-.gesture-summary [data-ui-icon]{display:inline-flex;width:20px;height:20px;color:var(--primary)}
-.gesture-summary svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
-.gesture-summary strong{flex:1}
-.gesture-summary::after{content:"";width:9px;height:9px;border-right:2px solid currentColor;
+body main .gesture-card.custom{margin-top:0;padding:18px}
+.gesture-heading{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-size:1.12rem}
+.gesture-heading [data-ui-icon]{display:inline-flex;width:22px;height:22px;color:var(--primary)}
+.gesture-heading svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.8}
+.gesture-card>p{margin:0 0 14px}
+.alarm-card{margin-top:0}
+.library-card{margin-top:16px;padding:0;overflow:hidden}
+.library-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;
+padding:16px 18px;cursor:pointer;list-style:none}
+.library-summary::-webkit-details-marker{display:none}
+.library-summary::marker{content:""}
+.library-summary h2{display:flex;align-items:center;gap:8px;margin:0;font-size:1.05rem}
+.library-summary [data-content-icon]{display:inline-flex;width:22px;height:22px}
+.library-summary p{margin:4px 0 0;font-size:.84rem}
+.library-summary::after{content:"";width:9px;height:9px;flex:none;border-right:2px solid currentColor;
 border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s ease}
-.gesture-card[open] .gesture-summary{border-bottom:1px solid var(--border-subtle)}
-.gesture-card[open] .gesture-summary::after{transform:rotate(225deg)}
-.gesture-content{padding:14px 18px 18px}
-.gesture-content>p{margin:0 0 14px}
+.library-card[open] .library-summary{border-bottom:1px solid var(--border-subtle)}
+.library-card[open] .library-summary::after{transform:rotate(225deg)}
+.library-card-content{padding:0 18px 18px}
+.gesture-model-preview{position:relative;aspect-ratio:16/10;min-height:220px;margin:0 0 14px;
+overflow:hidden;border:1px solid var(--border-subtle);border-radius:16px;background:
+radial-gradient(circle at 50% 42%,rgba(70,160,180,.16),transparent 46%),var(--bg)}
+.gesture-model-preview model-viewer{display:block;width:100%;height:100%;background:transparent;
+--poster-color:transparent}
+.gesture-model-preview::after{content:"";position:absolute;left:50%;bottom:12px;width:48px;height:8px;
+transform:translateX(-50%);border-radius:50%;background:rgba(0,0,0,.16);filter:blur(3px);pointer-events:none}
+.gesture-model-side{position:absolute;z-index:2;display:grid;gap:3px;min-width:86px;max-width:142px;
+min-height:44px;padding:6px 9px;border:1px solid var(--border);border-radius:12px;
+background:color-mix(in srgb,var(--surface) 92%,transparent);color:var(--muted);
+font-size:.72rem;font-weight:700;line-height:1.1;box-shadow:var(--shadow);cursor:pointer}
+.gesture-model-side-target{overflow:hidden;color:var(--primary);font-size:.62rem;font-weight:550;
+text-overflow:ellipsis;white-space:nowrap}
+.gesture-model-side[data-side="top"]{left:50%;top:8px;transform:translateX(-50%)}
+.gesture-model-side[data-side="bottom"]{left:50%;bottom:8px;transform:translateX(-50%)}
+.gesture-model-side[data-side="left"]{left:8px;top:50%;transform:translateY(-50%)}
+.gesture-model-side[data-side="right"]{right:8px;top:50%;transform:translateY(-50%)}
+.gesture-model-side[data-side="back"]{right:8px;top:8px}
+.gesture-model-side[data-side="front"]{left:8px;top:8px}
+.gesture-model-side.is-active{border-color:var(--primary);background:var(--control-active);color:var(--text)}
+.gesture-model-workspace{display:grid;gap:8px}
+.gesture-row[hidden]{display:none}
+.gesture-model-preview.is-tapping model-viewer{animation:gesture-tap .5s ease}
+@keyframes gesture-tap{0%,100%{transform:translateY(0) scale(1)}35%{transform:translateY(3px) scale(.985)}
+70%{transform:translateY(-1px) scale(1.01)}}
 .gesture-form{margin:0}
 .gesture-grid{display:grid;grid-template-columns:1fr;gap:8px}
 .gesture-row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(160px,1.2fr) minmax(112px,.6fr) 44px;
@@ -188,8 +223,25 @@ stroke-linecap:round;stroke-linejoin:round}
 border-right-color:transparent;border-radius:50%;animation:playground-spin .7s linear infinite}
 @keyframes playground-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.playground-spinner{animation:none;border-top-color:transparent}.alarm-entry,.alarm-entry-editor,.alarm-entry-fields input,.alarm-entry-fields select,.alarm-entry-save,.alarm-save-empty{transition:none}.alarm-entry-actions button:hover,.alarm-entry-save:not(:disabled):hover,.alarm-save-empty:not(:disabled):hover{transform:none}}
+@media(max-width:700px){.inline-setting input,.inline-setting select,.gesture-row select,
+.gesture-loop-control input,.alarm-entry-fields input,.alarm-entry-fields select{font-size:16px}}
 @media(max-width:520px){.gesture-row{grid-template-columns:minmax(0,1fr) minmax(88px,.48fr) 44px;
 grid-template-areas:"side side side" "target loops save" "status status status";gap:8px;align-items:end}
+.gesture-model-preview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+grid-template-rows:auto auto auto;gap:8px;aspect-ratio:auto;min-height:0;overflow:visible;
+border:0;border-radius:0;background:transparent}
+.gesture-model-preview model-viewer{grid-column:1/-1;grid-row:2;height:clamp(220px,62vw,320px);
+border:1px solid var(--border-subtle);border-radius:16px;
+background:radial-gradient(circle at 50% 42%,rgba(70,160,180,.16),transparent 46%),var(--bg)}
+.gesture-model-preview::after{display:none}
+.gesture-model-preview .gesture-model-side{position:static;width:100%;min-width:0;max-width:none;
+min-height:44px;padding:6px 5px;transform:none;text-align:center;border-radius:10px}
+.gesture-model-preview .gesture-model-side[data-side="front"]{grid-column:1;grid-row:1}
+.gesture-model-preview .gesture-model-side[data-side="top"]{grid-column:2;grid-row:1}
+.gesture-model-preview .gesture-model-side[data-side="back"]{grid-column:3;grid-row:1}
+.gesture-model-preview .gesture-model-side[data-side="left"]{grid-column:1;grid-row:3}
+.gesture-model-preview .gesture-model-side[data-side="bottom"]{grid-column:2;grid-row:3}
+.gesture-model-preview .gesture-model-side[data-side="right"]{grid-column:3;grid-row:3}
 .gesture-loop-control[aria-hidden="true"]{display:none}}
 @media(max-width:600px){.alarm-entry-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .alarm-entry-summary{grid-column:1/-1}.alarm-entry-heading>label{grid-column:1;grid-row:2}
@@ -238,14 +290,42 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 <p id="shortcutStatus" class="status" role="status"></p>
 <p id="status" class="status" role="status"></p>
 </div>
-<section class="playground-automation" aria-labelledby="automationHeading">
-<div class="automation-heading"><span data-ui-icon="settings" aria-hidden="true"></span>
-<div><h2 id="automationHeading">Automation</h2><p>Schedules and double-tap behavior</p></div></div>
+</div>
+<section class="custom gesture-card" aria-labelledby="gestureHeading">
+<h2 id="gestureHeading" class="gesture-heading"><span data-ui-icon="settings" aria-hidden="true"></span>
+Double-tap assignments</h2>
+<p>Choose what happens when you double-tap each side</p>
+<div class="gesture-model-workspace">
+<div id="gestureModelPreview" class="gesture-model-preview" aria-label="3D preview of the robot sensor sides">
+<model-viewer id="gestureModel" src="/assets/bleebloop.glb" alt="3D model of BleeBloop"
+camera-controls disable-pan touch-action="pan-y" interaction-prompt="none"
+camera-orbit="160deg 78deg 105%" min-camera-orbit="auto 5deg 85%"
+max-camera-orbit="auto 175deg 150%" exposure="1.12" shadow-intensity=".28"
+shadow-softness="1" tone-mapping="neutral" environment-image="neutral"
+loading="eager" reveal="auto" interpolation-decay="200">
+</model-viewer>
+<button type="button" class="gesture-model-side" data-side="top" data-gesture-index="0" aria-pressed="false">
+<span>Top</span><span class="gesture-model-side-target">Loading</span></button>
+<button type="button" class="gesture-model-side" data-side="bottom" data-gesture-index="1" aria-pressed="false">
+<span>Bottom</span><span class="gesture-model-side-target">Loading</span></button>
+<button type="button" class="gesture-model-side" data-side="left" data-gesture-index="2" aria-pressed="false">
+<span>Left</span><span class="gesture-model-side-target">Loading</span></button>
+<button type="button" class="gesture-model-side" data-side="right" data-gesture-index="3" aria-pressed="false">
+<span>Right</span><span class="gesture-model-side-target">Loading</span></button>
+<button type="button" class="gesture-model-side" data-side="back" data-gesture-index="4" aria-pressed="false">
+<span>Back</span><span class="gesture-model-side-target">Loading</span></button>
+<button type="button" class="gesture-model-side" data-side="front" data-gesture-index="5" aria-pressed="false">
+<span>Front</span><span class="gesture-model-side-target">Loading</span></button>
+</div>
+<div id="gestureAssignmentPanel" class="gesture-form">
+<div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
+<p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
+</div></div></section>
 <section class="custom alarm-card">
 <div class="alarm-heading"><span class="alarm-mark" data-ui-icon="clock" aria-hidden="true"></span>
 <h2>Daily alarm</h2><span id="alarmStateBadge" class="alarm-status-pill">Loading</span></div>
 <p id="alarmSyncStatus" class="alarm-sync-status" data-sync-state="checking" role="status">Checking alarm sync…</p>
-<p>Schedule up to 8 alarms using the robot's local time. Actions run Enter once, repeat Loop 1–5 times, then run Exit once. Acts run fully once; Runs is only available for Actions. Afterward, double-tap within 15 seconds to dismiss the alarm.</p>
+<p>Schedule up to 8 alarms using the robot's local time.</p>
 <form id="playgroundAlarmForm"><div id="playgroundAlarmList"></div>
 <div class="alarm-actions"><button id="addPlaygroundAlarm" class="alarm-add" type="button">
 <span data-ui-icon="add" aria-hidden="true"></span>Add alarm</button>
@@ -253,34 +333,33 @@ border-radius:14px;background:var(--danger);font-size:1rem}
 type="submit" aria-label="Save alarm changes" title="Save alarm changes" hidden disabled></button></div>
 <p id="alarmStatus" class="alarm-status" role="status">Loading alarm settings…</p>
 </form></section>
-<details class="custom gesture-card">
-<summary class="gesture-summary"><span data-ui-icon="settings" aria-hidden="true"></span>
-<strong>Double-tap assignments</strong></summary>
-<div class="gesture-content"><p>Choose what happens when you double-tap each sensor side. Actions and Faces can run 1–5 loops; Acts always run once. Built-in default keeps the robot’s original behavior.</p>
-<div id="gestureAssignmentPanel" class="gesture-form">
-<div id="gestureAssignments" class="gesture-grid">Loading assignments...</div>
-<p id="gestureAssignmentStatus" class="status gesture-status" role="status"></p>
-</div></div></details>
-</section>
-</div><div class="playground-library">
-<section class="custom"><h2><span data-content-icon="actions"></span>Actions</h2>
-<p>Play an action; select its button again to stop it.</p>
+<div class="playground-library">
+<details class="custom library-card">
+<summary class="library-summary"><div><h2><span data-content-icon="actions"></span>Actions</h2>
+<p>Play an action; select its button again to stop it.</p></div></summary>
+<div class="library-card-content">
 <div id="playgroundActions" class="action-grid">Loading actions...</div>
 <p id="actionStatus" class="status" role="status"></p>
 <a class="manage" href="/actions"><span data-content-icon="actions"></span>Manage actions</a>
-</section>
-<section class="custom"><h2><span data-content-icon="acts"></span>Acts</h2>
+</div></details>
+<details class="custom library-card">
+<summary class="library-summary"><div><h2><span data-content-icon="acts"></span>Acts</h2>
 <p>Play an Act; select its button again to stop it.</p>
+</div></summary>
+<div class="library-card-content">
 <div id="playgroundActs" class="action-grid">Loading Acts...</div>
 <p id="actStatus" class="status" role="status"></p>
 <a class="manage" href="/acts"><span data-content-icon="acts"></span>Manage Acts</a>
-</section>
-<section class="custom"><h2><span data-content-icon="faces"></span>Faces</h2>
+</div></details>
+<details class="custom library-card">
+<summary class="library-summary"><div><h2><span data-content-icon="faces"></span>Faces</h2>
 <p>Play a saved face; select its button again to stop it.</p>
+</div></summary>
+<div class="library-card-content">
 <div id="playgroundFaces" class="action-grid">Loading faces...</div>
 <p id="faceStatus" class="status" role="status"></p>
 <a class="manage" href="/face-painter"><span data-content-icon="faces"></span>Open Face Painter</a>
-</section></div></div></main>
+</div></details></div></div></main>
 <script src="/icons.js"></script>
 <script src="/editor-playback.js"></script>
 <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
@@ -290,6 +369,7 @@ type="submit" aria-label="Save alarm changes" title="Save alarm changes" hidden 
 <script src="/firebase-config.js"></script>
 <script src="/avatar.js"></script>
 <script src="/cloud.js"></script>
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
 <script>
 const statusText=document.getElementById("status");
 const actionStatus=document.getElementById("actionStatus");
@@ -327,6 +407,7 @@ let gestureData=null;
 let gestureBindings=[];
 let gestureAssignmentsReady=false;
 let gestureRobotState=null;
+let activeGestureIndex=5;
 const gestureOfflineMessage="Robot status is offline or stale. Check its connection and wait for a fresh update.";
 let playgroundAlarmConfig=null;
 let playgroundAlarmDirty=false;
@@ -581,6 +662,68 @@ function gestureBindingValue(binding){
     binding.type===2?`2:${binding.target}`:
     binding.type===3?`3:${binding.target}`:"0:";
 }
+const gesturePreviewOrbits=[
+  "160deg 15deg 105%","160deg 165deg 105%","-110deg 78deg 105%",
+  "110deg 78deg 105%","20deg 78deg 105%","160deg 78deg 105%"
+];
+function focusGesturePreview(index,tap=true){
+  const preview=document.getElementById("gestureModelPreview");
+  const model=document.getElementById("gestureModel");
+  if(!preview||!model||index<0||index>5)return;
+  model.setAttribute("camera-orbit",gesturePreviewOrbits[index]);
+  preview.querySelectorAll(".gesture-model-side").forEach(button=>{
+    const selected=Number(button.dataset.gestureIndex)===index;
+    button.classList.toggle("is-active",selected);
+    button.setAttribute("aria-pressed",String(selected));
+  });
+  if(tap){
+    preview.classList.remove("is-tapping");
+    void preview.offsetWidth;
+    preview.classList.add("is-tapping");
+  }
+}
+function gestureTargetLabel(index,value){
+  const [typeText,target]=String(value||"0:").split(":",2);
+  const type=Number(typeText);
+  const input=gestureInputValues(gestureData)[index];
+  if(type===1){
+    const action=(gestureData?.actions||[]).find(item=>item.name===target);
+    return action?"Action · "+action.name:"Unavailable · "+target;
+  }
+  if(type===2){
+    const act=(gestureData?.acts||[]).find(item=>item.name===target);
+    return act?"Act · "+act.name:"Unavailable · "+target;
+  }
+  if(type===3){
+    const face=(gestureData?.faces||[]).find(item=>String(item.slot)===target);
+    return face?"Face · "+face.name:"Unavailable face";
+  }
+  return input?.defaultBehavior||"Built-in default";
+}
+function updateGestureModelBadge(index,value){
+  const button=document.querySelector(
+    `.gesture-model-side[data-gesture-index="${index}"]`);
+  if(!button)return;
+  const input=gestureInputValues(gestureData)[index];
+  const label=gestureTargetLabel(index,value||
+    gestureBindingValue(gestureBindings[index]||{type:0,target:""}));
+  button.querySelector(".gesture-model-side-target").textContent=label;
+  button.setAttribute("aria-label",
+    `${input?.name||"Sensor"} double-tap: ${label}. Select to edit.`);
+  button.title=`${input?.name||"Sensor"} double-tap: ${label}`;
+}
+function selectGestureAssignment(index,focus=true){
+  if(!Number.isInteger(index)||index<0||index>=6)return;
+  activeGestureIndex=index;
+  focusGesturePreview(index);
+  const rows=[...gestureAssignments.querySelectorAll(".gesture-row")];
+  rows.forEach(row=>{row.hidden=Number(row.dataset.gestureIndex)!==index;});
+  const row=rows.find(item=>Number(item.dataset.gestureIndex)===index);
+  if(focus&&row){
+    row.scrollIntoView({behavior:"smooth",block:"nearest"});
+    row.querySelector("select[data-gesture-index]")?.focus();
+  }
+}
 function gestureBindingForRow(row,index){
   const select=row.querySelector("select[data-gesture-index]");
   const loopInput=row.querySelector("input[data-gesture-index]");
@@ -602,6 +745,7 @@ function updateGestureLoopControl(row,index){
   loopControl.setAttribute("aria-hidden",String(!canLoop));
   loopInput.disabled=!gestureData?.online||!canLoop;
   select.disabled=!gestureData?.online;
+  updateGestureModelBadge(index,select.value);
   updateGestureRowSaveState(row,index);
 }
 function updateGestureRowSaveState(row,index){
@@ -619,16 +763,21 @@ function renderGestureAssignments(){
   gestureAssignments.replaceChildren();
   if(!gestureData){
     gestureAssignments.textContent="Unable to load double-tap assignments.";
+    gestureInputValues(null).forEach((input,index)=>
+      updateGestureModelBadge(index,"0:"));
     return;
   }
   if(!gestureData.supported){
     gestureAssignments.textContent="Update the robot firmware to configure double-tap targets.";
+    gestureInputValues(gestureData).forEach((input,index)=>
+      updateGestureModelBadge(index,"0:"));
     return;
   }
   gestureInputValues(gestureData).forEach((input,index)=>{
     const row=document.createElement("div");
     row.className="gesture-row";
     row.dataset.gestureIndex=String(index);
+    row.hidden=index!==activeGestureIndex;
     const info=document.createElement("span");
     info.className="gesture-info";
     const side=document.createElement("span");
@@ -703,6 +852,7 @@ function renderGestureAssignments(){
     select.addEventListener("change",()=>{
       rowStatus.textContent="";
       updateGestureLoopControl(row,index);
+      focusGesturePreview(index);
     });
     loopInput.addEventListener("input",()=>{
       rowStatus.textContent="";
@@ -717,6 +867,7 @@ function renderGestureAssignments(){
   }else if(gestureAssignmentStatus.textContent===gestureOfflineMessage){
     gestureAssignmentStatus.textContent="";
   }
+  focusGesturePreview(activeGestureIndex,false);
 }
 function updateGestureRobotAvailability(){
   if(!gestureData)return;
@@ -759,6 +910,12 @@ window.addEventListener("chiko:robot-state-error",()=>{
   updateGestureRobotAvailability();
 });
 setInterval(updateGestureRobotAvailability,5000);
+document.querySelectorAll(".gesture-model-side").forEach(button=>{
+  button.addEventListener("click",()=>{
+    const index=Number(button.dataset.gestureIndex);
+    selectGestureAssignment(index);
+  });
+});
 async function saveGestureAssignment(index){
   if(!gestureAssignmentsReady||!gestureData?.supported||!gestureData.online)return;
   const rows=[...gestureAssignments.querySelectorAll(".gesture-row")];

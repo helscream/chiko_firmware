@@ -12,7 +12,36 @@ const defaultBindings = Array.from({length: 6}, () =>
   ({type: 0, target: "", loopCount: 1}));
 
 test("Playground exposes Actions, Acts, Faces, and built-in defaults for all sensor sides", () => {
-  assert.match(remotePage, /Choose what happens when you double-tap each sensor side/);
+  assert.match(remotePage, /Choose what happens when you double-tap each side/);
+  assert.match(remotePage, /<model-viewer id="gestureModel"/);
+  assert.match(remotePage, /src="\/assets\/bleebloop\.glb"/);
+  assert.match(remotePage, /function focusGesturePreview\(index,tap=true\)/);
+  assert.match(remotePage, /data-side="top"/);
+  assert.match(remotePage, /data-side="bottom"/);
+  assert.match(remotePage, /gesture-model-side-target/);
+  assert.doesNotMatch(remotePage, /gesture-model-highlight|gesture-side-glow/);
+  assert.match(remotePage, /function gestureTargetLabel\(index,value\)/);
+  assert.match(remotePage, /function selectGestureAssignment\(index,focus=true\)/);
+  assert.match(remotePage, /\.gesture-model-preview model-viewer\{grid-column:1\/-1;grid-row:2/);
+  assert.match(remotePage,
+    /\.gesture-model-preview \.gesture-model-side\[data-side="front"\]\{grid-column:1;grid-row:1\}/);
+  assert.match(remotePage, /row\.hidden=index!==activeGestureIndex/);
+  assert.match(remotePage, /camera-orbit="160deg 78deg 105%"/);
+  const cameraPresets = remotePage.match(/const gesturePreviewOrbits=\[[\s\S]*?\];/);
+  assert.ok(cameraPresets, "3D side-view camera presets are present");
+  const cameraContext = {};
+  vm.runInNewContext(cameraPresets[0] +
+    "\nthis.gesturePreviewOrbits=gesturePreviewOrbits;", cameraContext);
+  assert.equal(cameraContext.gesturePreviewOrbits.length, 6);
+  for (const orbit of cameraContext.gesturePreviewOrbits) {
+    const [, theta, phi] = orbit.match(/^(-?\d+)deg (\d+)deg /);
+    const angle = (Number(theta) % 90 + 90) % 90;
+    const cardinalOffset = Math.min(angle, 90 - angle);
+    assert.ok(cardinalOffset >= 10 && cardinalOffset <= 25,
+      `${orbit} should show the selected side with a three-quarter view`);
+    assert.ok(Number(phi) >= 10 && Number(phi) <= 170,
+      `${orbit} should show a slight three-quarter elevation`);
+  }
   assert.match(remotePage, /\.gesture-grid\{[^}]*grid-template-columns:1fr/);
   assert.match(remotePage, /\.gesture-row\{[^}]*grid-template-columns:minmax\(0,.8fr\)/);
   assert.match(remotePage, /info\.className="gesture-info"/);
@@ -46,6 +75,34 @@ test("Action editor keeps its enable toggle tied to Playground assignments", () 
   assert.match(actionsPage, /Assign this Action to a sensor face in Playground/);
   assert.match(actionsPage,
     /gestureEnabled:document\.getElementById\("doubleTapEnabled"\)\.checked\?"1":"0"/);
+});
+
+const gestureTargetLabelStart = remotePage.indexOf("function gestureTargetLabel(index,value)");
+const gestureTargetLabelEnd = remotePage.indexOf("function updateGestureModelBadge", gestureTargetLabelStart);
+assert.ok(gestureTargetLabelStart >= 0 && gestureTargetLabelEnd > gestureTargetLabelStart,
+  "3D assignment target label helper is present");
+const gestureTargetLabelHelper = remotePage.slice(gestureTargetLabelStart, gestureTargetLabelEnd);
+
+test("3D sensor labels show the assigned target type and built-in behavior", () => {
+  const inputs = [
+    {name: "Top", defaultBehavior: "Look up"},
+    {name: "Bottom", defaultBehavior: "Look down"},
+    {name: "Back", defaultBehavior: "Show robot ID"},
+  ];
+  const context = {
+    gestureData: {
+      actions: [{name: "Wave"}], acts: [{name: "Celebrate"}],
+      faces: [{name: "Smile", slot: 2}],
+    },
+    gestureInputValues: () => inputs,
+  };
+  vm.runInNewContext(gestureTargetLabelHelper +
+    "\nthis.gestureTargetLabel = gestureTargetLabel;", context);
+  assert.equal(context.gestureTargetLabel(0, "1:Wave"), "Action · Wave");
+  assert.equal(context.gestureTargetLabel(0, "2:Celebrate"), "Act · Celebrate");
+  assert.equal(context.gestureTargetLabel(1, "3:2"), "Face · Smile");
+  assert.equal(context.gestureTargetLabel(2, "0:"), "Show robot ID");
+  assert.equal(context.gestureTargetLabel(0, "3:99"), "Unavailable face");
 });
 
 function bindingValue(binding) {
