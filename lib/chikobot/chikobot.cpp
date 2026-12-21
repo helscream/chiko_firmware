@@ -519,7 +519,7 @@ bool readActSteps(JsonVariantConst source, CustomActDefinition* act) {
   return true;
 }
 
-ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
+ChikoFirebaseConfigResult applyFirebaseConfig(JsonDocument& document,
                                                const char* section,
                                                const char** errorReason) {
   if (errorReason != nullptr) *errorReason = nullptr;
@@ -527,16 +527,6 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
     if (errorReason != nullptr) *errorReason = reason;
     return ChikoFirebaseConfigResult::Rejected;
   };
-  JsonDocument document;
-  const DeserializationError parseError = deserializeJson(document, configJson);
-  if (parseError) {
-    chikoLog("FIREBASE",
-             "Config JSON parse failed: %s; %u bytes, heap %u, largest block %u.",
-             parseError.c_str(), static_cast<unsigned>(strlen(configJson)),
-             static_cast<unsigned>(ESP.getFreeHeap()),
-             static_cast<unsigned>(ESP.getMaxAllocHeap()));
-    return reject(parseError.c_str());
-  }
   const bool applyActions =
       section == nullptr || strcmp(section, "actions") == 0;
   const bool applyActs = section == nullptr || strcmp(section, "acts") == 0;
@@ -548,15 +538,30 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
       !applyPlayground && !applySettings) {
     return reject("configuration section is invalid");
   }
+  const bool rootActions = section != nullptr && applyActions;
+  const bool rootActs = section != nullptr && applyActs;
   if ((applyActions &&
        !normalizeFirebaseCollection(document, "actions",
-                                    CUSTOM_ACTION_MAX_ACTIONS)) ||
+                                    CUSTOM_ACTION_MAX_ACTIONS, rootActions)) ||
       (applyActs &&
-       !normalizeFirebaseCollection(document, "acts", CUSTOM_ACT_MAX_ACTS))) {
+       !normalizeFirebaseCollection(document, "acts", CUSTOM_ACT_MAX_ACTS,
+                                    rootActs))) {
     return reject("Actions or Acts collection has an invalid shape or size");
   }
-  if (((applyActions && document["actions"].is<JsonArrayConst>()) ||
-       (applyActs && document["acts"].is<JsonArrayConst>())) &&
+  JsonVariantConst actionsValue;
+  if (rootActions) {
+    actionsValue = document.as<JsonVariantConst>();
+  } else {
+    actionsValue = document["actions"];
+  }
+  JsonVariantConst actsValue;
+  if (rootActs) {
+    actsValue = document.as<JsonVariantConst>();
+  } else {
+    actsValue = document["acts"];
+  }
+  if (((applyActions && actionsValue.is<JsonArrayConst>()) ||
+       (applyActs && actsValue.is<JsonArrayConst>())) &&
       (getRunningCustomActionIndex() >= 0 ||
        getRunningCustomActIndex() >= 0)) {
     if (errorReason != nullptr) {
@@ -565,9 +570,9 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
     return ChikoFirebaseConfigResult::Deferred;
   }
 
-  if (applyActions && document["actions"].is<JsonArrayConst>()) {
+  if (applyActions && actionsValue.is<JsonArrayConst>()) {
     CustomActionCollection actions = {};
-    JsonArrayConst remoteActions = document["actions"].as<JsonArrayConst>();
+    JsonArrayConst remoteActions = actionsValue.as<JsonArrayConst>();
     if (remoteActions.size() > CUSTOM_ACTION_MAX_ACTIONS) {
       return reject("Action collection exceeds firmware capacity");
     }
@@ -596,9 +601,9 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
       return reject("could not persist Action collection");
     }
   }
-  if (applyActs && document["acts"].is<JsonArrayConst>()) {
+  if (applyActs && actsValue.is<JsonArrayConst>()) {
     CustomActCollection acts = {};
-    JsonArrayConst remoteActs = document["acts"].as<JsonArrayConst>();
+    JsonArrayConst remoteActs = actsValue.as<JsonArrayConst>();
     if (remoteActs.size() > CUSTOM_ACT_MAX_ACTS) {
       return reject("Act collection exceeds firmware capacity");
     }
@@ -619,16 +624,27 @@ ChikoFirebaseConfigResult applyFirebaseConfig(const char* configJson,
     }
   }
 
-  if (applyPlayground && document["playground"].is<JsonObjectConst>()) {
+  JsonVariantConst playgroundValue;
+  if (section != nullptr && applyPlayground) {
+    playgroundValue = document.as<JsonVariantConst>();
+  } else {
+    playgroundValue = document["playground"];
+  }
+  if (applyPlayground && playgroundValue.is<JsonObjectConst>()) {
     String playgroundJson;
-    serializeJson(document["playground"], playgroundJson);
+    serializeJson(playgroundValue, playgroundJson);
     if (!applyWifiPlaygroundConfig(playgroundJson.c_str())) {
       return reject("Playground bindings are invalid or reference missing content");
     }
   }
   bindCustomActionGestures();
 
-  JsonVariantConst settingsValue = document["settings"];
+  JsonVariantConst settingsValue;
+  if (section != nullptr && applySettings) {
+    settingsValue = document.as<JsonVariantConst>();
+  } else {
+    settingsValue = document["settings"];
+  }
   if (applySettings && !settingsValue.isNull() &&
       !settingsValue.is<JsonObjectConst>()) {
     return reject("settings must be an object");

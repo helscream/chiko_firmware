@@ -5,14 +5,32 @@
 #include <stdint.h>
 
 inline bool normalizeFirebaseCollection(JsonDocument& document, const char* key,
-                                        uint8_t capacity) {
-  JsonVariant source = document[key];
-  if (source.isNull() && document["collectionsVersion"] != 1) return true;
+                                        uint8_t capacity,
+                                        bool rootCollection = false) {
+  JsonVariant source;
+  if (rootCollection) {
+    source = document.as<JsonVariant>();
+  } else {
+    source = document[key];
+  }
+  if (source.isNull() &&
+      (rootCollection || document["collectionsVersion"] != 1)) return true;
   if (!source.isNull() && !source.is<JsonArray>() && !source.is<JsonObject>())
     return false;
 
   if (source.is<JsonArray>() && source.as<JsonArray>().size() > capacity)
     return false;
+  if (source.is<JsonArray>()) {
+    JsonArray values = source.as<JsonArray>();
+    for (size_t index = 0; index < values.size();) {
+      if (values[index].isNull()) {
+        values.remove(index);
+      } else {
+        ++index;
+      }
+    }
+    return true;
+  }
   if (source.is<JsonObject>()) {
     for (JsonPair entry : source.as<JsonObject>()) {
       const char* name = entry.key().c_str();
@@ -35,7 +53,9 @@ inline bool normalizeFirebaseCollection(JsonDocument& document, const char* key,
     if (item.isNull()) continue;
     if (!item.is<JsonObject>() || !output.add(item)) return false;
   }
-  return document[key].set(output) && !document.overflowed();
+  const bool copied = rootCollection ? document.set(output)
+                                     : document[key].set(output);
+  return copied && !document.overflowed();
 }
 
 #endif

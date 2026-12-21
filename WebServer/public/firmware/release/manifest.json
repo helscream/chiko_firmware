@@ -1,8 +1,8 @@
 {
   "target": "chiko_main",
   "channel": "release",
-  "version": "r202612210008",
-  "binary": "r202612210008.bin",
-  "size": 1470848,
-  "sha256": "cf5435e3e327a8bd0e55a213e849713b2f25b97241b364bda5ec6d3dcd6876fc"
+  "version": "r202612210011",
+  "binary": "r202612210011.bin",
+  "size": 1473504,
+  "sha256": "c415c4d742cdc29c0b29c4dba300e575e6e1fb45cf58c05512da0bc151748385"
 }
