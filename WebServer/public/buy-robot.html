@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Explore Chikobot robots, see current availability and request an order.">
+  <title>Buy a Chikobot | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    main.shop-page{width:min(100% - 28px,1080px);margin:24px auto 56px}
+    .shop-intro{max-width:720px;margin:0 auto 28px;text-align:center}
+    .shop-intro p,.shop-muted{color:var(--muted);line-height:1.6}
+    .shop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px}
+    .shop-card,.shop-panel{min-width:0;padding:20px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+    .shop-card h2,.shop-panel h2{margin:0 0 8px}
+    .shop-card p{color:var(--muted);line-height:1.55}
+    .shop-price{margin:16px 0;font-size:1.35rem;font-weight:750;color:var(--text)}
+    .shop-stock{font-size:.88rem}
+    .shop-stock[data-stock="out"]{color:var(--danger)}
+    .shop-button,.shop-panel button{min-height:44px;padding:10px 15px;border:1px solid var(--primary);border-radius:11px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:700}
+    .shop-button:disabled,.shop-panel button:disabled{opacity:.55;cursor:not-allowed}
+    .shop-panel{margin-top:20px}
+    .shop-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .shop-form label{display:grid;gap:6px;font-weight:650}
+    .shop-form input,.shop-form textarea,.shop-form select{width:100%;min-height:44px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
+    .shop-form textarea{min-height:96px;resize:vertical}
+    .shop-form .wide{grid-column:1/-1}
+    .shop-status{min-height:1.5em;color:var(--muted)}
+    .shop-status[data-state="error"]{color:var(--danger)}
+    .shop-status[data-state="success"]{color:var(--intent-positive)}
+    .shop-empty{grid-column:1/-1;padding:28px;border:1px dashed var(--border);border-radius:14px;color:var(--muted);text-align:center}
+    .shop-notice{margin:24px 0 0;padding:16px;border-left:4px solid var(--warning);border-radius:10px;background:var(--control);line-height:1.55}
+    .shop-account{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;margin-top:20px;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
+    .shop-auth-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+    .shop-auth-form label{display:grid;gap:5px;flex:1 1 180px;font-weight:650}
+    .shop-auth-form input{min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+    .shop-auth-form button,.shop-account button{min-height:42px;padding:8px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:650}
+    .shop-account-status{min-height:1.3em;margin:0;color:var(--muted)}
+    .shop-account-status[data-state="error"]{color:var(--danger)}
+    .shop-account-status[data-state="success"]{color:var(--intent-positive)}
+    .shop-signed-in{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+    @media(max-width:560px){.shop-form{grid-template-columns:1fr}.shop-form .wide{grid-column:auto}}
+    @media(max-width:700px){.shop-account{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="shop-page">
+    <header class="shop-intro">
+      <p class="section-kicker">MEET YOUR NEW LITTLE ROBOT</p>
+      <h1>Bring Chikobot home.</h1>
+      <p>Browse the current robot lineup and send an order request. The owner will confirm availability, shipping and payment with you.</p>
+    </header>
+    <section aria-labelledby="products-heading">
+      <h2 id="products-heading">Available robots</h2>
+      <p id="shop-products-status" class="shop-status" role="status" aria-live="polite">Loading the catalog…</p>
+      <div id="shop-products" class="shop-grid"></div>
+    </section>
+    <section id="shop-account" class="shop-account" aria-label="Shop account">
+      <form id="shop-auth-form" class="shop-auth-form">
+        <label>Email
+          <input name="email" type="email" required autocomplete="username">
+        </label>
+        <label>Password
+          <input name="password" type="password" required autocomplete="current-password">
+        </label>
+        <label id="shop-confirm-label" hidden>Password confirmation
+          <input name="confirmPassword" type="password" autocomplete="new-password">
+        </label>
+        <button id="shop-auth-submit" type="submit">Sign in</button>
+        <button id="shop-auth-toggle" type="button" class="shop-button">Create an account</button>
+      </form>
+      <div id="shop-signed-in" class="shop-signed-in" hidden>
+        <span id="shop-account-name"></span>
+        <a id="shop-admin-link" href="/shop-admin" hidden>Shop admin</a>
+        <button id="shop-sign-out" type="button">Sign out</button>
+      </div>
+      <p id="shop-auth-status" class="shop-account-status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="shop-panel" id="order-panel" aria-labelledby="order-heading" hidden>
+      <h2 id="order-heading">Request an order</h2>
+      <p id="selected-product" class="shop-muted"></p>
+      <p class="shop-muted">Your contact and shipping details are stored with your order request and visible to you and the shop owner.</p>
+      <form id="shop-order-form" class="shop-form">
+        <label>Name
+          <input name="customerName" required maxlength="80" autocomplete="name">
+        </label>
+        <label>Email
+          <input name="customerEmail" type="email" required maxlength="254" autocomplete="email">
+        </label>
+        <label>Quantity
+          <input name="quantity" type="number" min="1" max="10" value="1" required>
+        </label>
+        <label class="wide">Shipping address
+          <textarea name="shippingAddress" required maxlength="500" autocomplete="shipping street-address"></textarea>
+        </label>
+        <div class="wide">
+          <button type="submit">Send order request</button>
+          <p id="shop-order-status" class="shop-status" role="status" aria-live="polite"></p>
+        </div>
+      </form>
+    </section>
+    <aside class="shop-notice">
+      <strong>Order request, not a payment.</strong> No money is collected on this page. The owner confirms stock and sends a secure payment link or invoice before the order is paid.
+    </aside>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/shop-auth.js"></script>
+  <script src="/buy-robot.js"></script>
+</body>
+</html>

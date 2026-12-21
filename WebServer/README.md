@@ -9,6 +9,131 @@ The dashboard adapts to phone, tablet, and desktop widths and automatically
 follows the device's light or dark appearance setting.
 The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
+
+### Robot shop and order management
+
+`/buy-robot` is a standalone storefront, separate from the robot dashboard. It
+lists products from Realtime Database and accepts orders after a buyer signs
+in or creates a shop account. `/shop-admin` is also standalone and lets the
+shop owner create or edit products, publish or hide them, maintain stock
+counts, and monitor order requests live while the portal is open. Buyers can
+read public product listings and only their own order records; shop
+administrators can manage inventory and review all orders. The owner link is
+shown in the storefront only after the signed-in account's `shopAdmin` claim
+is verified, and the admin interface stays hidden without that claim. The
+existing `/store` remains the community library for sharing Faces, Actions,
+and Acts inside the robot dashboard.
+
+#### Initial setup
+
+1. In Firebase Console for the `chiko-server` project, enable **Email/Password**
+   under Authentication sign-in providers. `/buy-robot` and `/shop-admin` have
+   standalone sign-in and account-creation forms; shop customers do not need a
+   linked robot or dashboard account.
+2. Open `/buy-robot` and create an account using the shop owner's email. This
+   creates the Firebase Authentication user. Creating an account does **not**
+   grant shop-admin access.
+3. Grant only the owner's account the `shopAdmin: true` custom claim from a
+   trusted environment where the Firebase Admin SDK is initialized. Follow
+   **Assigning the owner claim from Windows PowerShell** below.
+
+   **This cannot be granted by writing a value to Realtime Database.** The
+   shop checks `auth.token.shopAdmin` in the Firebase Authentication ID token;
+   a database field such as `/users/{uid}/shopAdmin` does not modify that token.
+   Do not loosen the database rules to trust a user-writable role field.
+
+4. Never put Admin SDK credentials or payment-provider secret keys in Hosting
+   or browser code. The owner can sign in at `/buy-robot`; the **Shop admin**
+   link appears after the claim is verified. If the claim was just assigned,
+   sign out and back in or reload to refresh the auth token.
+5. Regenerate and deploy the Realtime Database rules and Hosting pages from the
+   repository root:
+
+   ```text
+   node WebServer/generate-database-rules.js
+   firebase deploy --only hosting,database --project chiko-server --config WebServer/firebase.json
+   ```
+
+6. Open `/shop-admin`, add product name, description, price, currency and
+   inventory, then leave **Show in the public catalog** checked and save. Hide
+   sold-out or unavailable products by editing them and unchecking that option.
+   Customers create their own shop accounts, submit requests at `/buy-robot`,
+   and the owner reviews those requests in the live admin inbox.
+
+#### Assigning the owner claim from Windows PowerShell
+
+The following uses Google Application Default Credentials so no service-account
+key needs to be copied into the repository:
+
+1. Install the Google Cloud CLI and ensure the Google account you will use has
+   **Firebase Authentication Admin** (`roles/firebaseauth.admin`) on the
+   `chiko-server` project.
+2. In PowerShell, authenticate that account and prepare a temporary directory
+   outside the repository:
+
+   ```powershell
+   gcloud auth application-default login
+   gcloud config set project chiko-server
+   $work = Join-Path $env:TEMP "chiko-shop-admin"
+   New-Item -ItemType Directory -Force -Path $work | Out-Null
+   Set-Location $work
+   npm init -y
+   npm install firebase-admin
+   ```
+
+3. Create `grant-shop-admin.cjs` in that temporary directory with this content:
+
+   ```js
+   const {applicationDefault, initializeApp} = require("firebase-admin/app");
+   const {getAuth} = require("firebase-admin/auth");
+
+   initializeApp({
+     credential: applicationDefault(),
+     projectId: "chiko-server",
+   });
+
+   async function main() {
+     const email = process.argv[2];
+     if (!email) throw new Error("Pass the owner's sign-in email.");
+     const auth = getAuth();
+     const user = await auth.getUserByEmail(email);
+     await auth.setCustomUserClaims(user.uid, {
+       ...(user.customClaims || {}),
+       shopAdmin: true,
+     });
+     console.log(`Granted shopAdmin to ${user.email} (${user.uid}).`);
+   }
+
+   main().catch((error) => {
+     console.error(error);
+     process.exitCode = 1;
+   });
+   ```
+
+4. Run it with the exact email used to create the owner account:
+
+   ```powershell
+   node .\grant-shop-admin.cjs owner@example.com
+   ```
+
+5. Sign out and back in at `/buy-robot`. The **Shop admin** link should appear.
+   This claim is stored in Firebase Authentication, not Realtime Database;
+   adding `/users/{uid}/shopAdmin` in RTDB will not grant access.
+
+Keep the script and dependencies outside the repository, and never put service
+account keys or Admin SDK credentials in browser code. The Google CLI login is
+used by the Admin SDK through Application Default Credentials.
+
+This first version collects **unpaid order requests**, not card payments.
+Inventory is checked when a request is submitted but is not reserved or
+decremented automatically; confirm stock and adjust it in the portal when
+processing an order. Stripe Checkout or PayPal Checkout can be added through
+a trusted Firebase Cloud Function or Cloud Run service that creates checkout
+sessions, verifies provider webhooks, reserves stock transactionally, and
+sends email/SMS order alerts. For a small pilot, send a Stripe Payment Link
+or PayPal invoice manually after confirming availability. Do not mark an order
+paid until payment is confirmed with the provider.
+
 The dashboard opens the Playground; its shared navigation and live robot status
 remain available on every dashboard page. Joint calibration is under Settings.
 Admins can use the Playground gear to assign arrows and rename or assign

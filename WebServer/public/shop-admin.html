@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Manage Chikobot products, stock and customer order requests.">
+  <title>Shop admin | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    main.shop-admin{width:min(100% - 28px,1120px);margin:24px auto 56px}
+    .admin-intro{margin-bottom:22px}
+    .admin-grid{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(0,1.4fr);gap:18px;align-items:start}
+    .admin-panel{min-width:0;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+    .admin-panel h2{margin:0 0 8px}
+    .admin-panel p,.admin-muted{color:var(--muted);line-height:1.5}
+    .admin-form{display:grid;gap:11px}
+    .admin-form label{display:grid;gap:5px;font-weight:650}
+    .admin-form input,.admin-form textarea,.admin-form select,.order-status-select{width:100%;min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+    .admin-form textarea{min-height:82px;resize:vertical}
+    .admin-form button,.admin-action{min-height:42px;padding:9px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:700}
+    .admin-form button:disabled,.admin-action:disabled{opacity:.55}
+    .admin-checkbox{display:flex!important;align-items:center;gap:9px!important}
+    .admin-checkbox input{width:20px;min-height:20px}
+    .admin-list{display:grid;gap:10px;margin-top:14px}
+    .admin-row{min-width:0;padding:14px;border:1px solid var(--border-subtle);border-radius:13px;background:var(--bg)}
+    .admin-row-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+    .admin-row h3{margin:0;overflow-wrap:anywhere}
+    .admin-row p{margin:6px 0;font-size:.9rem;overflow-wrap:anywhere}
+    .admin-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+    .admin-action{background:var(--control);border-color:var(--border);color:var(--text)}
+    .admin-status{min-height:1.5em;color:var(--muted)}
+    .admin-status[data-state="error"]{color:var(--danger)}
+    .admin-status[data-state="success"]{color:var(--intent-positive)}
+    .admin-empty{padding:20px;border:1px dashed var(--border);border-radius:12px;color:var(--muted);text-align:center}
+    .admin-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+    .admin-tabs button{min-height:42px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text);font:inherit;font-weight:650}
+    .admin-tabs button[aria-pressed="true"]{border-color:var(--primary);background:var(--primary);color:var(--primary-text)}
+    .payment-note{padding:14px;border-left:4px solid var(--warning);border-radius:9px;background:var(--control);font-size:.9rem}
+    .shop-account{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;margin:0 0 18px;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
+    .shop-auth-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
+    .shop-auth-form label{display:grid;gap:5px;flex:1 1 180px;font-weight:650}
+    .shop-auth-form input{min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+    .shop-auth-form button,.shop-account button{min-height:42px;padding:8px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:650}
+    .shop-account-status{min-height:1.3em;margin:0;color:var(--muted)}
+    .shop-account-status[data-state="error"]{color:var(--danger)}
+    .shop-account-status[data-state="success"]{color:var(--intent-positive)}
+    .shop-signed-in{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+    @media(max-width:760px){.admin-grid{grid-template-columns:1fr}}
+    @media(max-width:700px){.shop-account{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <main class="shop-admin">
+    <header id="admin-intro" class="admin-intro" hidden>
+      <p class="section-kicker">OWNER WORKSPACE</p>
+      <h1>Shop admin</h1>
+      <p class="admin-muted">Maintain product details and inventory, then review new requests and update fulfilment status.</p>
+      <a href="/buy-robot">← Back to shop</a>
+    </header>
+    <section id="shop-account" class="shop-account" aria-label="Owner sign in">
+      <form id="shop-auth-form" class="shop-auth-form">
+        <label>Email
+          <input name="email" type="email" required autocomplete="username">
+        </label>
+        <label>Password
+          <input name="password" type="password" required autocomplete="current-password">
+        </label>
+        <label id="shop-confirm-label" hidden>Password confirmation
+          <input name="confirmPassword" type="password" autocomplete="new-password">
+        </label>
+        <button id="shop-auth-submit" type="submit">Sign in</button>
+        <button id="shop-auth-toggle" type="button" class="admin-action">Create an account</button>
+      </form>
+      <div id="shop-signed-in" class="shop-signed-in" hidden>
+        <span id="shop-account-name"></span>
+        <button id="shop-sign-out" type="button">Sign out</button>
+      </div>
+      <p id="shop-auth-status" class="shop-account-status" role="status" aria-live="polite"></p>
+    </section>
+    <p id="admin-access-status" class="admin-status" role="status" aria-live="polite">Checking owner access…</p>
+    <div id="admin-workspace" hidden>
+      <div class="admin-grid">
+        <section class="admin-panel" aria-labelledby="product-form-heading">
+          <h2 id="product-form-heading">Add a robot</h2>
+          <form id="product-form" class="admin-form">
+            <input name="productId" type="hidden">
+            <label>Product name
+              <input name="name" required maxlength="80">
+            </label>
+            <label>Short summary
+              <input name="summary" required maxlength="180">
+            </label>
+            <label>Description
+              <textarea name="description" required maxlength="3000"></textarea>
+            </label>
+            <label>Price
+              <input name="price" type="number" required min="0.01" step="0.01">
+            </label>
+            <label>Currency
+              <select name="currency">
+                <option value="EUR">EUR</option>
+                <option value="USD">USD</option>
+                <option value="GBP">GBP</option>
+              </select>
+            </label>
+            <label>Inventory quantity
+              <input name="stock" type="number" required min="0" max="9999" step="1" value="1">
+            </label>
+            <label class="admin-checkbox">
+              <input name="active" type="checkbox" checked>
+              Show in the public catalog
+            </label>
+            <button type="submit">Save product</button>
+            <button id="cancel-product-edit" class="admin-action" type="button" hidden>Cancel edit</button>
+          </form>
+          <p id="product-status" class="admin-status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="admin-panel" aria-labelledby="inventory-heading">
+          <h2 id="inventory-heading">Products &amp; inventory</h2>
+          <div id="admin-products" class="admin-list" aria-live="polite"></div>
+        </section>
+      </div>
+      <section class="admin-panel" aria-labelledby="orders-heading" style="margin-top:18px">
+        <h2 id="orders-heading">Order inbox</h2>
+        <p class="admin-muted">New requests appear here live while this portal is open. Confirm payment with the buyer before marking an order paid.</p>
+        <div class="admin-tabs" aria-label="Filter orders">
+          <button type="button" data-order-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-order-filter="new" aria-pressed="false">New</button>
+          <button type="button" data-order-filter="processing" aria-pressed="false">Processing</button>
+          <button type="button" data-order-filter="shipped" aria-pressed="false">Shipped</button>
+          <button type="button" data-order-filter="cancelled" aria-pressed="false">Cancelled</button>
+        </div>
+        <p id="orders-status" class="admin-status" role="status" aria-live="polite"></p>
+        <div id="admin-orders" class="admin-list" aria-live="polite"></div>
+      </section>
+      <aside class="admin-panel payment-note" style="margin-top:18px">
+        <strong>Payments and alerts:</strong> Stripe Checkout is a strong card-payment option; PayPal Checkout is useful when buyers expect PayPal or wallet payments. Both require a trusted server endpoint (for example Firebase Cloud Functions) to create checkout sessions, verify signed webhooks and update paid status. Do not put secret keys in this page. For an initial pilot, send a Stripe Payment Link or PayPal invoice manually after confirming stock. Add a server-side email/SMS notification service if you need alerts when this inbox is closed.
+      </aside>
+      <section class="admin-panel" aria-labelledby="next-features-heading" style="margin-top:18px">
+        <h2 id="next-features-heading">Recommended next features</h2>
+        <ul class="admin-muted">
+          <li>Product photos, color/kit options and a multi-item cart.</li>
+          <li>Shipping rates, tax calculation, delivery tracking and returns.</li>
+          <li>Low-stock alerts, order confirmation emails and an audit trail.</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/shop-auth.js"></script>
+  <script src="/shop-admin.js"></script>
+</body>
+</html>
