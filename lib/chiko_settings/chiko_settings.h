@@ -28,6 +28,9 @@ struct ChikoSettings {
   uint8_t statusLedEnabled;
   uint8_t statusLedBrightnessPercent;
   uint8_t statusLedActivityEnabled;
+  uint8_t accelerometerRangeG;
+  uint8_t accelerometerBandwidthCode;
+  uint8_t accelerometerTapThreshold;
 };
 
 bool initializeChikoSettings(void);

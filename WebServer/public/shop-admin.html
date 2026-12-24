@@ -7,87 +7,131 @@
   <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="Manage Chikobot products, stock and customer order requests.">
+  <meta name="description" content="Manage Chikobot products, inventory and existing orders.">
   <title>Shop admin | Chikobot</title>
   <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/site.css">
   <style>
-    main.shop-admin{width:min(100% - 28px,1120px);margin:24px auto 56px}
-    .admin-intro{margin-bottom:22px}
-    .admin-grid{display:grid;grid-template-columns:minmax(260px,.8fr) minmax(0,1.4fr);gap:18px;align-items:start}
-    .admin-panel{min-width:0;padding:18px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
-    .admin-panel h2{margin:0 0 8px}
-    .admin-panel p,.admin-muted{color:var(--muted);line-height:1.5}
-    .admin-form{display:grid;gap:11px}
-    .admin-form label{display:grid;gap:5px;font-weight:650}
-    .admin-form input,.admin-form textarea,.admin-form select,.order-status-select{width:100%;min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
-    .admin-form textarea{min-height:82px;resize:vertical}
-    .admin-form button,.admin-action{min-height:42px;padding:9px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:700}
-    .admin-form button:disabled,.admin-action:disabled{opacity:.55}
-    .admin-checkbox{display:flex!important;align-items:center;gap:9px!important}
-    .admin-checkbox input{width:20px;min-height:20px}
-    .admin-list{display:grid;gap:10px;margin-top:14px}
-    .admin-row{min-width:0;padding:14px;border:1px solid var(--border-subtle);border-radius:13px;background:var(--bg)}
-    .admin-row-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
-    .admin-row h3{margin:0;overflow-wrap:anywhere}
-    .admin-row p{margin:6px 0;font-size:.9rem;overflow-wrap:anywhere}
+    .admin-grid{display:grid;grid-template-columns:minmax(280px,.82fr) minmax(0,1.45fr);gap:18px;align-items:start}
+    .admin-form{gap:12px}
+    .admin-checkbox{margin-top:5px}
+    .store-controls-panel{margin-bottom:18px}
+    .store-control-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .store-control-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--bg);cursor:pointer}
+    .store-control-copy{display:grid;gap:5px;min-width:0}
+    .store-control-title{font-weight:750}
+    .store-control-description{color:var(--muted);font-size:.86rem;line-height:1.45}
+    .store-control-row input{flex:none}
+    .store-controls-heading{align-items:center}
+    .store-settings-feedback{margin-top:12px}
+    .product-media-preview{display:block;width:100%;max-height:260px;object-fit:contain;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg)}
+    .product-media-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+    .product-media-status{margin:0;color:var(--muted);font-size:.84rem}
+    .product-media-status[data-state="error"]{color:var(--danger)}
+    .product-media-help{margin:0;color:var(--muted);font-size:.82rem;line-height:1.45}
+    .price-base-note{margin:-6px 0 0;color:var(--muted);font-size:.82rem}
+    .admin-list{margin-top:14px}
+    .admin-row-head{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:flex-start;gap:8px}
+    .admin-row-head h3{flex:1 1 100%;margin-bottom:2px}
     .admin-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
-    .admin-action{background:var(--control);border-color:var(--border);color:var(--text)}
-    .admin-status{min-height:1.5em;color:var(--muted)}
-    .admin-status[data-state="error"]{color:var(--danger)}
-    .admin-status[data-state="success"]{color:var(--intent-positive)}
-    .admin-empty{padding:20px;border:1px dashed var(--border);border-radius:12px;color:var(--muted);text-align:center}
-    .admin-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
-    .admin-tabs button{min-height:42px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--control);color:var(--text);font:inherit;font-weight:650}
-    .admin-tabs button[aria-pressed="true"]{border-color:var(--primary);background:var(--primary);color:var(--primary-text)}
-    .payment-note{padding:14px;border-left:4px solid var(--warning);border-radius:9px;background:var(--control);font-size:.9rem}
-    .shop-account{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;margin:0 0 18px;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
-    .shop-auth-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
-    .shop-auth-form label{display:grid;gap:5px;flex:1 1 180px;font-weight:650}
-    .shop-auth-form input{min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
-    .shop-auth-form button,.shop-account button{min-height:42px;padding:8px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:650}
-    .shop-account-status{min-height:1.3em;margin:0;color:var(--muted)}
-    .shop-account-status[data-state="error"]{color:var(--danger)}
-    .shop-account-status[data-state="success"]{color:var(--intent-positive)}
-    .shop-signed-in{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+    .inventory-stats{margin:14px 0}
+    .inventory-toolbar{margin:12px 0}
+    .inventory-toolbar input{flex:1 1 190px}
+    .inventory-toolbar select{flex:0 1 180px}
+    .stock-adjust{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:12px}
+    .stock-adjust label{display:grid;gap:5px;color:var(--muted);font-size:.8rem;font-weight:650}
+    .stock-adjust-input{width:96px}
+    .inventory-summary{margin:8px 0;color:var(--muted);font-size:.85rem}
+    .admin-orders-panel,.admin-note{margin-top:18px}
+    .admin-note{font-size:.9rem}
     @media(max-width:760px){.admin-grid{grid-template-columns:1fr}}
-    @media(max-width:700px){.shop-account{grid-template-columns:1fr}}
+    @media(max-width:560px){.store-control-grid{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
-  <main class="shop-admin">
-    <header id="admin-intro" class="admin-intro" hidden>
-      <p class="section-kicker">OWNER WORKSPACE</p>
-      <h1>Shop admin</h1>
-      <p class="admin-muted">Maintain product details and inventory, then review new requests and update fulfilment status.</p>
-      <a href="/buy-robot">← Back to shop</a>
-    </header>
-    <section id="shop-account" class="shop-account" aria-label="Owner sign in">
-      <form id="shop-auth-form" class="shop-auth-form">
-        <label>Email
-          <input name="email" type="email" required autocomplete="username">
-        </label>
-        <label>Password
-          <input name="password" type="password" required autocomplete="current-password">
-        </label>
-        <label id="shop-confirm-label" hidden>Password confirmation
-          <input name="confirmPassword" type="password" autocomplete="new-password">
-        </label>
-        <button id="shop-auth-submit" type="submit">Sign in</button>
-        <button id="shop-auth-toggle" type="button" class="admin-action">Create an account</button>
-      </form>
-      <div id="shop-signed-in" class="shop-signed-in" hidden>
-        <span id="shop-account-name"></span>
-        <button id="shop-sign-out" type="button">Sign out</button>
+  <header class="chiko-account-heading">
+    <a class="chiko-brand" href="/" aria-label="Chikobot home">
+      <img class="chiko-brand-icon" src="/assets/brand.svg" alt="">
+      <img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt="">
+    </a>
+    <div class="chiko-account-tools">
+      <p id="admin-access-status" class="chiko-heading-status" role="status" aria-live="polite">Checking shop access…</p>
+      <div id="chiko-account-actions" class="chiko-account-actions" hidden>
+        <div id="chiko-user-menu-wrap" class="chiko-user-menu-wrap">
+          <button id="chiko-user-menu-button" type="button" aria-label="User menu"
+            aria-haspopup="menu" aria-controls="chiko-user-menu" aria-expanded="false">
+            <span id="chiko-user-avatar" class="chiko-user-avatar" aria-hidden="true"></span>
+          </button>
+          <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
+            <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
+            <a href="/dashboard" role="menuitem">Open dashboard</a>
+            <a href="/profile" role="menuitem">Modify profile</a>
+            <a id="chiko-shop-admin-link" href="/shop-admin.html" role="menuitem" hidden>Shop admin portal</a>
+            <a id="chiko-superuser-link" href="/super-admin.html" role="menuitem" hidden>Super-user portal</a>
+            <p id="chiko-portal-status" class="chiko-portal-status" role="status" aria-live="polite"></p>
+            <button id="chiko-sign-out" type="button" role="menuitem">Log out</button>
+          </div>
+        </div>
       </div>
-      <p id="shop-auth-status" class="shop-account-status" role="status" aria-live="polite"></p>
-    </section>
-    <p id="admin-access-status" class="admin-status" role="status" aria-live="polite">Checking owner access…</p>
+    </div>
+  </header>
+  <div class="chiko-dashboard-strip">
+    <div class="chiko-dashboard-content">
+      <nav class="chiko-nav" aria-label="Portal navigation">
+        <a href="/" data-page="home"><span data-ui-icon="home"></span><span class="chiko-nav-label">Home</span></a>
+        <a href="/buy-robot" data-page="buy-robot"><span data-ui-icon="layers"></span><span class="chiko-nav-label">Storefront</span></a>
+        <a href="/shop-admin.html" data-page="shop-admin"><span data-ui-icon="settings"></span><span class="chiko-nav-label">Shop admin</span></a>
+        <a href="/dashboard" data-page="dashboard"><span data-ui-icon="play"></span><span class="chiko-nav-label">Dashboard</span></a>
+        <a id="super-admin-nav-link" href="/super-admin.html" data-page="super-admin" hidden><span data-ui-icon="users"></span><span class="chiko-nav-label">Super-user portal</span></a>
+      </nav>
+    </div>
+    <span id="chiko-status-message" class="chiko-status-message" role="status" aria-live="polite"></span>
+  </div>
+  <main class="chiko-page shop-admin">
+    <header class="chiko-page-hero">
+      <div>
+        <p class="chiko-page-kicker"><span data-ui-icon="settings"></span>STORE MANAGEMENT</p>
+        <h1 class="chiko-page-title">Shop admin</h1>
+        <p class="chiko-page-lede">Keep product details current, spot stock issues early, and follow up on existing order records.</p>
+      </div>
+      <span class="chiko-page-hero-aside"><span data-ui-icon="layers"></span>Products &amp; stock</span>
+    </header>
     <div id="admin-workspace" hidden>
+      <section class="chiko-panel store-controls-panel" aria-labelledby="store-controls-heading">
+        <div class="chiko-panel-heading store-controls-heading">
+          <div>
+            <h2 id="store-controls-heading" class="chiko-panel-title">Storefront controls</h2>
+            <p class="chiko-panel-description">Pause public browsing without changing your product listings or inventory.</p>
+          </div>
+          <span id="store-status-badge" class="chiko-badge">Checking status</span>
+        </div>
+        <div class="store-control-grid">
+          <label class="store-control-row">
+            <span class="store-control-copy">
+              <span class="store-control-title">Show storefront catalog</span>
+              <span id="store-catalog-enabled-description" class="store-control-description">Let anyone browse published products.</span>
+            </span>
+            <input id="store-catalog-enabled" type="checkbox" checked aria-describedby="store-catalog-enabled-description">
+          </label>
+          <label class="store-control-row">
+            <span class="store-control-copy">
+              <span class="store-control-title">Maintenance mode</span>
+              <span id="store-maintenance-mode-description" class="store-control-description">Pause browsing and show a maintenance notice. This takes priority over catalog visibility.</span>
+            </span>
+            <input id="store-maintenance-mode" type="checkbox" aria-describedby="store-maintenance-mode-description">
+          </label>
+        </div>
+        <p id="store-settings-status" class="chiko-feedback store-settings-feedback" role="status" aria-live="polite">Checking store settings…</p>
+      </section>
       <div class="admin-grid">
-        <section class="admin-panel" aria-labelledby="product-form-heading">
-          <h2 id="product-form-heading">Add a robot</h2>
-          <form id="product-form" class="admin-form">
+        <section class="chiko-panel" aria-labelledby="product-form-heading">
+          <div class="chiko-panel-heading">
+            <div>
+              <h2 id="product-form-heading" class="chiko-panel-title">Add a robot</h2>
+              <p class="chiko-panel-description">Create a clear listing and set its stock alert.</p>
+            </div>
+          </div>
+          <form id="product-form" class="admin-form chiko-form">
             <input name="productId" type="hidden">
             <label>Product name
               <input name="name" required maxlength="80">
@@ -98,57 +142,92 @@
             <label>Description
               <textarea name="description" required maxlength="3000"></textarea>
             </label>
-            <label>Price
-              <input name="price" type="number" required min="0.01" step="0.01">
-            </label>
-            <label>Currency
-              <select name="currency">
-                <option value="EUR">EUR</option>
-                <option value="USD">USD</option>
-                <option value="GBP">GBP</option>
+            <label>Product image
+              <select id="product-image-select" name="image" disabled>
+                <option value="">No image selected</option>
               </select>
             </label>
+            <img id="product-image-preview" class="product-media-preview" alt="Selected product image preview" hidden>
+            <label>Product video
+              <select id="product-video-select" name="video" disabled>
+                <option value="">No video selected</option>
+              </select>
+            </label>
+            <video id="product-video-preview" class="product-media-preview" controls playsinline preload="metadata" hidden></video>
+            <div class="product-media-toolbar">
+              <p id="product-media-status" class="product-media-status" role="status" aria-live="polite">Loading product media…</p>
+              <button id="refresh-product-media" class="chiko-button chiko-button-secondary" type="button" disabled>Refresh media list</button>
+            </div>
+            <p class="product-media-help">Push new files in the product media folder to the main branch. The site updates automatically; refresh this list after deployment completes.</p>
+            <label>Price (SEK)
+              <input name="price" type="number" required min="0.01" step="0.01">
+            </label>
+            <input name="currency" type="hidden" value="SEK">
+            <p class="price-base-note">Prices are entered and stored in SEK. Legacy products convert to SEK when edited.</p>
             <label>Inventory quantity
               <input name="stock" type="number" required min="0" max="9999" step="1" value="1">
             </label>
-            <label class="admin-checkbox">
-              <input name="active" type="checkbox" checked>
-              Show in the public catalog
+            <label>Low-stock alert at
+              <input name="reorderPoint" type="number" required min="0" max="9999" step="1" value="3">
             </label>
-            <button type="submit">Save product</button>
-            <button id="cancel-product-edit" class="admin-action" type="button" hidden>Cancel edit</button>
+            <label class="admin-checkbox chiko-checkbox">
+              <input name="active" type="checkbox" checked>
+              Show in the storefront catalog
+            </label>
+            <button class="chiko-button chiko-button-primary" type="submit">Save product</button>
+            <button id="cancel-product-edit" class="chiko-button chiko-button-secondary" type="button" hidden>Cancel edit</button>
           </form>
-          <p id="product-status" class="admin-status" role="status" aria-live="polite"></p>
+          <p id="product-status" class="admin-status chiko-feedback" role="status" aria-live="polite"></p>
         </section>
-        <section class="admin-panel" aria-labelledby="inventory-heading">
-          <h2 id="inventory-heading">Products &amp; inventory</h2>
-          <div id="admin-products" class="admin-list" aria-live="polite"></div>
+        <section class="chiko-panel" aria-labelledby="inventory-heading">
+          <div class="chiko-panel-heading">
+            <div>
+              <h2 id="inventory-heading" class="chiko-panel-title">Products &amp; inventory</h2>
+              <p class="chiko-panel-description">Search listings, filter stock health, and make safe quantity adjustments.</p>
+            </div>
+          </div>
+          <div class="inventory-stats chiko-stat-grid" aria-label="Inventory summary">
+            <div class="chiko-stat-card"><span class="chiko-stat-label">Products</span><strong class="chiko-stat-value" id="inventory-product-count">0</strong></div>
+            <div class="chiko-stat-card"><span class="chiko-stat-label">Published</span><strong class="chiko-stat-value" id="inventory-published-count">0</strong></div>
+            <div class="chiko-stat-card"><span class="chiko-stat-label">Low stock</span><strong class="chiko-stat-value" id="inventory-low-count">0</strong></div>
+            <div class="chiko-stat-card"><span class="chiko-stat-label">Out of stock</span><strong class="chiko-stat-value" id="inventory-out-count">0</strong></div>
+          </div>
+          <div class="inventory-toolbar chiko-toolbar">
+            <label class="visually-hidden" for="inventory-search">Search products</label>
+            <input id="inventory-search" class="chiko-control" type="search" placeholder="Search products">
+            <label class="visually-hidden" for="inventory-filter">Filter inventory</label>
+            <select id="inventory-filter" class="chiko-control">
+              <option value="all">All products</option>
+              <option value="low">Low stock</option>
+              <option value="out">Out of stock</option>
+              <option value="published">Published</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </div>
+          <p id="inventory-summary" class="inventory-summary" role="status" aria-live="polite"></p>
+          <div id="admin-products" class="admin-list chiko-list" aria-live="polite"></div>
         </section>
       </div>
-      <section class="admin-panel" aria-labelledby="orders-heading" style="margin-top:18px">
-        <h2 id="orders-heading">Order inbox</h2>
-        <p class="admin-muted">New requests appear here live while this portal is open. Confirm payment with the buyer before marking an order paid.</p>
-        <div class="admin-tabs" aria-label="Filter orders">
+      <section class="chiko-panel admin-orders-panel" aria-labelledby="orders-heading">
+        <div class="chiko-panel-heading">
+          <div>
+            <h2 id="orders-heading" class="chiko-panel-title">Order inbox</h2>
+            <p class="chiko-panel-description">Existing requests remain available for follow-up. Confirm payment with the buyer before changing payment status.</p>
+          </div>
+        </div>
+        <div class="admin-tabs chiko-filter-tabs" aria-label="Filter orders">
           <button type="button" data-order-filter="all" aria-pressed="true">All</button>
           <button type="button" data-order-filter="new" aria-pressed="false">New</button>
           <button type="button" data-order-filter="processing" aria-pressed="false">Processing</button>
           <button type="button" data-order-filter="shipped" aria-pressed="false">Shipped</button>
           <button type="button" data-order-filter="cancelled" aria-pressed="false">Cancelled</button>
         </div>
-        <p id="orders-status" class="admin-status" role="status" aria-live="polite"></p>
-        <div id="admin-orders" class="admin-list" aria-live="polite"></div>
+        <p id="orders-status" class="admin-status chiko-feedback" role="status" aria-live="polite"></p>
+        <div id="admin-orders" class="admin-list chiko-list" aria-live="polite"></div>
       </section>
-      <aside class="admin-panel payment-note" style="margin-top:18px">
-        <strong>Payments and alerts:</strong> Stripe Checkout is a strong card-payment option; PayPal Checkout is useful when buyers expect PayPal or wallet payments. Both require a trusted server endpoint (for example Firebase Cloud Functions) to create checkout sessions, verify signed webhooks and update paid status. Do not put secret keys in this page. For an initial pilot, send a Stripe Payment Link or PayPal invoice manually after confirming stock. Add a server-side email/SMS notification service if you need alerts when this inbox is closed.
+      <aside class="chiko-note admin-note" data-tone="caution">
+        <strong>Inventory and payments:</strong> Requests do not reserve or automatically subtract stock. Adjust stock here as needed and confirm payment before changing its status. Payment links and automatic alerts require a trusted server service; never put payment secrets in this page.
       </aside>
-      <section class="admin-panel" aria-labelledby="next-features-heading" style="margin-top:18px">
-        <h2 id="next-features-heading">Recommended next features</h2>
-        <ul class="admin-muted">
-          <li>Product photos, color/kit options and a multi-item cart.</li>
-          <li>Shipping rates, tax calculation, delivery tracking and returns.</li>
-          <li>Low-stock alerts, order confirmation emails and an audit trail.</li>
-        </ul>
-      </section>
     </div>
   </main>
   <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
@@ -156,7 +235,13 @@
   <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
   <script src="/firebase-config.js"></script>
-  <script src="/shop-auth.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/site-navigation.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
+  <script src="/site-account-menu.js"></script>
+  <script src="/shop-currency.js"></script>
   <script src="/shop-admin.js"></script>
 </body>
 </html>

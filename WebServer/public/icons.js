@@ -10,7 +10,7 @@
     "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
     "face", "action", "act", "battery", "clock", "thumbsUp", "wifiStrong", "wifiFair", "wifiWeak",
     "wifiUnknown", "wifiOff", "powerOn", "powerOff",
-    "line", "spline", "ellipse", "select", "layers", "image", "visible", "hidden", "check",
+    "line", "spline", "ellipse", "select", "layers", "image", "home", "users", "visible", "hidden", "check",
     "undo", "redo", "syncPending", "syncSynced", "syncUnknown",
   ]);
   const aliases = { clear: "delete", remove: "delete", run: "play", addJoint: "jointAdd" };

@@ -1,0 +1,21 @@
+{
+  "images": [
+    {
+      "name": "ChikoCOMMBoard.png",
+      "url": "/assets/products/ChikoCOMMBoard.png"
+    },
+    {
+      "name": "ChikoCOMMandCtrlBoard.png",
+      "url": "/assets/products/ChikoCOMMandCtrlBoard.png"
+    },
+    {
+      "name": "ChikoCtrlBoard.png",
+      "url": "/assets/products/ChikoCtrlBoard.png"
+    },
+    {
+      "name": "ChikoBotBlue.png",
+      "url": "/assets/products/ChikoBotBlue.png"
+    }
+  ],
+  "videos": []
+}

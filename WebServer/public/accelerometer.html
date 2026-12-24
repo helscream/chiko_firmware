@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <title>Accelerometer Settings | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    :root{color-scheme:var(--scheme);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:var(--bg);color:var(--text)}
+    main{width:min(100%,700px);margin:auto;padding:24px 18px 40px}
+    a{color:var(--link);text-decoration:none}
+    .back{display:inline-block;margin-bottom:24px}
+    h1{font-size:clamp(1.8rem,8vw,2.5rem);margin:0 0 8px}
+    p{color:var(--muted);line-height:1.5}
+    .card{margin:16px 0;padding:20px;border:1px solid var(--border-subtle);
+      border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+    .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
+    label{display:grid;gap:7px;color:var(--muted);font-size:.92rem}
+    select{min-height:44px;padding:9px;border:1px solid var(--border);border-radius:10px;
+      background:var(--bg);color:var(--text);font:inherit}
+    .help{margin:6px 0 0;font-size:.84rem}
+    .details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+    .details div{min-width:0}
+    .details dt{color:var(--muted);font-size:.84rem}
+    .details dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+    button{min-height:44px;padding:9px 14px;border:1px solid var(--border);
+      border-radius:11px;background:var(--control);color:var(--text);font:inherit;
+      font-weight:700;cursor:pointer}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    #status{min-height:24px;text-align:center}
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/settings">← Robot settings</a>
+    <h1>Accelerometer settings</h1>
+    <p>Tune the BMA250 sensor used to detect robot gestures. New settings are applied and saved by the robot when it synchronizes.</p>
+    <section class="card" aria-labelledby="diagnostics-title">
+      <h2 id="diagnostics-title">Sensor status</h2>
+      <dl class="details">
+        <div><dt>Model</dt><dd id="model">—</dd></div>
+        <div><dt>Health</dt><dd id="health">Loading…</dd></div>
+        <div><dt>Chip ID</dt><dd id="chip-id">—</dd></div>
+        <div><dt>Acceleration sample</dt><dd id="sample">—</dd></div>
+        <div><dt>Settings reported by robot</dt><dd id="reported-settings">Waiting for report…</dd></div>
+      </dl>
+    </section>
+    <form id="form" class="card">
+      <div class="fields">
+        <label>Measurement range
+          <select name="accelerometerRangeG">
+            <option value="2">±2 g</option>
+            <option value="4">±4 g</option>
+            <option value="8">±8 g</option>
+            <option value="16">±16 g</option>
+          </select>
+          <span class="help">A smaller range gives finer resolution; choose a larger range if motion clips at the limit.</span>
+        </label>
+        <label>Output data rate / bandwidth
+          <select name="accelerometerBandwidthCode">
+            <option value="8">7.81 Hz</option>
+            <option value="9">15.63 Hz</option>
+            <option value="10">31.25 Hz</option>
+            <option value="11">62.5 Hz</option>
+            <option value="12">125 Hz (default)</option>
+            <option value="13">250 Hz</option>
+            <option value="14">500 Hz</option>
+            <option value="15">1000 Hz</option>
+          </select>
+          <span class="help">Higher rates react faster; lower rates apply more filtering.</span>
+        </label>
+        <label>Double-tap threshold
+          <select name="accelerometerTapThreshold">
+            <option value="1">1 — most sensitive</option>
+            <option value="2">2 — default</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="7">7</option>
+            <option value="8">8</option>
+            <option value="9">9</option>
+            <option value="10">10</option>
+            <option value="11">11</option>
+            <option value="12">12</option>
+            <option value="13">13</option>
+            <option value="14">14</option>
+            <option value="15">15</option>
+            <option value="16">16</option>
+            <option value="17">17</option>
+            <option value="18">18</option>
+            <option value="19">19</option>
+            <option value="20">20</option>
+            <option value="21">21</option>
+            <option value="22">22</option>
+            <option value="23">23</option>
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="26">26</option>
+            <option value="27">27</option>
+            <option value="28">28</option>
+            <option value="29">29</option>
+            <option value="30">30</option>
+            <option value="31">31 — least sensitive</option>
+          </select>
+          <span class="help">Lower thresholds detect gentler taps; raise it if unwanted taps occur.</span>
+        </label>
+      </div>
+      <p id="status" role="status" aria-live="polite">Loading sensor settings…</p>
+    </form>
+    <div class="floating-controls">
+      <button id="save" class="primary" data-icon="save" type="submit" form="form" disabled>
+        Save accelerometer settings
+      </button>
+    </div>
+  </main>
+  <script src="/icons.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/site-navigation.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
+  <script src="/cloud.js"></script>
+  <script>
+    const form=document.getElementById("form");
+    const statusText=document.getElementById("status");
+    const saveButton=document.getElementById("save");
+    const SETTINGS_SYNC_TIMEOUT_MS=45000;
+    const bandwidthHzByCode={8:"7.81",9:"15.63",10:"31.25",11:"62.5",
+      12:"125",13:"250",14:"500",15:"1000"};
+    let canConfigure=false;
+    let isAdmin=false;
+    let supported=false;
+    let isSaving=false;
+    let settingsSaved=false;
+    let settingsSyncTimedOut=false;
+    let settingsSyncTimeout=null;
+    let settingsSyncDeadline=0;
+    let configuredSettings=null;
+    let latestRobotState=null;
+    let robotStateGeneration=0;
+    let savedSettingsSnapshot=null;
+    function currentAccelerometerSettings(){
+      return {
+        accelerometerRangeG:Number(form.elements.accelerometerRangeG.value),
+        accelerometerBandwidthCode:Number(form.elements.accelerometerBandwidthCode.value),
+        accelerometerTapThreshold:Number(form.elements.accelerometerTapThreshold.value),
+      };
+    }
+    function accelerometerSettingsSnapshot(settings){
+      return JSON.stringify(settings);
+    }
+    function syncSaveButton(){
+      const dirty=savedSettingsSnapshot===null||
+        accelerometerSettingsSnapshot(currentAccelerometerSettings())!==savedSettingsSnapshot;
+      const label=dirty?"Save accelerometer settings (unsaved changes)":
+        "Save accelerometer settings";
+      saveButton.classList.toggle("needs-save",dirty);
+      window.ChikoIcons.set(saveButton,"save",label);
+      saveButton.disabled=!canConfigure||isSaving;
+    }
+    function describeAccelerometerSettings(settings){
+      if(!settings)return null;
+      const bandwidthHz=bandwidthHzByCode[settings.accelerometerBandwidthCode];
+      if(![settings.accelerometerRangeG,settings.accelerometerTapThreshold]
+        .every(Number.isInteger)||!bandwidthHz)return null;
+      return `±${settings.accelerometerRangeG} g · ${bandwidthHz} Hz · tap threshold ${settings.accelerometerTapThreshold}`;
+    }
+    function renderReportedSettings(state){
+      const settings=window.ChikoRobotState.reportedAccelerometerSettings(state);
+      document.getElementById("reported-settings").textContent=
+        describeAccelerometerSettings(settings)||"No accelerometer settings reported.";
+    }
+    function renderDiagnostics(diagnostics){
+      document.getElementById("model").textContent=diagnostics?.model||"Unknown";
+      document.getElementById("health").textContent=diagnostics?
+        diagnostics.working===true?"Working":diagnostics.working===false?"Not responding":"Status unknown":
+        "No sensor report received.";
+      document.getElementById("chip-id").textContent=diagnostics&&Number.isInteger(diagnostics.chipId)?
+        "0x"+diagnostics.chipId.toString(16).padStart(2,"0").toUpperCase():"—";
+      document.getElementById("sample").textContent=diagnostics&&
+        [diagnostics.xG,diagnostics.yG,diagnostics.zG].every(Number.isFinite)?
+        `X ${diagnostics.xG.toFixed(2)} g · Y ${diagnostics.yG.toFixed(2)} g · Z ${diagnostics.zG.toFixed(2)} g`:"—";
+    }
+    function renderSettingsStatus(syncStatus,state=latestRobotState){
+      if(settingsSaved&&settingsSyncDeadline>0&&Date.now()>=settingsSyncDeadline)
+        settingsSyncTimedOut=true;
+      if(!isAdmin){
+        statusText.textContent="Only administrators can tune the accelerometer.";
+      }else if(!supported||syncStatus==="unsupported"){
+        statusText.textContent="Update the robot firmware to enable accelerometer tuning.";
+      }else if(syncStatus==="synchronized"){
+        if(settingsSyncTimeout!==null)clearTimeout(settingsSyncTimeout);
+        settingsSyncTimeout=null;
+        settingsSyncTimedOut=false;
+        settingsSyncDeadline=0;
+        settingsSaved=false;
+        statusText.textContent="Accelerometer settings synchronized with the robot.";
+      }else if(syncStatus==="unavailable"){
+        statusText.textContent=settingsSaved?
+          "Settings saved; robot status is unavailable.":
+          "Settings are loaded; robot status is unavailable.";
+      }else if(settingsSaved&&settingsSyncTimedOut){
+        const reported=describeAccelerometerSettings(
+          window.ChikoRobotState.reportedAccelerometerSettings(state));
+        const expected=describeAccelerometerSettings(configuredSettings);
+        statusText.textContent=reported&&expected?
+          `Robot still reports ${reported}; saved settings are ${expected}. Check USB serial for a rejected configuration message.`:
+          "The robot has not confirmed the saved accelerometer settings. Check its connection and USB serial for a rejected configuration message.";
+      }else{
+        statusText.textContent=settingsSaved?
+          "Settings saved. Waiting for the robot to report the applied sensor settings…":
+          "Robot is online, but has not confirmed the saved accelerometer settings.";
+      }
+    }
+    function updateFromRobotState(state){
+      latestRobotState=state;
+      robotStateGeneration++;
+      renderDiagnostics(state?.accelerometer);
+      renderReportedSettings(state);
+      if(!configuredSettings)return;
+      renderSettingsStatus(
+        window.ChikoRobotState.accelerometerSettingsSyncStatus(
+          configuredSettings,state),state);
+    }
+    window.addEventListener("chiko:robot-state",event=>{
+      updateFromRobotState(event.detail);
+    });
+    window.addEventListener("chiko:robot-state-error",()=>{
+      if(configuredSettings)renderSettingsStatus("unavailable");
+    });
+    async function readSettings(){
+      const stateGenerationAtRead=robotStateGeneration;
+      const response=await fetch("/api/accelerometer",{cache:"no-store"});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Unable to load accelerometer settings.");
+      configuredSettings={
+        accelerometerRangeG:result.accelerometerRangeG,
+        accelerometerBandwidthCode:result.accelerometerBandwidthCode,
+        accelerometerTapThreshold:result.accelerometerTapThreshold,
+      };
+      renderDiagnostics(latestRobotState?
+        latestRobotState.accelerometer:result.diagnostics);
+      renderReportedSettings(latestRobotState||
+        (result.diagnostics?{accelerometer:result.diagnostics}:null));
+      form.elements.accelerometerRangeG.value=result.accelerometerRangeG;
+      form.elements.accelerometerBandwidthCode.value=result.accelerometerBandwidthCode;
+      form.elements.accelerometerTapThreshold.value=result.accelerometerTapThreshold;
+      savedSettingsSnapshot=accelerometerSettingsSnapshot(
+        currentAccelerometerSettings());
+      isAdmin=result.isAdmin;
+      supported=result.supported;
+      canConfigure=result.isAdmin&&result.supported;
+      Array.from(form.elements).forEach(element=>element.disabled=!canConfigure);
+      syncSaveButton();
+      renderSettingsStatus(robotStateGeneration>stateGenerationAtRead&&latestRobotState?
+        window.ChikoRobotState.accelerometerSettingsSyncStatus(
+          configuredSettings,latestRobotState):result.settingsSync,
+        latestRobotState);
+    }
+    form.addEventListener("submit",async event=>{
+      event.preventDefault();
+      if(!canConfigure)return;
+      const submittedSettings=currentAccelerometerSettings();
+      const submittedSnapshot=accelerometerSettingsSnapshot(submittedSettings);
+      if(settingsSyncTimeout!==null)clearTimeout(settingsSyncTimeout);
+      settingsSyncTimeout=null;
+      settingsSyncTimedOut=false;
+      settingsSyncDeadline=0;
+      isSaving=true;
+      syncSaveButton();
+      statusText.textContent="Saving accelerometer settings…";
+      const stateGenerationAtSubmit=robotStateGeneration;
+      try{
+        const response=await fetch("/api/accelerometer",{method:"POST",
+          headers:{"Content-Type":"application/x-www-form-urlencoded"},
+          body:new URLSearchParams(new FormData(form))});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Settings were rejected.");
+        configuredSettings=submittedSettings;
+        savedSettingsSnapshot=submittedSnapshot;
+        settingsSaved=true;
+        settingsSyncDeadline=Date.now()+SETTINGS_SYNC_TIMEOUT_MS;
+        settingsSyncTimeout=setTimeout(()=>{
+          settingsSyncTimedOut=true;
+          if(!configuredSettings)return;
+          const syncStatus=window.ChikoRobotState.accelerometerSettingsSyncStatus(
+            configuredSettings,latestRobotState);
+          renderSettingsStatus(syncStatus,latestRobotState);
+        },SETTINGS_SYNC_TIMEOUT_MS);
+        renderSettingsStatus(robotStateGeneration>stateGenerationAtSubmit&&latestRobotState?
+          window.ChikoRobotState.accelerometerSettingsSyncStatus(
+            configuredSettings,latestRobotState):result.settingsSync,
+          latestRobotState);
+      }catch(error){statusText.textContent="Settings were not saved: "+error.message;}
+      finally{
+        isSaving=false;
+        syncSaveButton();
+      }
+    });
+    form.addEventListener("change",syncSaveButton);
+    readSettings().catch(error=>{
+      statusText.textContent="Unable to load accelerometer settings: "+error.message;
+    });
+  </script>
+</body>
+</html>

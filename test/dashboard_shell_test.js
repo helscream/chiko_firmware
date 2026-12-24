@@ -34,9 +34,18 @@ class Element {
   }
   querySelector(selector) {
     if (selector === ".chiko-dashboard-strip") return this.strip || (this.strip = new Element());
+    if (selector === ".chiko-account-heading")
+      return this.heading || (this.heading = new Element());
+    if (selector === "#chiko-nav") {
+      const nav = this.nodes[selector.slice(1)];
+      if (nav) nav.links = this.links;
+      return nav;
+    }
     return this.nodes[selector.slice(1)];
   }
-  querySelectorAll(selector) { return selector === "#chiko-nav a" ? this.links : []; }
+  querySelectorAll(selector) {
+    return selector === "#chiko-nav a" || selector === "a[href]" ? this.links : [];
+  }
   appendChild(child) { this.children.push(child); }
   replaceChildren() { this.children = []; }
   get options() { return this.children; }
@@ -46,11 +55,248 @@ class Element {
 }
 
 async function main() {
+  for (const page of [
+    "actions", "acts", "avatar", "calibration", "accelerometer", "face-painter",
+    "profile", "remote", "settings", "store",
+  ]) {
+    const markup = fs.readFileSync(
+      path.join(__dirname, "..", "WebServer", "public", `${page}.html`), "utf8");
+    const navigationIndex = markup.indexOf('<script src="/site-navigation.js"></script>');
+    const layoutIndex = markup.indexOf('<script src="/site-layout.js"></script>');
+    const statusIndex = markup.indexOf('<script src="/site-status.js"></script>');
+    const cloudIndex = markup.indexOf('<script src="/cloud.js"></script>');
+    assert.ok(navigationIndex >= 0 && layoutIndex > navigationIndex &&
+      statusIndex > layoutIndex && cloudIndex > statusIndex,
+    `${page} loads shared navigation, layout, and status before the dashboard shell`);
+  }
+  const accelerometerMarkup = fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "public", "accelerometer.html"), "utf8");
+  const hostingConfig = JSON.parse(fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "firebase.json"), "utf8"));
+  const sharedSiteCss = fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "public", "site.css"), "utf8");
+  assert.match(sharedSiteCss,
+    /body main \.floating-controls button\.needs-save\s*\{[^}]*outline:\s*3px solid var\(--warning\)/);
+  for (const source of ["/accelerometer{,.html}", "/cloud.js"]) {
+    const pageCacheHeader = hostingConfig.hosting.headers.find(
+      (rule) => rule.source === source,
+    );
+    assert.ok(pageCacheHeader, `${source} has an explicit cache policy`);
+    assert.equal(pageCacheHeader.headers.find(
+      (header) => header.key === "Cache-Control",
+    )?.value, "no-cache, no-store, max-age=0, must-revalidate");
+  }
+  assert.ok(accelerometerMarkup.indexOf('<script src="/icons.js"></script>') <
+    accelerometerMarkup.indexOf('<script src="/cloud.js"></script>'));
+  assert.match(accelerometerMarkup, /name="accelerometerRangeG"/);
+  assert.match(accelerometerMarkup, /name="accelerometerBandwidthCode"/);
+  assert.match(accelerometerMarkup, /name="accelerometerTapThreshold"/);
+  assert.match(accelerometerMarkup, /id="model"/);
+  assert.match(accelerometerMarkup, /id="reported-settings"/);
+  assert.match(accelerometerMarkup,
+    /<div class="floating-controls">\s*<button id="save" class="primary" data-icon="save" type="submit" form="form" disabled>/);
+  assert.match(accelerometerMarkup, /addEventListener\("chiko:robot-state"/);
+  assert.match(accelerometerMarkup, /SETTINGS_SYNC_TIMEOUT_MS=45000/);
+  assert.match(accelerometerMarkup, /Robot still reports/);
+  const settingsFormatter = accelerometerMarkup.match(
+    /function describeAccelerometerSettings\(settings\)\{[\s\S]*?\n    \}/,
+  );
+  assert.ok(settingsFormatter, "accelerometer settings formatter is present");
+  const settingsFormatterContext = {
+    bandwidthHzByCode: {
+      8: "7.81", 9: "15.63", 10: "31.25", 11: "62.5",
+      12: "125", 13: "250", 14: "500", 15: "1000",
+    },
+  };
+  vm.runInNewContext(
+    `${settingsFormatter[0]}\nthis.describe=describeAccelerometerSettings;`,
+    settingsFormatterContext,
+  );
+  assert.equal(settingsFormatterContext.describe({
+    accelerometerRangeG: 4,
+    accelerometerBandwidthCode: 10,
+    accelerometerTapThreshold: 5,
+  }), "±4 g · 31.25 Hz · tap threshold 5");
+  const statusRendererStart = accelerometerMarkup.indexOf(
+    "function renderSettingsStatus(",
+  );
+  const statusRendererEnd = accelerometerMarkup.indexOf(
+    "\n    function updateFromRobotState", statusRendererStart,
+  );
+  assert.ok(statusRendererStart >= 0 && statusRendererEnd > statusRendererStart,
+    "accelerometer status renderer is present");
+  const statusRendererContext = {
+    isAdmin: true,
+    supported: true,
+    settingsSaved: true,
+    settingsSyncTimedOut: false,
+    settingsSyncTimeout: null,
+    settingsSyncDeadline: Date.now() - 1,
+    configuredSettings: {
+      accelerometerRangeG: 4,
+      accelerometerBandwidthCode: 10,
+      accelerometerTapThreshold: 5,
+    },
+    latestRobotState: null,
+    statusText: {textContent: ""},
+    window: {ChikoRobotState: {
+      reportedAccelerometerSettings: (state) => state?.settings || null,
+    }},
+    describeAccelerometerSettings: settingsFormatterContext.describe,
+    clearTimeout() {},
+  };
+  vm.runInNewContext(
+    `${accelerometerMarkup.slice(statusRendererStart, statusRendererEnd)}\n` +
+      "this.render=renderSettingsStatus;",
+    statusRendererContext,
+  );
+  statusRendererContext.render("pending", {settings: {
+    accelerometerRangeG: 2,
+    accelerometerBandwidthCode: 12,
+    accelerometerTapThreshold: 2,
+  }});
+  assert.equal(statusRendererContext.statusText.textContent,
+    "Robot still reports ±2 g · 125 Hz · tap threshold 2; saved settings are ±4 g · 31.25 Hz · tap threshold 5. Check USB serial for a rejected configuration message.");
+  const pageHandlers = {};
+  const pageValues = {};
+  const formElement = {
+    elements: {
+      accelerometerRangeG: {value: "4"},
+      accelerometerBandwidthCode: {value: "10"},
+      accelerometerTapThreshold: {value: "5"},
+    },
+    addEventListener(type, handler) { pageHandlers[type] = handler; },
+  };
+  const pageStatus = {textContent: ""};
+  const pageSaveClasses = new Set();
+  const pageSaveButton = {
+    disabled: false,
+    attributes: {},
+    classList: {
+      toggle(name, force) {
+        if (force) pageSaveClasses.add(name);
+        else pageSaveClasses.delete(name);
+      },
+      contains(name) { return pageSaveClasses.has(name); },
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+  };
+  const pageDocument = {
+    getElementById(id) {
+      if (id === "form") return formElement;
+      if (id === "status") return pageStatus;
+      if (id === "save") return pageSaveButton;
+      return pageValues[id] || (pageValues[id] = {textContent: ""});
+    },
+  };
+  const pageWindow = {
+    addEventListener() {},
+    ChikoIcons: {
+      set(button, icon, label) {
+        button.icon = icon;
+        button.setAttribute("aria-label", label);
+        button.title = label;
+      },
+    },
+    ChikoRobotState: {
+      reportedAccelerometerSettings(state) {
+        return state?.settings || null;
+      },
+      accelerometerSettingsSyncStatus(settings, state) {
+        return state?.settings &&
+          ["accelerometerRangeG", "accelerometerBandwidthCode",
+            "accelerometerTapThreshold"].every((field) =>
+            state.settings[field] === settings[field])
+          ? "synchronized" : "pending";
+      },
+    },
+  };
+  const scheduledTimers = new Map();
+  let nextTimerId = 1;
+  class TestFormData {}
+  class TestURLSearchParams {}
+  const accelerometerPageContext = {
+    document: pageDocument,
+    window: pageWindow,
+    FormData: TestFormData,
+    URLSearchParams: TestURLSearchParams,
+    fetch: async (_url, options) => ({
+      ok: true,
+      json: async () => options?.method === "POST" ? {
+        settingsSync: "pending",
+      } : {
+        isAdmin: true,
+        supported: true,
+        settingsSync: "pending",
+        accelerometerRangeG: 2,
+        accelerometerBandwidthCode: 12,
+        accelerometerTapThreshold: 2,
+      },
+    }),
+    setTimeout(callback, delay) {
+      const timerId = nextTimerId++;
+      scheduledTimers.set(timerId, {callback, delay});
+      return timerId;
+    },
+    clearTimeout(timerId) { scheduledTimers.delete(timerId); },
+  };
+  const inlineScripts = [...accelerometerMarkup.matchAll(
+    /<script>([\s\S]*?)<\/script>/g,
+  )];
+  vm.runInNewContext(inlineScripts[inlineScripts.length - 1][1],
+    accelerometerPageContext);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pageSaveButton.classList.contains("needs-save"), false,
+    "the Save button is not highlighted when the loaded settings are unchanged");
+  formElement.elements.accelerometerRangeG.value = "4";
+  pageHandlers.change();
+  assert.equal(pageSaveButton.classList.contains("needs-save"), true,
+    "changing a setting highlights the Save button");
+  assert.equal(pageSaveButton.attributes["aria-label"],
+    "Save accelerometer settings (unsaved changes)");
+  formElement.elements.accelerometerRangeG.value = "2";
+  pageHandlers.change();
+  assert.equal(pageSaveButton.classList.contains("needs-save"), false,
+    "restoring the loaded values clears the unsaved highlight");
+  formElement.elements.accelerometerRangeG.value = "4";
+  formElement.elements.accelerometerBandwidthCode.value = "10";
+  formElement.elements.accelerometerTapThreshold.value = "5";
+  pageHandlers.change();
+  await pageHandlers.submit({preventDefault() {}});
+  assert.equal(pageSaveButton.classList.contains("needs-save"), false,
+    "saving the current values clears the unsaved highlight");
+  assert.equal(pageStatus.textContent,
+    "Settings saved. Waiting for the robot to report the applied sensor settings…");
+  const syncTimer = Array.from(scheduledTimers.values()).find(
+    (timer) => timer.delay === 45000,
+  );
+  assert.ok(syncTimer, "a 45-second confirmation timeout is scheduled");
+  syncTimer.callback();
+  assert.equal(pageStatus.textContent,
+    "The robot has not confirmed the saved accelerometer settings. Check its connection and USB serial for a rejected configuration message.");
+  assert.doesNotMatch(accelerometerMarkup, /monitorSync|setTimeout\(resolve,2000\)/);
+  assert.match(accelerometerMarkup, /Lower thresholds detect gentler taps/);
+  assert.match(accelerometerMarkup, /option value="1">1 — most sensitive/);
+  assert.match(accelerometerMarkup, /option value="31">31 — least sensitive/);
+  for (const page of ["buy-robot", "shop-admin", "store", "super-admin"]) {
+    const markup = fs.readFileSync(
+      path.join(__dirname, "..", "WebServer", "public", `${page}.html`), "utf8");
+    const navigationIndex = markup.indexOf('<script src="/site-navigation.js"></script>');
+    const layoutIndex = markup.indexOf('<script src="/site-layout.js"></script>');
+    const statusIndex = markup.indexOf('<script src="/site-status.js"></script>');
+    const controllerIndex = Math.max(
+      markup.indexOf('<script src="/site-account-menu.js"></script>'),
+      markup.indexOf('<script src="/cloud.js"></script>'));
+    assert.ok(navigationIndex >= 0 && layoutIndex > navigationIndex &&
+      statusIndex > layoutIndex && controllerIndex > statusIndex,
+    `${page} loads shared navigation, layout, and status before its controller`);
+  }
   for (const page of ["profile", "avatar"]) {
     const markup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", `${page}.html`), "utf8");
     const iconsIndex = markup.indexOf('<script src="/icons.js"></script>');
+    const statusIndex = markup.indexOf('<script src="/site-status.js"></script>');
     const cloudIndex = markup.indexOf('<script src="/cloud.js"></script>');
-    assert.ok(iconsIndex >= 0 && cloudIndex > iconsIndex);
+    assert.ok(iconsIndex >= 0 && statusIndex > iconsIndex && cloudIndex > statusIndex);
   }
   const profileMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "profile.html"), "utf8");
   assert.match(profileMarkup, /class="profile-name-field"[\s\S]*id="profile-screen-name"/);
@@ -62,7 +308,15 @@ async function main() {
   assert.doesNotMatch(storeMarkup, /id="handle-form"|id="publish-type"/);
   const playgroundMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "remote.html"), "utf8");
   const cloudMarkup = fs.readFileSync(path.join(__dirname, "..", "WebServer", "public", "cloud.js"), "utf8");
-  assert.doesNotMatch(cloudMarkup, /href="\/buy-robot"|href="\/shop-admin"/);
+  const statusLibrary = fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "public", "site-status.js"), "utf8");
+  const layoutLibrary = fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "public", "site-layout.js"), "utf8");
+  const navigationLibrary = fs.readFileSync(
+    path.join(__dirname, "..", "WebServer", "public", "site-navigation.js"), "utf8");
+  assert.match(cloudMarkup, /id="chiko-shop-admin-link" href="\/shop-admin\.html"[^>]*hidden/);
+  assert.match(cloudMarkup,
+    /id="chiko-superuser-link" href="\/super-admin\.html"[^>]*hidden/);
   assert.match(playgroundMarkup, /viewport-fit=cover/);
   assert.match(playgroundMarkup, /env\(safe-area-inset-top\)/);
   assert.match(playgroundMarkup, /min-height:100dvh/);
@@ -202,7 +456,8 @@ async function main() {
   assert.match(playgroundMarkup, /chiko:robot-state-error/);
   assert.match(playgroundMarkup, /window\.ChikoAlarmSync\.statusFromState/);
   assert.match(playgroundMarkup, /window\.ChikoRobotState\.isFresh/);
-  assert.match(cloudMarkup, /window\.ChikoRobotState\s*=\s*\{\s*isFresh:\s*hasFreshRobotState\s*\}/);
+  assert.match(cloudMarkup,
+    /window\.ChikoRobotState\s*=\s*\{\s*isFresh:\s*hasFreshRobotState,\s*reportedAccelerometerSettings,\s*accelerometerSettingsSyncStatus\s*,/);
   assert.match(playgroundMarkup, /Robot status is offline or stale/);
   assert.match(cloudMarkup, /age\s*>=\s*-45000\s*&&\s*age\s*<\s*45000/);
   const controlsPosition = playgroundMarkup.indexOf('<div class="playground-control-column">');
@@ -228,10 +483,20 @@ async function main() {
     robotName: "Ada", lastSeen: Date.now(), jointsEnabled: true,
     wifiConnected: true, rssi: -50, batteryAvailable: true,
     batteryVoltage: 4.1, charging: true, firmwareVersion: "abc-dirty",
+    hardware: {
+      chipModel: "ESP32-D0WD-V3", chipRevision: 3, chipCores: 2,
+      cpuMHz: 240, flashBytes: 8388608, sdkVersion: "5.5.0",
+    },
+    accelerometer: {
+      model: "BMA250", chipId: 3, working: true,
+      xG: 0.02, yG: -0.01, zG: 0.99, magnitudeG: 0.99,
+    },
     servoIdleVersion: 1, collectionsVersion: 1, alarmVersion: 2,
+    accelerometerSettingsVersion: 1,
   };
   const values = {
     "users/user/robotIds": { first: true, second: true, revoked: true, pending: true },
+    "users/user": {shopAdmin: true, superUser: true},
     "users/user/profile": {screenName: "Ada Maker"},
     "users/user/profile/screenName": "Ada Maker",
     "robots/first/state": state,
@@ -322,7 +587,8 @@ async function main() {
     body: { prepend() {}, insertBefore() {}, classList: { add() {}, remove() {}, toggle() {} } },
     documentElement: {style: {setProperty: (name, value) => { documentStyle[name] = value; }}},
     querySelector: () => new Element("main"),
-    querySelectorAll: () => [firstStatus, secondStatus],
+    querySelectorAll: (selector) => selector === ".chiko-nav"
+      ? [] : [firstStatus, secondStatus],
   };
   const auth = {
     onAuthStateChanged(callback) { this.change = callback; },
@@ -376,6 +642,9 @@ async function main() {
     setTimeout, clearTimeout, setInterval() {}, MutationObserver, ResizeObserver,
     TextEncoder, btoa, console,
   };
+  vm.runInNewContext(navigationLibrary, context);
+  vm.runInNewContext(layoutLibrary, context);
+  vm.runInNewContext(statusLibrary, context);
   vm.runInNewContext(cloudMarkup, context);
   assert.equal(window.ChikoRobotState.isFresh({lastSeen: Date.now()}), true);
   assert.equal(window.ChikoRobotState.isFresh({lastSeen: Date.now() - 60000}), false);
@@ -392,9 +661,14 @@ async function main() {
   assert.match(bar.html, /<button id="chiko-add-robot" role="menuitem" type="button">Add robot<\/button>/);
   assert.doesNotMatch(bar.html, /id="chiko-add-robot"[^>]*data-icon/);
   assert.match(bar.html, /id="chiko-sign-out" role="menuitem" type="button">Log out/);
-  await auth.change({ uid: "user", email: "test@example.com" });
+  await auth.change({
+    uid: "user", email: "test@example.com",
+    getIdTokenResult: async () => ({claims: {shopAdmin: false}}),
+  });
   const userMenuButton = bar.querySelector("#chiko-user-menu-button");
   const userMenu = bar.querySelector("#chiko-user-menu");
+  assert.equal(bar.querySelector("#chiko-shop-admin-link").hidden, false);
+  assert.equal(bar.querySelector("#chiko-superuser-link").hidden, false);
   assert.equal(bar.querySelector("#chiko-battery").hidden, false);
   assert.equal(bar.querySelector("#chiko-wifi").hidden, false);
   assert.equal(bar.querySelector("#chiko-joints").hidden, false);
@@ -425,9 +699,10 @@ async function main() {
 
   const select = bar.querySelector("#chiko-robot-select");
   const strip = bar.querySelector(".chiko-dashboard-strip");
+  strip.offsetHeight = 180;
   let stripTop = 100;
   strip.getBoundingClientRect = () => ({ top: stripTop });
-  resizeObserver.callback([{target: {offsetHeight: 180}}]);
+  resizeObserver.callback([{target: strip}]);
   animationFrame();
   assert.equal(documentStyle["--chiko-strip-height"], "180px");
   assert.equal(strip.classList.contains("is-docked"), false);
@@ -473,13 +748,86 @@ async function main() {
   assert.equal((await (await window.fetch("/api/settings")).json()).firmwareVersion, "abc-dirty");
   const initialSettings = await (await window.fetch("/api/settings")).json();
   assert.equal(initialSettings.robotName, "Ada");
+  assert.equal(Object.hasOwn(initialSettings, "hardware"), false);
+  assert.equal(Object.hasOwn(initialSettings, "accelerometer"), false);
   assert.equal(initialSettings.servoIdleSeconds, 30);
   assert.equal(initialSettings.powerButtonOffHoldSeconds, 3);
   assert.equal(initialSettings.powerButtonOnHoldSeconds, 1);
   assert.equal(initialSettings.statusLedEnabled, true);
   assert.equal(initialSettings.statusLedBrightnessPercent, 70);
   assert.equal(initialSettings.statusLedActivityEnabled, true);
+  assert.equal(initialSettings.accelerometerRangeG, 2);
+  assert.equal(initialSettings.accelerometerBandwidthCode, 12);
+  assert.equal(initialSettings.accelerometerTapThreshold, 2);
   assert.equal(initialSettings.settingsSync, "pending");
+  let accelerometerResponse = await window.fetch("/api/accelerometer");
+  assert.equal(accelerometerResponse.status, 200);
+  const initialAccelerometer = await accelerometerResponse.json();
+  assert.equal(initialAccelerometer.supported, true);
+  assert.equal(initialAccelerometer.accelerometerRangeG, 2);
+  assert.deepEqual(initialAccelerometer.diagnostics, state.accelerometer);
+  state.settings = {
+    accelerometerRangeG: 2,
+    accelerometerBandwidthCode: 12,
+    accelerometerTapThreshold: 2,
+    batteryMinVoltage: 9.9,
+  };
+  accelerometerResponse = await window.fetch("/api/accelerometer");
+  assert.equal((await accelerometerResponse.json()).settingsSync, "synchronized",
+    "unrelated pending robot settings do not block accelerometer sync");
+  state.settings.accelerometerBandwidthCode = 10;
+  accelerometerResponse = await window.fetch("/api/accelerometer");
+  assert.equal((await accelerometerResponse.json()).settingsSync, "pending",
+    "accelerometer setting differences remain pending");
+  state.settings.accelerometerBandwidthCode = 12;
+  const settingsWithTuning = state.settings;
+  state.settings = {batteryMinVoltage: 9.9};
+  state.accelerometer.rangeG = 2;
+  state.accelerometer.bandwidthCode = 12;
+  state.accelerometer.tapThreshold = 2;
+  accelerometerResponse = await window.fetch("/api/accelerometer");
+  assert.equal((await accelerometerResponse.json()).settingsSync, "synchronized",
+    "accelerometer telemetry confirms settings when state.settings omits them");
+  state.accelerometer.bandwidthCode = 10;
+  accelerometerResponse = await window.fetch("/api/accelerometer");
+  assert.equal((await accelerometerResponse.json()).settingsSync, "pending",
+    "accelerometer telemetry differences remain pending");
+  state.settings = settingsWithTuning;
+  state.accelerometer.bandwidthCode = 12;
+  const accelerometerForm = new URLSearchParams({
+    accelerometerRangeG: "4", accelerometerBandwidthCode: "10",
+    accelerometerTapThreshold: "5",
+  });
+  accelerometerResponse = await window.fetch("/api/accelerometer", {
+    method: "POST", body: accelerometerForm,
+  });
+  assert.equal(accelerometerResponse.status, 200);
+  assert.equal(values["robots/first/config/settings"].accelerometerRangeG, 4);
+  assert.equal(values["robots/first/config/settings"].accelerometerBandwidthCode, 10);
+  assert.equal(values["robots/first/config/settings"].accelerometerTapThreshold, 5);
+  values["robots/first/config"] = {
+    settings: structuredClone(values["robots/first/config/settings"]),
+  };
+  accelerometerForm.set("accelerometerTapThreshold", "32");
+  accelerometerResponse = await window.fetch("/api/accelerometer", {
+    method: "POST", body: accelerometerForm,
+  });
+  assert.equal(accelerometerResponse.status, 400);
+  accelerometerForm.set("accelerometerTapThreshold", "5");
+  values["robots/first/ownerUid"] = "robot-owner";
+  values["robots/first/members/user"] = {role: "member"};
+  accelerometerResponse = await window.fetch("/api/accelerometer", {
+    method: "POST", body: accelerometerForm,
+  });
+  assert.equal(accelerometerResponse.status, 403);
+  values["robots/first/ownerUid"] = "user";
+  delete values["robots/first/members/user"];
+  state.accelerometerSettingsVersion = 0;
+  accelerometerResponse = await window.fetch("/api/accelerometer", {
+    method: "POST", body: accelerometerForm,
+  });
+  assert.equal(accelerometerResponse.status, 409);
+  state.accelerometerSettingsVersion = 1;
   const settingsForm = new URLSearchParams({
     robotName: "Ada 2", servoIdleSeconds: "60", timezoneOffsetMinutes: "0",
     daylightOffsetMinutes: "0", batteryMinVoltage: "3.3",
@@ -500,6 +848,9 @@ async function main() {
   assert.equal(savedSettings.statusLedEnabled, false);
   assert.equal(savedSettings.statusLedBrightnessPercent, 45);
   assert.equal(savedSettings.statusLedActivityEnabled, false);
+  assert.equal(savedSettings.accelerometerRangeG, 4);
+  assert.equal(savedSettings.accelerometerBandwidthCode, 10);
+  assert.equal(savedSettings.accelerometerTapThreshold, 5);
   assert.equal(command.type, "syncConfig");
   assert.equal((await (await window.fetch("/api/settings")).json()).settingsSync,
     "pending");
@@ -858,6 +1209,9 @@ async function main() {
   assert.equal(values["robots/first/config/settings"].statusLedEnabled, true);
   assert.equal(values["robots/first/config/settings"].statusLedBrightnessPercent, 70);
   assert.equal(values["robots/first/config/settings"].statusLedActivityEnabled, true);
+  assert.equal(values["robots/first/config/settings"].accelerometerRangeG, 2);
+  assert.equal(values["robots/first/config/settings"].accelerometerBandwidthCode, 12);
+  assert.equal(values["robots/first/config/settings"].accelerometerTapThreshold, 2);
   assert.equal(queuedPayloads[queuedPayloads.length - 1].type, "resetSettings");
   refs.get(`robots/first/results/ordered${sequence}`).callback({ val: () => ({ok: true}) });
   assert.equal((await hardReset).status, 202);

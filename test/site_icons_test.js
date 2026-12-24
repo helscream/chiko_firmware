@@ -121,24 +121,24 @@ for (const [page, icon, label] of [
     `Missing accessible ${label} navigation label`);
 }
 const siteCss = fs.readFileSync(path.join(publicDir, "site.css"), "utf8");
-assert.match(siteCss, /#chiko-nav\s*\{[^}]*flex-wrap:\s*nowrap/);
-assert.match(siteCss, /#chiko-nav\s*\{[^}]*flex:\s*1\s+1\s+0/);
-assert.match(siteCss, /#chiko-nav\s*\{[^}]*overflow:\s*visible/);
-assert.doesNotMatch(siteCss, /#chiko-nav\s*\{[^}]*overflow-x:\s*auto/);
+assert.match(siteCss, /\.chiko-nav\s*\{[^}]*flex-wrap:\s*nowrap/);
+assert.match(siteCss, /\.chiko-nav\s*\{[^}]*flex:\s*1\s+1\s+0/);
+assert.match(siteCss, /\.chiko-nav\s*\{[^}]*overflow:\s*visible/);
+assert.doesNotMatch(siteCss, /\.chiko-nav\s*\{[^}]*overflow-x:\s*auto/);
 assert.match(siteCss, /#chiko-robot-status\s*\{[^}]*flex:\s*0\s+1\s+auto/);
 assert.match(siteCss, /#chiko-robot-status\s*\{[^}]*flex-wrap:\s*wrap/);
 assert.match(siteCss, /#chiko-robot-status\s*\{[^}]*justify-content:\s*center/);
-assert.match(siteCss, /@media\s*\(max-width:\s*700px\)[\s\S]*?#chiko-nav \.chiko-nav-label/);
-assert.match(siteCss, /#chiko-nav \.chiko-nav-label\s*\{[^}]*position:\s*absolute/);
+assert.match(siteCss, /@media\s*\(max-width:\s*700px\)[\s\S]*?\.chiko-nav \.chiko-nav-label/);
+assert.match(siteCss, /\.chiko-nav \.chiko-nav-label\s*\{[^}]*position:\s*absolute/);
 assert.match(siteCss, /container:\s*dashboard-nav\s*\/\s*inline-size/);
-assert.match(siteCss, /@container\s+dashboard-nav\s*\(max-width:\s*820px\)[\s\S]*?#chiko-nav \.chiko-nav-label/);
+assert.match(siteCss, /@container\s+dashboard-nav\s*\(max-width:\s*820px\)[\s\S]*?\.chiko-nav \.chiko-nav-label/);
 assert.match(siteCss, /\.chiko-account-heading\s*\{[^}]*flex-wrap:\s*nowrap/);
 assert.match(siteCss, /\.chiko-account-actions\s*\{[^}]*flex:\s*0\s+0\s+auto;[^}]*flex-wrap:\s*nowrap/);
 assert.match(siteCss, /container:\s*account-heading\s*\/\s*inline-size/);
 assert.match(siteCss, /@container\s+account-heading\s*\(max-width:\s*240px\)[\s\S]*?chiko-brand-title\s*\{\s*display:\s*none/);
 assert.match(siteCss, /container:\s*dashboard-content\s*\/\s*inline-size/);
 assert.match(siteCss, /@container\s+dashboard-content\s*\(max-width:\s*900px\)[\s\S]*?#chiko-robot-status\s*\{[^}]*order:\s*1;[^}]*justify-content:\s*center/);
-assert.match(siteCss, /@container\s+dashboard-content\s*\(max-width:\s*900px\)[\s\S]*?#chiko-nav\s*\{[^}]*order:\s*2;[^}]*flex:\s*1\s+1\s+100%/);
+assert.match(siteCss, /@container\s+dashboard-content\s*\(max-width:\s*900px\)[\s\S]*?\.chiko-nav\s*\{[^}]*order:\s*2;[^}]*flex:\s*1\s+1\s+100%/);
 const brand = fs.readFileSync(path.join(publicDir, "assets", "brand.svg"), "utf8");
 const title = fs.readFileSync(path.join(publicDir, "assets", "chikobot-title.svg"), "utf8");
 assert.doesNotMatch(brand, /var\(--brand-/);
@@ -160,6 +160,7 @@ for (const name of ["draw", "edit", "erase", "fill", "add", "copy", "delete", "l
   "play", "stop", "exit", "load", "new", "save", "signOut", "cancel", "addRobot", "addEyes",
   "addFace", "link", "retry", "expand", "collapse", "scale", "separator", "drag", "joint", "jointAdd",
   "playLine", "playBreakpoint", "runNextLine", "playBlocking", "eyes", "resetPose",
+  "home", "users",
   "brushSquare", "brushRectangle", "brushDiagonal", "brushReverseDiagonal",
   "wifiStrong", "wifiFair", "wifiWeak", "wifiUnknown", "wifiOff", "powerOn", "powerOff"]) {
   checkReference(context.window.ChikoIcons.svg(name));

@@ -61,6 +61,9 @@ test("firmware controls are compact under robot information", () => {
   const robotInfo = settings.match(/<h2>[\s\S]*?Robot information[\s\S]*?<\/h2>([\s\S]*?)<\/section>/)?.[1] || "";
   assert.match(robotInfo, /id="settings-robot-name" name="robotName" form="settings-form"/);
   assert.match(robotInfo, /id="settings-firmware"/);
+  assert.doesNotMatch(robotInfo, /Hardware|Accelerometer/);
+  assert.doesNotMatch(settings, /renderHardwareDiagnostics|settings-hardware|settings-accelerometer/);
+  assert.match(settings, /id="accelerometer-link" href="\/accelerometer"/);
   assert.match(robotInfo, /id="firmware-channel" type="checkbox"/);
   assert.match(robotInfo, /Allow beta versions/);
   assert.match(robotInfo, /id="firmware-version"/);

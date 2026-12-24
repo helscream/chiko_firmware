@@ -6,113 +6,129 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Explore Chikobot robots, see current availability and request an order.">
-  <title>Buy a Chikobot | Chikobot</title>
+  <meta name="description" content="Browse the current Chikobot robot catalog.">
+  <title>Chikobot catalog | Chikobot</title>
   <link rel="stylesheet" href="/brand.css">
   <link rel="stylesheet" href="/site.css">
   <style>
-    main.shop-page{width:min(100% - 28px,1080px);margin:24px auto 56px}
-    .shop-intro{max-width:720px;margin:0 auto 28px;text-align:center}
-    .shop-intro p,.shop-muted{color:var(--muted);line-height:1.6}
-    .shop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px}
-    .shop-card,.shop-panel{min-width:0;padding:20px;border:1px solid var(--border-subtle);border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
-    .shop-card h2,.shop-panel h2{margin:0 0 8px}
-    .shop-card p{color:var(--muted);line-height:1.55}
-    .shop-price{margin:16px 0;font-size:1.35rem;font-weight:750;color:var(--text)}
-    .shop-stock{font-size:.88rem}
-    .shop-stock[data-stock="out"]{color:var(--danger)}
-    .shop-button,.shop-panel button{min-height:44px;padding:10px 15px;border:1px solid var(--primary);border-radius:11px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:700}
-    .shop-button:disabled,.shop-panel button:disabled{opacity:.55;cursor:not-allowed}
-    .shop-panel{margin-top:20px}
-    .shop-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-    .shop-form label{display:grid;gap:6px;font-weight:650}
-    .shop-form input,.shop-form textarea,.shop-form select{width:100%;min-height:44px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font:inherit}
-    .shop-form textarea{min-height:96px;resize:vertical}
-    .shop-form .wide{grid-column:1/-1}
-    .shop-status{min-height:1.5em;color:var(--muted)}
-    .shop-status[data-state="error"]{color:var(--danger)}
-    .shop-status[data-state="success"]{color:var(--intent-positive)}
-    .shop-empty{grid-column:1/-1;padding:28px;border:1px dashed var(--border);border-radius:14px;color:var(--muted);text-align:center}
-    .shop-notice{margin:24px 0 0;padding:16px;border-left:4px solid var(--warning);border-radius:10px;background:var(--control);line-height:1.55}
-    .shop-account{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:16px;margin-top:20px;padding:16px;border:1px solid var(--border-subtle);border-radius:16px;background:var(--surface)}
-    .shop-auth-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
-    .shop-auth-form label{display:grid;gap:5px;flex:1 1 180px;font-weight:650}
-    .shop-auth-form input{min-height:42px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
-    .shop-auth-form button,.shop-account button{min-height:42px;padding:8px 12px;border:1px solid var(--primary);border-radius:10px;background:var(--primary);color:var(--primary-text);font:inherit;font-weight:650}
-    .shop-account-status{min-height:1.3em;margin:0;color:var(--muted)}
-    .shop-account-status[data-state="error"]{color:var(--danger)}
-    .shop-account-status[data-state="success"]{color:var(--intent-positive)}
-    .shop-signed-in{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-    @media(max-width:560px){.shop-form{grid-template-columns:1fr}.shop-form .wide{grid-column:auto}}
-    @media(max-width:700px){.shop-account{grid-template-columns:1fr}}
+    .shop-page{max-width:1080px;padding-top:clamp(16px,2.4vw,28px);padding-bottom:32px}
+    .shop-page .chiko-page-hero{gap:16px;margin-bottom:16px;padding:clamp(18px,2.8vw,28px);border-radius:20px}
+    .shop-page .chiko-page-kicker{margin-bottom:8px}
+    .shop-page .chiko-page-title{font-size:clamp(1.9rem,4vw,3rem);line-height:1.04;letter-spacing:-.05em}
+    .shop-page .chiko-page-lede{margin-top:9px;font-size:.98rem}
+    .shop-page .chiko-page-hero-aside{padding:9px 12px}
+    .shop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+    .shop-card{display:flex;flex-direction:column;min-height:100%;padding:11px;border-radius:19px;background:var(--surface);transition:transform .2s,border-color .2s,box-shadow .2s}
+    .shop-card:hover{transform:translateY(-3px);border-color:var(--link);box-shadow:var(--shadow)}
+    .shop-card:focus-within{border-color:var(--link);box-shadow:0 0 0 3px var(--control-active)}
+    .shop-card-media{display:grid;place-items:center;overflow:hidden;aspect-ratio:16/10;border:1px solid var(--border-subtle);border-radius:14px;background:linear-gradient(145deg,var(--control),var(--bg))}
+    .shop-product-media{display:block;width:100%;height:100%;object-fit:contain;padding:10px}
+    .shop-product-placeholder{color:var(--muted);font-size:.78rem;font-weight:850;letter-spacing:.18em}
+    .shop-card-demo{margin-top:8px}
+    .shop-card-demo summary{width:max-content;max-width:100%;padding:5px 10px;border:1px solid var(--border-subtle);border-radius:999px;background:var(--control);color:var(--link);cursor:pointer;font-size:.78rem;font-weight:750}
+    .shop-product-video{display:block;width:100%;max-height:190px;aspect-ratio:16/9;margin-top:8px;border-radius:12px;background:#101e29}
+    .shop-card-content{display:flex;flex:1;flex-direction:column;min-width:0;padding:12px 3px 3px}
+    .shop-card h2{margin:0;font-size:1.08rem;line-height:1.25;letter-spacing:-.025em;overflow-wrap:anywhere}
+    .shop-card .shop-card-summary{margin:7px 0 5px;color:var(--muted);font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}
+    .shop-card-description{margin-top:2px}
+    .shop-card-description summary{width:max-content;max-width:100%;padding:4px 0;color:var(--link);cursor:pointer;font-size:.8rem;font-weight:750}
+    .shop-card-description p{margin:5px 0 0;color:var(--muted);font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}
+    .shop-card-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:11px;border-top:1px solid var(--border-subtle)}
+    .shop-card .shop-price{margin:0;color:var(--text);font-size:1.35rem;font-weight:850;line-height:1.1;letter-spacing:-.035em;overflow-wrap:anywhere}
+    .shop-card .shop-stock{margin:0}
+    .shop-currency-status{margin:7px 0 0;color:var(--muted);font-size:.81rem;line-height:1.4}
+    .shop-currency-status[data-state="error"]{color:var(--danger)}
+    .shop-currency-attribution{margin:5px 0 0;color:var(--muted);font-size:.73rem}
+    .shop-products-heading{align-items:center;margin-bottom:11px}
+    .shop-products-heading .chiko-panel-description{margin-top:4px;font-size:.84rem}
+    .shop-empty{grid-column:1/-1}
+    .shop-notice{margin:14px 0 0;padding:12px 15px;font-size:.88rem}
+    .shop-unavailable{max-width:760px;margin:28px auto;text-align:center}
+    .shop-unavailable .chiko-page-kicker{justify-content:center}
+    @media(max-width:600px){.shop-grid{grid-template-columns:1fr;gap:12px}.shop-card-media{aspect-ratio:16/9}}
+    @media(prefers-reduced-motion:reduce){.shop-card{transition:none}.shop-card:hover{transform:none}}
   </style>
 </head>
 <body>
-  <main class="shop-page">
-    <header class="shop-intro">
-      <p class="section-kicker">MEET YOUR NEW LITTLE ROBOT</p>
-      <h1>Bring Chikobot home.</h1>
-      <p>Browse the current robot lineup and send an order request. The owner will confirm availability, shipping and payment with you.</p>
-    </header>
-    <section aria-labelledby="products-heading">
-      <h2 id="products-heading">Available robots</h2>
-      <p id="shop-products-status" class="shop-status" role="status" aria-live="polite">Loading the catalog…</p>
-      <div id="shop-products" class="shop-grid"></div>
-    </section>
-    <section id="shop-account" class="shop-account" aria-label="Shop account">
-      <form id="shop-auth-form" class="shop-auth-form">
-        <label>Email
-          <input name="email" type="email" required autocomplete="username">
-        </label>
-        <label>Password
-          <input name="password" type="password" required autocomplete="current-password">
-        </label>
-        <label id="shop-confirm-label" hidden>Password confirmation
-          <input name="confirmPassword" type="password" autocomplete="new-password">
-        </label>
-        <button id="shop-auth-submit" type="submit">Sign in</button>
-        <button id="shop-auth-toggle" type="button" class="shop-button">Create an account</button>
-      </form>
-      <div id="shop-signed-in" class="shop-signed-in" hidden>
-        <span id="shop-account-name"></span>
-        <a id="shop-admin-link" href="/shop-admin" hidden>Shop admin</a>
-        <button id="shop-sign-out" type="button">Sign out</button>
-      </div>
-      <p id="shop-auth-status" class="shop-account-status" role="status" aria-live="polite"></p>
-    </section>
-    <section class="shop-panel" id="order-panel" aria-labelledby="order-heading" hidden>
-      <h2 id="order-heading">Request an order</h2>
-      <p id="selected-product" class="shop-muted"></p>
-      <p class="shop-muted">Your contact and shipping details are stored with your order request and visible to you and the shop owner.</p>
-      <form id="shop-order-form" class="shop-form">
-        <label>Name
-          <input name="customerName" required maxlength="80" autocomplete="name">
-        </label>
-        <label>Email
-          <input name="customerEmail" type="email" required maxlength="254" autocomplete="email">
-        </label>
-        <label>Quantity
-          <input name="quantity" type="number" min="1" max="10" value="1" required>
-        </label>
-        <label class="wide">Shipping address
-          <textarea name="shippingAddress" required maxlength="500" autocomplete="shipping street-address"></textarea>
-        </label>
-        <div class="wide">
-          <button type="submit">Send order request</button>
-          <p id="shop-order-status" class="shop-status" role="status" aria-live="polite"></p>
+  <header class="chiko-account-heading">
+    <a class="chiko-brand" href="/" aria-label="Chikobot home">
+      <img class="chiko-brand-icon" src="/assets/brand.svg" alt="">
+      <img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt="">
+    </a>
+    <div class="chiko-account-tools">
+      <p id="shop-products-status" class="chiko-heading-status" role="status" aria-live="polite">Checking store availability…</p>
+      <div id="chiko-account-actions" class="chiko-account-actions" hidden>
+        <div id="chiko-user-menu-wrap" class="chiko-user-menu-wrap">
+          <button id="chiko-user-menu-button" type="button" aria-label="User menu"
+            aria-haspopup="menu" aria-controls="chiko-user-menu" aria-expanded="false">
+            <span id="chiko-user-avatar" class="chiko-user-avatar" aria-hidden="true"></span>
+          </button>
+          <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
+            <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
+            <a href="/dashboard" role="menuitem">Open dashboard</a>
+            <a href="/profile" role="menuitem">Modify profile</a>
+            <a id="chiko-shop-admin-link" href="/shop-admin.html" role="menuitem" hidden>Shop admin portal</a>
+            <a id="chiko-superuser-link" href="/super-admin.html" role="menuitem" hidden>Super-user portal</a>
+            <p id="chiko-portal-status" class="chiko-portal-status" role="status" aria-live="polite"></p>
+            <button id="chiko-sign-out" type="button" role="menuitem">Log out</button>
+          </div>
         </div>
-      </form>
+      </div>
+    </div>
+  </header>
+  <div class="chiko-dashboard-strip">
+    <div class="chiko-dashboard-content">
+      <nav class="chiko-nav" aria-label="Store navigation">
+        <a href="/" data-page="home"><span data-ui-icon="home"></span><span class="chiko-nav-label">Home</span></a>
+        <a href="/buy-robot" data-page="buy-robot"><span data-ui-icon="layers"></span><span class="chiko-nav-label">Storefront</span></a>
+        <a href="/dashboard" data-page="dashboard"><span data-ui-icon="play"></span><span class="chiko-nav-label">Dashboard</span></a>
+      </nav>
+    </div>
+    <span id="chiko-status-message" class="chiko-status-message" role="status" aria-live="polite"></span>
+  </div>
+  <main id="shop-page" class="chiko-page shop-page" hidden>
+    <section id="shop-catalog" hidden>
+      <header class="chiko-page-hero">
+        <div>
+          <p class="chiko-page-kicker"><span data-ui-icon="layers"></span>THE CHIKOBOT STORE</p>
+          <h1 class="chiko-page-title">Meet your next little robot.</h1>
+          <p class="chiko-page-lede">Explore the current Chikobot lineup and check live availability from one friendly catalog.</p>
+          <p id="shop-currency-status" class="shop-currency-status" role="status" aria-live="polite">Detecting your currency and exchange rates…</p>
+          <p class="shop-currency-attribution">Exchange rates provided by <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer">ExchangeRate-API</a>.</p>
+        </div>
+        <span class="chiko-page-hero-aside"><span data-ui-icon="check"></span>Live catalog</span>
+      </header>
+      <section aria-labelledby="products-heading">
+        <div class="chiko-panel-heading shop-products-heading">
+          <div>
+            <h2 id="products-heading" class="chiko-panel-title">Available robots</h2>
+            <p class="chiko-panel-description">Product details and stock are updated by the shop team.</p>
+          </div>
+        </div>
+        <div id="shop-products" class="shop-grid"></div>
+      </section>
+      <aside class="chiko-note shop-notice" data-tone="caution">
+        <strong>Just browsing for now.</strong> This catalog does not take orders or payments yet.
+      </aside>
     </section>
-    <aside class="shop-notice">
-      <strong>Order request, not a payment.</strong> No money is collected on this page. The owner confirms stock and sends a secure payment link or invoice before the order is paid.
-    </aside>
+    <section id="shop-store-unavailable" class="chiko-panel shop-unavailable" aria-labelledby="shop-store-message-title" hidden>
+      <p class="chiko-page-kicker"><span data-ui-icon="settings"></span>STORE STATUS</p>
+      <h1 id="shop-store-message-title" class="chiko-page-title">Checking store availability</h1>
+      <p id="shop-store-message" class="chiko-page-lede" role="status" aria-live="polite">Please wait while we check the store.</p>
+    </section>
   </main>
   <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
   <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
   <script src="/firebase-config.js"></script>
-  <script src="/shop-auth.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/site-navigation.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
+  <script src="/site-account-menu.js"></script>
+  <script src="/shop-currency.js"></script>
   <script src="/buy-robot.js"></script>
 </body>
 </html>

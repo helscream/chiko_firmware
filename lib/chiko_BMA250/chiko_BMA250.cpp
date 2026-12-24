@@ -43,11 +43,27 @@
 #define BMA250_REG_INT_9          0x2B       // Tap threshold configuration
 #define BMA250_REG_ORIENT_CONF    0x2F
 
+constexpr uint8_t BMA250_CHIP_ID = 0x03;
+constexpr uint8_t BMA250E_CHIP_ID = 0xF9;
+constexpr uint8_t BMA250_TAP_SAMPLE_SELECTION = 0x40;
 
 // Global state for tap detection
 TapFace LastTap = NONE; ///< Last detected tap face
 bool FLAG_DoubleTap = false; ///< Flag set by interrupt when double tap is detected
 
+int16_t decodeAxisValue(uint8_t msb, uint8_t lsb) {
+  int16_t raw = ((int16_t)msb << 2) | (lsb >> 6);
+  if (raw > 511) raw -= 1024;
+  return raw;
+}
+
+float axisValueToG(int16_t value, uint8_t range) {
+  return static_cast<float>(value) * range / 512.0f;
+}
+
+bool isSupportedChipId(uint8_t chipId) {
+  return chipId == BMA250_CHIP_ID || chipId == BMA250E_CHIP_ID;
+}
 
 /**
  * @brief Interrupt service routine for double tap event.
@@ -135,7 +151,13 @@ void DoubleTapTask(void* param){
  * @param range The desired range (e.g., ±2g, ±4g, etc.)
  */
 void BMA250::setRange(BMA250Range range){
-  writeRegister(BMA250_REG_RANGE,(uint8_t)range);
+  if (!writeRegisterChecked(BMA250_REG_RANGE, (uint8_t)range)) return;
+  switch (range) {
+    case RANGE_2G: rangeG = 2; break;
+    case RANGE_4G: rangeG = 4; break;
+    case RANGE_8G: rangeG = 8; break;
+    case RANGE_16G: rangeG = 16; break;
+  }
 }
 
 /**
@@ -144,14 +166,26 @@ void BMA250::setRange(BMA250Range range){
  * @return Value read from the register, or 0xFF if failed.
  */
 uint8_t BMA250::readRegister(uint8_t RegAddr){
+  uint8_t value = 0xFF;
+  readRegisterChecked(RegAddr, &value);
+  return value;
+}
+
+bool BMA250::readRegisterChecked(uint8_t RegAddr, uint8_t* value){
+  if (value == nullptr || i2cMutex == nullptr ||
+      xSemaphoreTake(i2cMutex, portMAX_DELAY) != pdTRUE) return false;
   Wire.beginTransmission(BMA250_I2C_ADDR);
   Wire.write(RegAddr);
-  Wire.endTransmission(false);
-  Wire.requestFrom(BMA250_I2C_ADDR, 1);
-  if (Wire.available()) {
-    return Wire.read();
+  const uint8_t transmissionStatus = Wire.endTransmission();
+  const uint8_t received = Wire.requestFrom(
+      static_cast<uint8_t>(BMA250_I2C_ADDR), static_cast<uint8_t>(1));
+  const bool succeeded =
+      transmissionStatus == 0 && received == 1 && Wire.available();
+  if (succeeded) {
+    *value = Wire.read();
   }
-  return 0xFF;  // Return invalid value if read fails
+  xSemaphoreGive(i2cMutex);
+  return succeeded;
 }
 
 /**
@@ -160,10 +194,18 @@ uint8_t BMA250::readRegister(uint8_t RegAddr){
  * @param value Value to write.
  */
 void BMA250::writeRegister(uint8_t RegAddr, uint8_t value){
+  writeRegisterChecked(RegAddr, value);
+}
+
+bool BMA250::writeRegisterChecked(uint8_t RegAddr, uint8_t value){
+  if (i2cMutex == nullptr ||
+      xSemaphoreTake(i2cMutex, portMAX_DELAY) != pdTRUE) return false;
   Wire.beginTransmission(BMA250_I2C_ADDR);
   Wire.write(RegAddr);
   Wire.write(value);
-  Wire.endTransmission();
+  const bool succeeded = Wire.endTransmission() == 0;
+  xSemaphoreGive(i2cMutex);
+  return succeeded;
 }
 
 /**
@@ -176,6 +218,56 @@ void BMA250::setBandwidth(BMA250Bandwidth bw){
   writeRegister(BMA250_REG_BW,(uint8_t)bw);
 }
 
+bool BMA250::configure(uint8_t requestedRangeG, uint8_t bandwidthCode,
+                       uint8_t tapThreshold) {
+  uint8_t rangeCode = 0;
+  switch (requestedRangeG) {
+    case 2: rangeCode = RANGE_2G; break;
+    case 4: rangeCode = RANGE_4G; break;
+    case 8: rangeCode = RANGE_8G; break;
+    case 16: rangeCode = RANGE_16G; break;
+    default: return false;
+  }
+  if (bandwidthCode < BW_7_81HZ || bandwidthCode > BW_1000HZ ||
+      tapThreshold < 1 || tapThreshold > 31) {
+    return false;
+  }
+  if (!writeRegisterChecked(BMA250_REG_RANGE, rangeCode) ||
+      !writeRegisterChecked(BMA250_REG_BW, bandwidthCode) ||
+      !writeRegisterChecked(BMA250_REG_INT_9,
+                            static_cast<uint8_t>(
+                                BMA250_TAP_SAMPLE_SELECTION | tapThreshold))) {
+    return false;
+  }
+  rangeG = requestedRangeG;
+  return true;
+}
+
+bool BMA250::readDiagnostics(BMA250Diagnostics* diagnostics) {
+  if (diagnostics == nullptr) return false;
+
+  BMA250Diagnostics current = {};
+  uint8_t chipId = 0xFF;
+  uint8_t xLsb = 0, xMsb = 0, yLsb = 0, yMsb = 0, zLsb = 0, zMsb = 0;
+  const bool chipIdRead = readRegisterChecked(BMA250_REG_CHIP_ID, &chipId);
+  current.chipId = chipId;
+  const bool sampleRead =
+      readRegisterChecked(BMA250_REG_ACC_X_LSB, &xLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_X_MSB, &xMsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Y_LSB, &yLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Y_MSB, &yMsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Z_LSB, &zLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Z_MSB, &zMsb);
+  if (chipIdRead && isSupportedChipId(chipId) && sampleRead) {
+    current.xG = axisValueToG(decodeAxisValue(xMsb, xLsb), rangeG);
+    current.yG = axisValueToG(decodeAxisValue(yMsb, yLsb), rangeG);
+    current.zG = axisValueToG(decodeAxisValue(zMsb, zLsb), rangeG);
+    current.working = true;
+  }
+  *diagnostics = current;
+  return current.working;
+}
+
 /**
  * @brief Read a 10-bit signed value from the specified axis registers.
  * @param msbReg Register address for MSB.
@@ -185,11 +277,7 @@ void BMA250::setBandwidth(BMA250Bandwidth bw){
 int16_t BMA250::readAxis(uint8_t msbReg, uint8_t lsbReg) {
   uint8_t lsb = readRegister(lsbReg); // The LSB must always be read first to keep the integrity of data
   uint8_t msb = readRegister(msbReg);
-  // Combine MSB and LSB (10-bit value)
-  int16_t raw = ((int16_t)msb << 2) | (lsb >> 6);
-  // Convert to signed 10-bit
-  if (raw > 511) raw -= 1024;
-  return raw;
+  return decodeAxisValue(msb, lsb);
 }
 
 /**
@@ -198,9 +286,7 @@ int16_t BMA250::readAxis(uint8_t msbReg, uint8_t lsbReg) {
  */
 float BMA250::readXaxis(void){
   int16_t x = readAxis(0x03, 0x02); // X axis
-  // Convert raw to g-force (assuming ±2g range, 256 LSB/g)
-  float g = x / 256.0;
-  return g;
+  return axisValueToG(x, rangeG);
 }
 
 /**
@@ -209,9 +295,7 @@ float BMA250::readXaxis(void){
  */
 float BMA250::readYaxis(void){
   int16_t y = readAxis(0x05, 0x04); // Y axis
-  // Convert raw to g-force (assuming ±2g range, 256 LSB/g)
-  float g = y / 256.0;
-  return g;
+  return axisValueToG(y, rangeG);
 }
 
 /**
@@ -220,9 +304,7 @@ float BMA250::readYaxis(void){
  */
 float BMA250::readZaxis(void){
   int16_t z = readAxis(0x07, 0x06); // Z axis
-  // Convert raw to g-force (assuming ±2g range, 256 LSB/g)
-  float g = z / 256.0;
-  return g;
+  return axisValueToG(z, rangeG);
 }
 
 /**
@@ -257,14 +339,24 @@ void BMA250::attachDoubleTapToAction(TapFace face, void (*action)()){
 /**
  * @brief Initialize the BMA250 sensor, configure interrupts, and start the double tap task.
  */
-void BMA250::initialize(void) { 
+void BMA250::initialize(uint8_t requestedRangeG, uint8_t bandwidthCode,
+                        uint8_t tapThreshold,
+                        BMA250Diagnostics* startupDiagnostics) {
+  BMA250Diagnostics diagnostics = {};
+  if (i2cMutex == nullptr) i2cMutex = xSemaphoreCreateMutex();
+  if (i2cMutex == nullptr) {
+    Serial.println("BMA250 I2C mutex creation failed.");
+    if (startupDiagnostics != nullptr) *startupDiagnostics = diagnostics;
+    return;
+  }
   pinMode(BMA250_INT_PIN, INPUT); // BMA250 is configured at active high
   attachInterrupt(BMA250_INT_PIN, BMA250_INIT_EVENT, FALLING);
 
   // Initialize sensor
   Wire.begin(); // SDA = GPIO21, SCL = GPIO22 by default on ESP32
-  
+
   writeRegister(BMA250_REG_BGW_SOFTRESET, 0xB6); // Soft reset
+  delay(10);
   // Reading Chip ID:
   Serial.print("Chip ID: ");
   Serial.println(readRegister(BMA250_REG_CHIP_ID));
@@ -274,11 +366,8 @@ void BMA250::initialize(void) {
   Serial.print("Power Mode: ");
   Serial.println(readRegister(BMA250_REG_POWER_MODE));
 
-  // Set Range of the sensor
-  setRange(RANGE_2G);
-
-  // Set Bandwidth
-  setBandwidth(BW_125HZ);
+  const bool configurationApplied =
+      configure(requestedRangeG, bandwidthCode, tapThreshold);
 
   // Set INT latch reset timer
   writeRegister(BMA250_REG_INT_RST_LATCH,INT_MODE_1ms);
@@ -289,9 +378,6 @@ void BMA250::initialize(void) {
   // Set tap configuration
   writeRegister(BMA250_REG_INT_8,B10000110);
 
-  // Set tap thresholds
-  writeRegister(BMA250_REG_INT_9,B1000010);
-  
   // Configure INT1 output pin
   writeRegister(BMA250_REG_INT_OUT_CTRL,B00000001);
 
@@ -303,13 +389,34 @@ void BMA250::initialize(void) {
 
   // Map the interrupt to INT1
   writeRegister(BMA250_REG_INT_MAP_0, B00010000); // Mapped for double tap
-  
+
+  uint8_t chipId = 0xFF;
+  uint8_t xLsb = 0, xMsb = 0, yLsb = 0, yMsb = 0, zLsb = 0, zMsb = 0;
+  const bool chipIdRead = readRegisterChecked(BMA250_REG_CHIP_ID, &chipId);
+  diagnostics.chipId = chipId;
+  const bool sampleRead =
+      readRegisterChecked(BMA250_REG_ACC_X_LSB, &xLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_X_MSB, &xMsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Y_LSB, &yLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Y_MSB, &yMsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Z_LSB, &zLsb) &&
+      readRegisterChecked(BMA250_REG_ACC_Z_MSB, &zMsb);
+  if (configurationApplied && chipIdRead && isSupportedChipId(chipId) &&
+      sampleRead) {
+    diagnostics.xG = axisValueToG(decodeAxisValue(xMsb, xLsb),
+                                  requestedRangeG);
+    diagnostics.yG = axisValueToG(decodeAxisValue(yMsb, yLsb),
+                                  requestedRangeG);
+    diagnostics.zG = axisValueToG(decodeAxisValue(zMsb, zLsb),
+                                  requestedRangeG);
+    diagnostics.working = true;
+  }
+  if (startupDiagnostics != nullptr) *startupDiagnostics = diagnostics;
+
   // Gesture callbacks may hold nested action and Act collections on this stack.
   xTaskCreate(DoubleTapTask, "Double Tap Task", 8192, this, 1, NULL);
 }
   
-
-
 /**
  * @brief Get the angle in degrees between the X and Y axes.
  * @return Angle in degrees.

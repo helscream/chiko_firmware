@@ -10,129 +10,181 @@ follows the device's light or dark appearance setting.
 The public landing page is at `/`; use **Open dashboard** to sign in and
 manage a robot at `/dashboard`.
 
-### Robot shop and order management
+### Shared page-header and status design rule
 
-`/buy-robot` is a standalone storefront, separate from the robot dashboard. It
-lists products from Realtime Database and accepts orders after a buyer signs
-in or creates a shop account. `/shop-admin` is also standalone and lets the
-shop owner create or edit products, publish or hide them, maintain stock
-counts, and monitor order requests live while the portal is open. Buyers can
-read public product listings and only their own order records; shop
-administrators can manage inventory and review all orders. The owner link is
-shown in the storefront only after the signed-in account's `shopAdmin` claim
-is verified, and the admin interface stays hidden without that claim. The
-existing `/store` remains the community library for sharing Faces, Actions,
-and Acts inside the robot dashboard.
+Every web page keeps the Chikobot identity row consistent: the same brand mark,
+title, and `.chiko-account-actions` user-menu control. Only the contextual
+navigation beneath that row changes to match the current page (for example,
+landing-page sections, shop tools, or dashboard modules). Reuse the
+`.chiko-account-heading` and `.chiko-account-actions` structure and shared
+styles in `public/site.css`; standalone pages use `public/site-account-menu.js`,
+while dashboard pages get the same identity row from `public/cloud.js`.
+Keep role-specific destinations distinct: shop administration links to
+`/shop-admin.html` and super-user administration links to `/super-admin.html`.
+Menu visibility is a convenience only; Firebase Database rules remain the
+authorization boundary.
+
+Contextual navigation and its status message share the `.chiko-dashboard-strip`
+presentation. Use the `.chiko-account-heading` directly as the page header; do
+not add a full-width portal wrapper around it. For dashboard-style navigation,
+use this shared structure:
+
+```html
+<div class="chiko-dashboard-strip">
+  <div class="chiko-dashboard-content">
+    <nav class="chiko-nav" aria-label="Page navigation">
+      <a href="/example" data-page="example">
+        <span data-ui-icon="settings"></span>
+        <span class="chiko-nav-label">Example</span>
+      </a>
+    </nav>
+  </div>
+  <span id="chiko-status-message" class="chiko-status-message" role="status"></span>
+</div>
+```
+
+Load `public/icons.js` before `public/site-navigation.js`. Static `.chiko-nav`
+elements are initialized automatically. For a navigation element created
+dynamically, call `window.ChikoNavigation.bind(nav)` to mark the link matching
+the current URL, or pass `{activePage: "example"}` when the route has an alias.
+The shared `.chiko-nav` rules in `public/site.css` provide the dashboard's link
+spacing, icon sizing, active state, and responsive icon-only layout. Keep each
+page's own contextual links; do not create portal-specific navigation styling.
+
+Load `public/site-layout.js` and `public/site-status.js` before the page
+controller. `site-navigation.js` initializes static navigation, and
+`cloud.js` binds its dynamically created dashboard navigation. `cloud.js`
+creates the dashboard shell, while `site-account-menu.js` handles the
+standalone account menu and layout binding. The layout helper observes strip
+and account-heading size changes, maintains `--chiko-strip-height` and
+`--chiko-sync-indicator-top`, and applies the shared docking state while
+scrolling and resizing. Controllers that hide or reveal the dashboard shell
+must call `window.ChikoLayout.refresh()`. Keep responsive fitting, docking
+transitions, and reduced-motion behavior in `public/site.css`; do not add
+page-specific resize, scroll, or docking implementations.
+
+Controllers should publish status through their existing `role="status"`
+elements and let `window.ChikoStatus.observe()` mirror and animate those
+messages; do not implement page-specific pulse observers. This shared header,
+layout, and status behavior is a website-wide design rule.
+
+### Shared page component library
+
+Use the reusable page components in `public/site.css` for the storefront,
+community store, and administration pages. Start content with `.chiko-page`
+and `.chiko-page-hero`; use `.chiko-panel`, `.chiko-stat-grid`,
+`.chiko-toolbar`/`.chiko-control`, `.chiko-form`, `.chiko-button`,
+`.chiko-list`/`.chiko-list-card`, `.chiko-badge`, `.chiko-feedback`,
+`.chiko-empty`, and `.chiko-note` for repeated interface patterns. Use
+`.visually-hidden` for labels that should remain available to assistive
+technology without taking up visual space.
+
+These components use the site's shared light/dark theme tokens and responsive
+control sizing. Keep page-specific CSS limited to unique content layout and
+small visual details; do not duplicate shared panel, form, card, badge, or
+status styling in page-level style blocks.
+
+### Robot storefront and administration
+
+`/buy-robot` is a read-only catalog separate from the robot dashboard. It
+is publicly available without signing in while the catalog is enabled and
+maintenance mode is off; storefront orders are currently unavailable.
+`/shop-admin` and `/super-admin` also require an existing dashboard sign-in and
+do not provide standalone sign-in or account-creation forms. Shop
+administrators can manage product listings, inventory, and
+previously submitted order requests. `/shop-admin` provides searchable
+inventory, low-stock thresholds, transactional stock adjustments, and
+storefront availability controls.
+`/super-admin` is a separate portal for user/robot status and access management.
+Super-users can grant shop-admin access or super-user access to other accounts.
+Authorized users also see role-specific portal links in the landing-page and
+dashboard account menus.
+The existing `/store` remains the community library for sharing Faces,
+Actions, and Acts inside the robot dashboard.
+
+Place public product media in `WebServer/public/assets/products`. Supported
+image types are AVIF, GIF, JPEG, PNG, SVG, and WebP; supported video types are
+MP4, OGG/OGV, and WebM. After adding or removing files, run
+`node WebServer/generate-product-media-index.js` from the repository root and
+deploy Hosting. The `Publish product media library` GitHub Actions workflow
+does these steps automatically when media changes are pushed to `main`; the
+shop-admin **Refresh media list** button reloads the published index after that
+workflow completes. The generated index makes every supported file selectable
+in the shop-admin product form; selected images and videos are previewed there
+and shown on the public catalog. This folder is public, so do not store private
+media in it.
+
+To enable automatic publishing, add a repository Actions secret named
+`FIREBASE_SERVICE_ACCOUNT_CHIKO_SERVER` containing a service-account JSON key
+with Firebase Hosting deployment permissions. Keep the key only in GitHub
+Actions secrets; never add it to the repository or browser code. The workflow
+needs permission to push the generated media index commit to `main`.
+
+The shop controls store two Boolean settings at
+`/robotShop/storeSettings/catalogEnabled` and
+`/robotShop/storeSettings/maintenanceMode`. A missing settings record keeps the
+catalog open for existing deployments. The catalog is public when
+**Show storefront catalog** is enabled; disabling it hides the catalog from
+everyone. Enabling **Maintenance mode** shows a maintenance notice and takes
+priority over catalog visibility. Shop admins retain product and inventory
+access in either state. Database rules also block public catalog reads and
+customer order creation while the storefront is closed.
+
+Shop-admin product prices are entered and stored in SEK (öre in `priceCents`).
+The public catalog detects a visitor's currency using the IP-based
+`ipapi.co/currency/` endpoint and converts prices with the latest daily SEK
+rates from ExchangeRate-API, rounding to a whole currency unit. The visitor's
+IP address is sent to the country lookup service; the detected currency is
+cached in that browser for six hours and rates until the provider's next update.
+The catalog links to the rate provider as required by its free API terms.
+Localized prices are display estimates only; the storefront does not accept
+orders or payments. If lookup or rates fail, the catalog clearly reports the
+issue and uses SEK when it can. Existing EUR, USD, and GBP products remain
+readable; editing one converts its price to SEK using the current rate, and
+saving migrates it.
 
 #### Initial setup
 
-1. In Firebase Console for the `chiko-server` project, enable **Email/Password**
-   under Authentication sign-in providers. `/buy-robot` and `/shop-admin` have
-   standalone sign-in and account-creation forms; shop customers do not need a
-   linked robot or dashboard account.
-2. Open `/buy-robot` and create an account using the shop owner's email. This
-   creates the Firebase Authentication user. Creating an account does **not**
-   grant shop-admin access.
-3. Grant only the owner's account the `shopAdmin: true` custom claim from a
-   trusted environment where the Firebase Admin SDK is initialized. Follow
-   **Assigning the owner claim from Windows PowerShell** below.
-
-   **This cannot be granted by writing a value to Realtime Database.** The
-   shop checks `auth.token.shopAdmin` in the Firebase Authentication ID token;
-   a database field such as `/users/{uid}/shopAdmin` does not modify that token.
-   Do not loosen the database rules to trust a user-writable role field.
-
-4. Never put Admin SDK credentials or payment-provider secret keys in Hosting
-   or browser code. The owner can sign in at `/buy-robot`; the **Shop admin**
-   link appears after the claim is verified. If the claim was just assigned,
-   sign out and back in or reload to refresh the auth token.
-5. Regenerate and deploy the Realtime Database rules and Hosting pages from the
+1. Enable the sign-in provider(s) used by your dashboard accounts in Firebase
+   Authentication for the `chiko-server` project. The shop portals reuse the
+   dashboard's authenticated session.
+2. Sign in at `/dashboard` with the account that will bootstrap administration.
+   In Firebase Console, set `/users/{uid}/superUser` to Boolean `true` for that
+   account. This is the one-time trusted bootstrap; after deployment, only
+   existing super-users can grant or revoke shop and super-user access to
+   other accounts from `/super-admin`. A user cannot change their own roles.
+3. Regenerate and deploy the Realtime Database rules and Hosting pages from the
    repository root:
 
    ```text
    node WebServer/generate-database-rules.js
+   node WebServer/generate-product-media-index.js
    firebase deploy --only hosting,database --project chiko-server --config WebServer/firebase.json
    ```
 
-6. Open `/shop-admin`, add product name, description, price, currency and
-   inventory, then leave **Show in the public catalog** checked and save. Hide
-   sold-out or unavailable products by editing them and unchecking that option.
-   Customers create their own shop accounts, submit requests at `/buy-robot`,
-   and the owner reviews those requests in the live admin inbox.
+4. Open `/shop-admin`, add product name, description, SEK price, inventory,
+   and a low-stock threshold, then leave **Show in the storefront
+   catalog** checked and save. Use **Storefront controls** to hide the catalog
+   temporarily or enable maintenance without changing product listings. Use
+   inventory search/filters and stock adjustments to maintain stock. Hide
+   individual sold-out or unavailable products by editing them and unchecking
+   that option.
+   The storefront currently does not accept orders. Existing order records
+   remain visible in the admin inbox. Signed-in accounts are added to the
+   directory when they visit the web app; user presence is based on active
+   authenticated browser connections, while robot presence uses the firmware's
+   recent `state/lastSeen` heartbeat.
 
-#### Assigning the owner claim from Windows PowerShell
+Never put Admin SDK credentials or payment-provider secret keys in Hosting or
+browser code. Existing Firebase Authentication `shopAdmin` custom claims
+continue to grant shop access, but new access can be managed by super-users in
+Realtime Database.
 
-The following uses Google Application Default Credentials so no service-account
-key needs to be copied into the repository:
-
-1. Install the Google Cloud CLI and ensure the Google account you will use has
-   **Firebase Authentication Admin** (`roles/firebaseauth.admin`) on the
-   `chiko-server` project.
-2. In PowerShell, authenticate that account and prepare a temporary directory
-   outside the repository:
-
-   ```powershell
-   gcloud auth application-default login
-   gcloud config set project chiko-server
-   $work = Join-Path $env:TEMP "chiko-shop-admin"
-   New-Item -ItemType Directory -Force -Path $work | Out-Null
-   Set-Location $work
-   npm init -y
-   npm install firebase-admin
-   ```
-
-3. Create `grant-shop-admin.cjs` in that temporary directory with this content:
-
-   ```js
-   const {applicationDefault, initializeApp} = require("firebase-admin/app");
-   const {getAuth} = require("firebase-admin/auth");
-
-   initializeApp({
-     credential: applicationDefault(),
-     projectId: "chiko-server",
-   });
-
-   async function main() {
-     const email = process.argv[2];
-     if (!email) throw new Error("Pass the owner's sign-in email.");
-     const auth = getAuth();
-     const user = await auth.getUserByEmail(email);
-     await auth.setCustomUserClaims(user.uid, {
-       ...(user.customClaims || {}),
-       shopAdmin: true,
-     });
-     console.log(`Granted shopAdmin to ${user.email} (${user.uid}).`);
-   }
-
-   main().catch((error) => {
-     console.error(error);
-     process.exitCode = 1;
-   });
-   ```
-
-4. Run it with the exact email used to create the owner account:
-
-   ```powershell
-   node .\grant-shop-admin.cjs owner@example.com
-   ```
-
-5. Sign out and back in at `/buy-robot`. The **Shop admin** link should appear.
-   This claim is stored in Firebase Authentication, not Realtime Database;
-   adding `/users/{uid}/shopAdmin` in RTDB will not grant access.
-
-Keep the script and dependencies outside the repository, and never put service
-account keys or Admin SDK credentials in browser code. The Google CLI login is
-used by the Admin SDK through Application Default Credentials.
-
-This first version collects **unpaid order requests**, not card payments.
-Inventory is checked when a request is submitted but is not reserved or
-decremented automatically; confirm stock and adjust it in the portal when
-processing an order. Stripe Checkout or PayPal Checkout can be added through
-a trusted Firebase Cloud Function or Cloud Run service that creates checkout
-sessions, verifies provider webhooks, reserves stock transactionally, and
-sends email/SMS order alerts. For a small pilot, send a Stripe Payment Link
-or PayPal invoice manually after confirming availability. Do not mark an order
-paid until payment is confirmed with the provider.
+The storefront is currently catalog-only: it does not collect order requests or
+payments. A future checkout flow can be added through a trusted Firebase Cloud
+Function or Cloud Run service that creates checkout sessions, verifies provider
+webhooks, reserves stock transactionally, and sends email/SMS order alerts.
+Never mark an order paid until payment is confirmed with the provider.
 
 The dashboard opens the Playground; its shared navigation and live robot status
 remain available on every dashboard page. Joint calibration is under Settings.
@@ -898,6 +950,12 @@ Firebase SDK from Firebase Hosting.
   robot can be claimed
 - `/users/{userUid}/robotIds/{robotId}`: that user's robot list; accepted
   invitation entries contain the code and are checked against the live mapping
+- `/users/{userUid}/directory`: authenticated account email for the super-user
+  directory
+- `/users/{userUid}/webPresence/{connectionId}`: active authenticated web
+  sessions; disconnected entries are removed automatically
+- `/users/{userUid}/shopAdmin` and `/users/{userUid}/superUser`: role flags
+  writable only by a different super-user
 - `/users/{userUid}/profile`: private screen name and validated avatar options,
   readable and writable only by that account
 - `/robots/{robotId}/config`: saved actions, Acts, settings, and Playground

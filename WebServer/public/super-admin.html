@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/svg+xml" href="/assets/brand.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101e29" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="description" content="Manage Chikobot accounts, shop access and robot status.">
+  <title>Super-user portal | Chikobot</title>
+  <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    .super-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+    .super-stats{margin:0 0 18px}
+    .super-panel-description{min-height:2.8em}
+    .super-filter{margin:14px 0}
+    .super-filter .chiko-control{flex:1 1 160px}
+    .super-list{max-height:68vh;overflow:auto;padding-right:3px}
+    .super-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+    .super-card p{font-size:.88rem}
+    .super-controls{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px}
+    .super-controls label{display:flex;align-items:center;gap:9px;color:var(--text);font-size:.88rem;font-weight:700}
+    .super-controls input{accent-color:var(--primary)}
+    .super-controls input:disabled{opacity:.55}
+    @media(max-width:850px){.super-grid{grid-template-columns:1fr}}
+    @media(max-width:460px){.super-list{max-height:none}.super-stats{margin-bottom:14px}}
+  </style>
+</head>
+<body>
+  <header class="chiko-account-heading">
+    <a class="chiko-brand" href="/" aria-label="Chikobot home">
+      <img class="chiko-brand-icon" src="/assets/brand.svg" alt="">
+      <img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt="">
+    </a>
+    <div class="chiko-account-tools">
+      <p id="super-access-status" class="chiko-heading-status" role="status" aria-live="polite">Checking super-user access…</p>
+      <div id="chiko-account-actions" class="chiko-account-actions" hidden>
+        <div id="chiko-user-menu-wrap" class="chiko-user-menu-wrap">
+          <button id="chiko-user-menu-button" type="button" aria-label="User menu"
+            aria-haspopup="menu" aria-controls="chiko-user-menu" aria-expanded="false">
+            <span id="chiko-user-avatar" class="chiko-user-avatar" aria-hidden="true"></span>
+          </button>
+          <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
+            <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
+            <a href="/dashboard" role="menuitem">Open dashboard</a>
+            <a href="/profile" role="menuitem">Modify profile</a>
+            <a id="chiko-shop-admin-link" href="/shop-admin.html" role="menuitem" hidden>Shop admin portal</a>
+            <a id="chiko-superuser-link" href="/super-admin.html" role="menuitem" hidden>Super-user portal</a>
+            <p id="chiko-portal-status" class="chiko-portal-status" role="status" aria-live="polite"></p>
+            <button id="chiko-sign-out" type="button" role="menuitem">Log out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div class="chiko-dashboard-strip">
+    <div class="chiko-dashboard-content">
+      <nav class="chiko-nav" aria-label="Portal navigation">
+        <a href="/" data-page="home"><span data-ui-icon="home"></span><span class="chiko-nav-label">Home</span></a>
+        <a href="/buy-robot" data-page="buy-robot"><span data-ui-icon="layers"></span><span class="chiko-nav-label">Storefront</span></a>
+        <a href="/shop-admin.html" data-page="shop-admin"><span data-ui-icon="settings"></span><span class="chiko-nav-label">Shop admin</span></a>
+        <a href="/dashboard" data-page="dashboard"><span data-ui-icon="play"></span><span class="chiko-nav-label">Dashboard</span></a>
+        <a href="/super-admin.html" data-page="super-admin"><span data-ui-icon="users"></span><span class="chiko-nav-label">Super-user portal</span></a>
+      </nav>
+    </div>
+    <span id="chiko-status-message" class="chiko-status-message" role="status" aria-live="polite"></span>
+  </div>
+  <main class="chiko-page super-admin">
+    <header class="chiko-page-hero">
+      <div>
+        <p class="chiko-page-kicker"><span data-ui-icon="users"></span>ACCOUNT &amp; ROBOT OVERVIEW</p>
+        <h1 class="chiko-page-title">Super-user portal</h1>
+        <p class="chiko-page-lede">See who is online, check robot links, and manage shop and super-user access in one place.</p>
+      </div>
+      <span class="chiko-page-hero-aside"><span data-ui-icon="users"></span>Access control</span>
+    </header>
+    <section id="super-workspace" hidden>
+      <div class="super-stats chiko-stat-grid" aria-label="Account and robot overview">
+        <div class="chiko-stat-card"><span class="chiko-stat-label">Total users</span><strong class="chiko-stat-value" id="user-count">—</strong></div>
+        <div class="chiko-stat-card"><span class="chiko-stat-label">Users online</span><strong class="chiko-stat-value" id="online-user-count">—</strong></div>
+        <div class="chiko-stat-card"><span class="chiko-stat-label">Super-users</span><strong class="chiko-stat-value" id="superuser-count">—</strong></div>
+        <div class="chiko-stat-card"><span class="chiko-stat-label">Robots online</span><strong class="chiko-stat-value" id="online-robot-count">—</strong></div>
+      </div>
+      <div class="super-grid">
+        <section class="chiko-panel super-panel" aria-labelledby="users-heading">
+          <div class="chiko-panel-heading">
+            <div>
+              <h2 id="users-heading" class="chiko-panel-title">Users and access</h2>
+              <p class="chiko-panel-description super-panel-description">Grant shop tools to trusted helpers or promote another super-user. Your own access is protected.</p>
+            </div>
+          </div>
+          <div class="super-filter chiko-toolbar">
+            <label class="visually-hidden" for="user-search">Search users</label>
+            <input id="user-search" class="chiko-control" type="search" placeholder="Search name, email or ID">
+            <label class="visually-hidden" for="user-filter">Filter users</label>
+            <select id="user-filter" class="chiko-control">
+              <option value="all">All users</option>
+              <option value="online">Online</option>
+              <option value="shop">Shop admins</option>
+              <option value="super">Super-users</option>
+              <option value="regular">No admin access</option>
+            </select>
+          </div>
+          <p id="users-status" class="super-status chiko-feedback" role="status" aria-live="polite"></p>
+          <div id="super-users-list" class="super-list chiko-list" aria-live="polite"></div>
+        </section>
+        <section class="chiko-panel super-panel" aria-labelledby="robots-heading">
+          <div class="chiko-panel-heading">
+            <div>
+              <h2 id="robots-heading" class="chiko-panel-title">Robots</h2>
+              <p class="chiko-panel-description super-panel-description">A robot shows online when its last heartbeat arrived within 45 seconds.</p>
+            </div>
+          </div>
+          <div class="super-filter chiko-toolbar">
+            <label class="visually-hidden" for="robot-search">Search robots</label>
+            <input id="robot-search" class="chiko-control" type="search" placeholder="Search robot name, ID or account">
+            <label class="visually-hidden" for="robot-filter">Filter robots</label>
+            <select id="robot-filter" class="chiko-control">
+              <option value="all">All robots</option>
+              <option value="online">Online</option>
+              <option value="offline">Offline</option>
+              <option value="unlinked">Unlinked</option>
+            </select>
+          </div>
+          <p id="robots-status" class="super-status chiko-feedback" role="status" aria-live="polite"></p>
+          <div id="super-robots-list" class="super-list chiko-list" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/icons.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/site-navigation.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
+  <script src="/site-account-menu.js"></script>
+  <script src="/super-admin.js"></script>
+</body>
+</html>

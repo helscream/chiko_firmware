@@ -9,16 +9,38 @@
   <meta name="description" content="Explore programming, motion and creative problem-solving with Chikobot.">
   <title>Chikobot | Big ideas, little robot</title>
   <link rel="stylesheet" href="/brand.css">
+  <link rel="stylesheet" href="/site.css">
   <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
-    <nav class="nav shell" aria-label="Main navigation">
+    <div class="chiko-account-heading">
       <a class="chiko-brand" href="/" aria-label="Chikobot home">
         <img class="chiko-brand-icon" src="/assets/brand.svg" alt="">
         <img class="chiko-brand-title" src="/assets/chikobot-title.svg" alt="">
       </a>
+      <div id="chiko-account-actions" class="chiko-account-actions" hidden>
+        <div id="chiko-user-menu-wrap" class="chiko-user-menu-wrap">
+          <button id="chiko-user-menu-button" type="button" aria-label="User menu"
+            aria-haspopup="menu" aria-controls="chiko-user-menu" aria-expanded="false">
+            <span id="chiko-user-avatar" class="chiko-user-avatar" aria-hidden="true"></span>
+          </button>
+          <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
+            <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
+            <a href="/dashboard" role="menuitem">Open dashboard</a>
+            <a href="/profile" role="menuitem">Modify profile</a>
+            <a id="chiko-shop-admin-link" href="/shop-admin.html" role="menuitem" hidden>Shop admin portal</a>
+            <a id="chiko-superuser-link" href="/super-admin.html" role="menuitem" hidden>Super-user portal</a>
+            <p id="chiko-portal-status" class="chiko-portal-status" role="status" aria-live="polite"></p>
+            <button id="chiko-sign-out" type="button" role="menuitem">Log out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div class="chiko-dashboard-strip chiko-site-nav-strip">
+    <nav class="nav shell landing-context-nav" aria-label="Main navigation">
       <div class="nav-links">
         <a href="#discover">Discover</a>
         <a href="#how-it-works">Create</a>
@@ -27,7 +49,8 @@
       </div>
       <a class="button button-dark nav-cta" href="/dashboard">Open dashboard <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/north-east.svg#icon"></use></svg></a>
     </nav>
-  </header>
+    <span id="chiko-status-message" class="chiko-status-message" role="status" aria-live="polite"></span>
+  </div>
 
   <main id="main">
     <section class="hero shell" aria-labelledby="hero-title">
@@ -166,5 +189,14 @@
     <a href="/buy-robot">Buy a robot</a>
     <a href="/dashboard">Dashboard <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons/north-east.svg#icon"></use></svg></a>
   </footer>
+  <script src="/__/firebase/13.4.0/firebase-app-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-auth-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-database-compat.js"></script>
+  <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
+  <script src="/firebase-config.js"></script>
+  <script src="/avatar.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
+  <script src="/site-account-menu.js"></script>
 </body>
 </html>

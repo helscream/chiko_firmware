@@ -233,15 +233,30 @@ const publicStoreRules = {
   }},
   items: storeItems,
 };
-const shopAdmin = "(auth != null && auth.token.shopAdmin === true)";
+const superUser = "(auth != null && root.child('users').child(auth.uid).child('superUser').val() === true)";
+const shopAdmin = `(auth != null && (auth.token.shopAdmin === true || root.child('users').child(auth.uid).child('shopAdmin').val() === true || ${superUser}))`;
+const storeSettingsRoot = "root.child('robotShop').child('storeSettings')";
+const storefrontOpen = `(${storeSettingsRoot}.child('catalogEnabled').val() !== false && ${storeSettingsRoot}.child('maintenanceMode').val() !== true)`;
+const storeSettings = {
+  ".read": true,
+  ".write": shopAdmin,
+  ".validate": "newData.hasChildren(['catalogEnabled','maintenanceMode']) && newData.child('catalogEnabled').isBoolean() && newData.child('maintenanceMode').isBoolean()",
+  catalogEnabled: {".validate": "newData.isBoolean()"},
+  maintenanceMode: {".validate": "newData.isBoolean()"},
+  "$other": {".validate": "false"},
+};
 const shopProductFields = ["name", "summary", "description", "priceCents",
   "currency", "stock", "active", "createdAt", "updatedAt"];
+const shopProductOptionalFields = ["reorderPoint", "image", "video"];
 const shopProducts = {
-  ".read": true,
+  ".read": `(${shopAdmin} || ${storefrontOpen})`,
   "$productId": {
     ".write": shopAdmin,
-    ".validate": `$productId.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.hasChildren([${shopProductFields.map((field) => `'${field}'`).join(",")}]) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('summary').isString() && newData.child('summary').val().length > 0 && newData.child('summary').val().length <= 180 && newData.child('description').isString() && newData.child('description').val().length > 0 && newData.child('description').val().length <= 3000 && ${number("priceCents", 1, 100000000)} && (newData.child('currency').val() === 'EUR' || newData.child('currency').val() === 'USD' || newData.child('currency').val() === 'GBP') && ${number("stock", 0, 9999)} && newData.child('active').isBoolean() && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() > 0`,
-    "$field": {".validate": shopProductFields.map((field) => `$field === '${field}'`).join(" || ")},
+    ".validate": `$productId.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.hasChildren([${shopProductFields.map((field) => `'${field}'`).join(",")}]) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 80 && newData.child('summary').isString() && newData.child('summary').val().length > 0 && newData.child('summary').val().length <= 180 && newData.child('description').isString() && newData.child('description').val().length > 0 && newData.child('description').val().length <= 3000 && ${number("priceCents", 1, 100000000)} && (newData.child('currency').val() === 'SEK' || newData.child('currency').val() === 'EUR' || newData.child('currency').val() === 'USD' || newData.child('currency').val() === 'GBP') && ${number("stock", 0, 9999)} && (!newData.child('reorderPoint').exists() || ${number("reorderPoint", 0, 9999)}) && newData.child('active').isBoolean() && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() > 0`,
+    image: {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1024"},
+    video: {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 1024"},
+    "$field": {".validate": [...shopProductFields, ...shopProductOptionalFields]
+      .map((field) => `$field === '${field}'`).join(" || ")},
   },
 };
 const shopOrderImmutableFields = ["customerName", "customerEmail",
@@ -250,7 +265,7 @@ const shopOrderImmutableFields = ["customerName", "customerEmail",
   `newData.child('${field}').val() === data.child('${field}').val()`).join(" && ");
 const shopProductForOrder =
   "root.child('robotShop').child('products').child(newData.child('productId').val())";
-const shopOrderCustomerCreate = `auth != null && auth.uid === $uid && !data.exists() && newData.exists() && auth.token.email === newData.child('customerEmail').val() && newData.child('status').val() === 'new' && newData.child('paymentStatus').val() === 'unpaid' && ${shopProductForOrder}.exists() && ${shopProductForOrder}.child('active').val() === true && ${shopProductForOrder}.child('name').val() === newData.child('productName').val() && ${shopProductForOrder}.child('currency').val() === newData.child('currency').val() && ${shopProductForOrder}.child('priceCents').val() === newData.child('unitPriceCents').val() && ${shopProductForOrder}.child('stock').val() >= newData.child('quantity').val()`;
+const shopOrderCustomerCreate = `auth != null && auth.uid === $uid && ${storefrontOpen} && !data.exists() && newData.exists() && auth.token.email === newData.child('customerEmail').val() && newData.child('status').val() === 'new' && newData.child('paymentStatus').val() === 'unpaid' && ${shopProductForOrder}.exists() && ${shopProductForOrder}.child('active').val() === true && ${shopProductForOrder}.child('name').val() === newData.child('productName').val() && ${shopProductForOrder}.child('currency').val() === newData.child('currency').val() && ${shopProductForOrder}.child('priceCents').val() === newData.child('unitPriceCents').val() && ${shopProductForOrder}.child('stock').val() >= newData.child('quantity').val()`;
 const shopOrderAdminUpdate = `${shopAdmin} && data.exists() && newData.exists() && ${shopOrderImmutableFields}`;
 const shopOrders = {
   ".read": shopAdmin,
@@ -258,7 +273,7 @@ const shopOrders = {
     ".read": `auth != null && (auth.uid === $uid || ${shopAdmin})`,
     "$orderId": {
       ".write": `(${shopOrderCustomerCreate}) || (${shopOrderAdminUpdate})`,
-      ".validate": `$orderId.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.hasChildren(['customerName','customerEmail','shippingAddress','productId','productName','currency','quantity','unitPriceCents','totalCents','status','paymentStatus','createdAt']) && newData.child('customerName').isString() && newData.child('customerName').val().length > 0 && newData.child('customerName').val().length <= 80 && newData.child('customerEmail').isString() && newData.child('customerEmail').val().length >= 3 && newData.child('customerEmail').val().length <= 254 && newData.child('shippingAddress').isString() && newData.child('shippingAddress').val().length > 0 && newData.child('shippingAddress').val().length <= 500 && newData.child('productId').isString() && newData.child('productName').isString() && newData.child('productName').val().length > 0 && newData.child('productName').val().length <= 80 && (newData.child('currency').val() === 'EUR' || newData.child('currency').val() === 'USD' || newData.child('currency').val() === 'GBP') && ${number("quantity", 1, 10)} && ${number("unitPriceCents", 1, 100000000)} && ${number("totalCents", 1, 1000000000)} && newData.child('totalCents').val() === newData.child('quantity').val() * newData.child('unitPriceCents').val() && (newData.child('status').val() === 'new' || newData.child('status').val() === 'processing' || newData.child('status').val() === 'shipped' || newData.child('status').val() === 'cancelled') && (newData.child('paymentStatus').val() === 'unpaid' || newData.child('paymentStatus').val() === 'paid' || newData.child('paymentStatus').val() === 'refunded') && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0`,
+      ".validate": `$orderId.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.hasChildren(['customerName','customerEmail','shippingAddress','productId','productName','currency','quantity','unitPriceCents','totalCents','status','paymentStatus','createdAt']) && newData.child('customerName').isString() && newData.child('customerName').val().length > 0 && newData.child('customerName').val().length <= 80 && newData.child('customerEmail').isString() && newData.child('customerEmail').val().length >= 3 && newData.child('customerEmail').val().length <= 254 && newData.child('shippingAddress').isString() && newData.child('shippingAddress').val().length > 0 && newData.child('shippingAddress').val().length <= 500 && newData.child('productId').isString() && newData.child('productName').isString() && newData.child('productName').val().length > 0 && newData.child('productName').val().length <= 80 && (newData.child('currency').val() === 'SEK' || newData.child('currency').val() === 'EUR' || newData.child('currency').val() === 'USD' || newData.child('currency').val() === 'GBP') && ${number("quantity", 1, 10)} && ${number("unitPriceCents", 1, 100000000)} && ${number("totalCents", 1, 1000000000)} && newData.child('totalCents').val() === newData.child('quantity').val() * newData.child('unitPriceCents').val() && (newData.child('status').val() === 'new' || newData.child('status').val() === 'processing' || newData.child('status').val() === 'shipped' || newData.child('status').val() === 'cancelled') && (newData.child('paymentStatus').val() === 'unpaid' || newData.child('paymentStatus').val() === 'paid' || newData.child('paymentStatus').val() === 'refunded') && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0`,
       "$field": {".validate": ["customerName", "customerEmail", "shippingAddress",
         "productId", "productName", "currency", "quantity", "unitPriceCents", "totalCents",
         "status", "paymentStatus", "createdAt"].map((field) => `$field === '${field}'`).join(" || ")},
@@ -296,17 +311,42 @@ const profile = {
 const rules = {rules: {
   ".read": false, ".write": false,
   publicStore: publicStoreRules,
-  robotShop: {products: shopProducts, orders: shopOrders},
-  users: {"$uid": {
-    profile,
-    robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}},
-  }},
+  robotShop: {storeSettings, products: shopProducts, orders: shopOrders},
+  users: {
+    ".read": superUser,
+    "$uid": {
+      ".read": "auth != null && auth.uid === $uid",
+      profile,
+      directory: {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['email']) && newData.child('email').val() === auth.token.email",
+        email: {".validate": "newData.isString() && newData.val() === auth.token.email"},
+        "$other": {".validate": "false"},
+      },
+      webPresence: {
+        ".read": `auth != null && (auth.uid === $uid || ${superUser})`,
+        "$connectionId": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "$connectionId.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.isNumber() && newData.val() > 0",
+        },
+      },
+      superUser: {
+        ".write": `${superUser} && $uid !== auth.uid`,
+        ".validate": "newData.isBoolean()",
+      },
+      shopAdmin: {
+        ".write": `${superUser} && $uid !== auth.uid`,
+        ".validate": "newData.isBoolean()",
+      },
+      robotIds: {".read": "auth != null && auth.uid === $uid", "$robotId": {".write": canIndex}},
+    },
+  },
   invitationsByCode: {"$code": {
     ".read": "auth != null",
     ".write": codeWrite,
     ".validate": "newData.hasChildren(['robotId','role','createdAt','expiresAt','createdBy']) && newData.child('robotId').isString() && newData.child('role').isString() && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'member') && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now && newData.child('createdBy').val() === auth.uid",
   }},
-  robots: {"$robotId": {
+  robots: {".read": superUser, "$robotId": {
     ownerUid: {".read": `auth != null && (!data.exists() || ${read})`, ".write": `auth != null && !data.exists() && auth.token.firebase.sign_in_provider !== 'anonymous' && ${robot}.child('deviceUid').val() === $robotId && newData.val() === auth.uid`},
     deviceUid: {".read": read, ".write": `${device} && newData.val() === $robotId`},
     inviteCodes: {".read": admin, "$code": {

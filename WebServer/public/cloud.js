@@ -14,6 +14,9 @@
     statusLedEnabled: true,
     statusLedBrightnessPercent: 70,
     statusLedActivityEnabled: true,
+    accelerometerRangeG: 2,
+    accelerometerBandwidthCode: 12,
+    accelerometerTapThreshold: 2,
   };
   const defaultButtons = [
     { label: "Happy", type: 2, actionName: "", actName: "", eyeTarget: 5 },
@@ -129,6 +132,9 @@
         <div id="chiko-user-menu" role="menu" aria-label="User menu" hidden>
           <span id="chiko-user-menu-name" class="chiko-user-menu-name">User</span>
           <a href="/profile" role="menuitem">Modify profile</a>
+          <a id="chiko-shop-admin-link" href="/shop-admin.html" role="menuitem" hidden>Shop admin portal</a>
+          <a id="chiko-superuser-link" href="/super-admin.html" role="menuitem" hidden>Super-user portal</a>
+          <p id="chiko-portal-status" class="chiko-portal-status" role="status" aria-live="polite"></p>
           <button id="chiko-add-robot" role="menuitem" type="button">Add robot</button>
           <button id="chiko-remove-robot" role="menuitem" type="button" hidden>Remove current robot</button>
           <button id="chiko-sign-out" role="menuitem" type="button">Log out</button>
@@ -137,7 +143,7 @@
     </div></div>
     <div class="chiko-dashboard-strip">
     <div class="chiko-dashboard-content">
-    <nav id="chiko-nav" aria-label="Dashboard navigation">
+    <nav id="chiko-nav" class="chiko-nav" aria-label="Dashboard navigation">
       <a href="/remote" data-page="remote"><span data-ui-icon="play"></span><span class="chiko-nav-label">Playground</span></a>
       <a href="/face-painter" data-page="face-painter"><span data-content-icon="faces"></span><span class="chiko-nav-label">Face Painter</span></a>
       <a href="/actions" data-page="actions"><span data-content-icon="actions"></span><span class="chiko-nav-label">Actions</span></a>
@@ -154,7 +160,7 @@
       <span id="chiko-wifi" class="chiko-status-item" role="img" tabindex="0" aria-label="Wi-Fi unavailable"></span>
       <button id="chiko-joints" type="button" disabled aria-label="Joint power unavailable"></button>
     </section></div>
-    <span id="chiko-status-message" role="status"></span></div>`;
+    <span id="chiko-status-message" class="chiko-status-message" role="status"></span></div>`;
   document.body.insertBefore(accountBar, document.querySelector("main"));
   window.ChikoIcons.apply(accountBar);
 
@@ -173,6 +179,8 @@
   const userMenuButton = accountBar.querySelector("#chiko-user-menu-button");
   const userMenu = accountBar.querySelector("#chiko-user-menu");
   const userMenuWrap = accountBar.querySelector("#chiko-user-menu-wrap");
+  const shopAdminMenuLink = accountBar.querySelector("#chiko-shop-admin-link");
+  const superUserMenuLink = accountBar.querySelector("#chiko-superuser-link");
   function setUserMenuOpen(open) {
     userMenu.hidden = !open;
     userMenuButton.setAttribute("aria-expanded", String(open));
@@ -191,6 +199,27 @@
     }
   });
   window.addEventListener("chiko:user-profile", (event) => renderUserProfile(event.detail || {}));
+  async function updatePortalMenu(signedInUser, generation) {
+    const [accountResult, tokenResult] = await Promise.all([
+      firebase.database().ref(`users/${signedInUser.uid}`).once("value")
+        .then((snapshot) => ({account: snapshot.val() || {}}), (error) => ({error})),
+      typeof signedInUser.getIdTokenResult === "function"
+        ? signedInUser.getIdTokenResult()
+          .then((token) => ({claims: token.claims || {}}), (error) => ({error}))
+        : Promise.resolve({claims: {}}),
+    ]);
+    if (generation !== authGeneration) return;
+    const account = accountResult.account || {};
+    const isSuperUser = account.superUser === true;
+    superUserMenuLink.hidden = !isSuperUser;
+    shopAdminMenuLink.hidden = !isSuperUser &&
+      account.shopAdmin !== true && tokenResult.claims?.shopAdmin !== true;
+    const error = accountResult.error || tokenResult.error;
+    if (error) {
+      accountBar.querySelector("#chiko-portal-status").textContent =
+        `Unable to verify portal access: ${publicError(error, "Please try again.")}`;
+    }
+  }
   userMenu.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       setUserMenuOpen(false);
@@ -199,65 +228,18 @@
   });
 
   const dashboardStrip = accountBar.querySelector(".chiko-dashboard-strip");
-  let dockUpdatePending = false;
-  function updateDashboardDock() {
-    if (dockUpdatePending) return;
-    dockUpdatePending = true;
-    window.requestAnimationFrame(() => {
-      dockUpdatePending = false;
-      dashboardStrip.classList.toggle("is-docked",
-        !accountBar.hidden && dashboardStrip.getBoundingClientRect().top <= 0);
-      document.documentElement.style.setProperty(
-        "--chiko-sync-indicator-top",
-        `${Math.max(0, dashboardStrip.getBoundingClientRect().bottom + 8)}px`);
-    });
-  }
-  window.addEventListener("scroll", updateDashboardDock, { passive: true });
-  window.addEventListener("resize", updateDashboardDock);
-  new ResizeObserver((entries) => {
-    document.documentElement.style.setProperty("--chiko-strip-height", `${entries[0].target.offsetHeight}px`);
-    updateDashboardDock();
-  }).observe(dashboardStrip);
+  window.ChikoLayout.bind(dashboardStrip, {
+    visibilityTarget: accountBar,
+    accountHeading: accountBar.querySelector(".chiko-account-heading"),
+  });
   const statusMessage = accountBar.querySelector("#chiko-status-message");
   const pageStatuses = document.querySelectorAll('main [role="status"]');
-  const previousMessages = new WeakMap();
-  const statusObserver = new MutationObserver((mutations) => {
-    mutations.forEach(({ target }) => {
-      const element = target.nodeType === 1 ? target : target.parentElement;
-      const status = element && element.closest('main [role="status"]');
-      if (!status || !previousMessages.has(status)) return;
-      const previous = previousMessages.get(status);
-      const message = status.textContent.trim();
-      if (message === previous) return;
-      previousMessages.set(status, message);
-      if (message) statusMessage.textContent = message;
-      else if (statusMessage.textContent === previous) statusMessage.textContent = "";
-    });
-  });
-  let displayedMessage = statusMessage.textContent.trim();
-  new MutationObserver(() => {
-    const message = statusMessage.textContent.trim();
-    if (message === displayedMessage) return;
-    displayedMessage = message;
-    statusMessage.classList.remove("chiko-status-appearing");
-    dashboardStrip.classList.remove("chiko-status-pulse");
-    if (!message) return;
-    void dashboardStrip.offsetWidth;
-    statusMessage.classList.add("chiko-status-appearing");
-    dashboardStrip.classList.add("chiko-status-pulse");
-  }).observe(statusMessage, { childList: true, characterData: true, subtree: true });
-  pageStatuses.forEach((status) => {
-    const message = status.textContent.trim();
-    previousMessages.set(status, message);
-    status.setAttribute("aria-live", "off");
-    if (message) statusMessage.textContent = message;
-    statusObserver.observe(status, { childList: true, characterData: true, subtree: true });
-  });
+  const portalStatus = accountBar.querySelector("#chiko-portal-status");
+  window.ChikoStatus.observe(dashboardStrip, statusMessage,
+    [...pageStatuses, portalStatus]);
   const page = window.location.pathname.replace(/\/$/, "").replace(/\.html$/, "").split("/").pop();
   const activePage = page === "calibration" ? "settings" : page;
-  const activeLink = Array.from(accountBar.querySelectorAll("#chiko-nav a"))
-    .find((link) => link.dataset.page === activePage);
-  if (activeLink) activeLink.setAttribute("aria-current", "page");
+  window.ChikoNavigation.bind(accountBar.querySelector("#chiko-nav"), {activePage});
 
   function stopStateListeners() {
     stateListeners.forEach(({ ref, callback }) => ref.off("value", callback));
@@ -504,8 +486,27 @@
       ? "synchronized" : "pending";
   }
 
+  function reportedAccelerometerSettings(state) {
+    const sensor = state?.accelerometer;
+    if (sensor && Number.isInteger(sensor.rangeG) &&
+        Number.isInteger(sensor.bandwidthCode) &&
+        Number.isInteger(sensor.tapThreshold)) {
+      return {
+        accelerometerRangeG: sensor.rangeG,
+        accelerometerBandwidthCode: sensor.bandwidthCode,
+        accelerometerTapThreshold: sensor.tapThreshold,
+      };
+    }
+    return state?.settings && typeof state.settings === "object"
+      ? state.settings : null;
+  }
+
   window.ChikoAlarmSync = {statusFromState: alarmSyncStatusFromState};
-  window.ChikoRobotState = {isFresh: hasFreshRobotState};
+  window.ChikoRobotState = {
+    isFresh: hasFreshRobotState,
+    reportedAccelerometerSettings,
+    accelerometerSettingsSyncStatus,
+  };
 
   function settingsSyncStatus(settings, state) {
     if (!hasFreshRobotState(state)) return "unavailable";
@@ -528,6 +529,11 @@
           "statusLedActivityEnabled"].some((field) =>
           current[field] !== settings[field]))
       return "pending";
+    if (state.accelerometerSettingsVersion === 1 &&
+        ["accelerometerRangeG", "accelerometerBandwidthCode",
+          "accelerometerTapThreshold"].some((field) =>
+          current[field] !== settings[field]))
+      return "pending";
     if (state.alarmVersion >= 2 &&
         !configuredAlarmsMatch(current.alarms || [],
           getConfiguredAlarms(settings)))
@@ -538,6 +544,19 @@
           angle !== settings.jointMaxAngles[index]))
       return "pending";
     return "synchronized";
+  }
+
+  function accelerometerSettingsSyncStatus(settings, state) {
+    if (!hasFreshRobotState(state)) return "unavailable";
+    if (state.accelerometerSettingsVersion !== 1) return "unsupported";
+    const current = reportedAccelerometerSettings(state);
+    if (!current || typeof current !== "object") return "pending";
+    return [
+      "accelerometerRangeG",
+      "accelerometerBandwidthCode",
+      "accelerometerTapThreshold",
+    ].every((field) => current[field] === settings[field])
+      ? "synchronized" : "pending";
   }
 
   function alarmSyncStatus(settings, state) {
@@ -2153,6 +2172,9 @@
           statusLedEnabled: true,
           statusLedBrightnessPercent: 70,
           statusLedActivityEnabled: true,
+          accelerometerRangeG: 2,
+          accelerometerBandwidthCode: 12,
+          accelerometerTapThreshold: 2,
         });
         await sendCommand({ type: "resetSettings" }, undefined, ticket);
         return jsonResponse({ ok: true }, 202);
@@ -2541,11 +2563,57 @@
           robotName: settings.robotName || state.robotName || "CHIKO_AP",
           servoIdleSupported: state.servoIdleVersion === 1,
           statusLedSupported: state.statusLedVersion === 1,
+          accelerometerSettingsSupported:
+            state.accelerometerSettingsVersion === 1,
           firmwareVersion: typeof state.firmwareVersion === "string" && state.firmwareVersion ? state.firmwareVersion : "unavailable",
           wifiBootMode: 0,
           captivePortalEnabled: false,
           apOpen: false,
           stationSsid: "",
+        });
+      }
+      if (path === "/api/accelerometer" && method === "GET") {
+        const access = await getAccess();
+        return jsonResponse({
+          isAdmin: access.role === "admin",
+          supported: state.accelerometerSettingsVersion === 1,
+          online: hasFreshRobotState(state),
+          settingsSync: accelerometerSettingsSyncStatus(settings, state),
+          accelerometerRangeG: settings.accelerometerRangeG,
+          accelerometerBandwidthCode: settings.accelerometerBandwidthCode,
+          accelerometerTapThreshold: settings.accelerometerTapThreshold,
+          diagnostics: state.accelerometer &&
+            typeof state.accelerometer === "object" ? state.accelerometer : null,
+        });
+      }
+      if (path === "/api/accelerometer" && method === "POST") {
+        const access = await getAccess();
+        if (access.role !== "admin")
+          return errorResponse("Administrator access is required.", 403);
+        if (state.accelerometerSettingsVersion !== 1)
+          return errorResponse(
+            "Update the robot firmware before configuring the accelerometer.",
+            409);
+        const rangeG = Number(form.accelerometerRangeG);
+        const bandwidthCode = Number(form.accelerometerBandwidthCode);
+        const tapThreshold = Number(form.accelerometerTapThreshold);
+        if (![2, 4, 8, 16].includes(rangeG) ||
+            !Number.isInteger(bandwidthCode) ||
+            bandwidthCode < 8 || bandwidthCode > 15 ||
+            !Number.isInteger(tapThreshold) ||
+            tapThreshold < 1 || tapThreshold > 31) {
+          return errorResponse("Accelerometer settings are invalid.", 400);
+        }
+        const nextSettings = {
+          ...settings,
+          accelerometerRangeG: rangeG,
+          accelerometerBandwidthCode: bandwidthCode,
+          accelerometerTapThreshold: tapThreshold,
+        };
+        await saveConfigPart("settings", nextSettings);
+        return jsonResponse({
+          ok: true,
+          settingsSync: accelerometerSettingsSyncStatus(nextSettings, state),
         });
       }
       if (path === "/api/access" && method === "GET") {
@@ -2595,6 +2663,9 @@
           statusLedActivityEnabled: form.statusLedActivityEnabled === undefined
             ? settings.statusLedActivityEnabled
             : form.statusLedActivityEnabled === "1",
+          accelerometerRangeG: settings.accelerometerRangeG,
+          accelerometerBandwidthCode: settings.accelerometerBandwidthCode,
+          accelerometerTapThreshold: settings.accelerometerTapThreshold,
         };
         if (state.servoIdleVersion !== 1 &&
             (nextSettings.robotName !== (settings.robotName || state.robotName || "CHIKO_AP") ||
@@ -2730,6 +2801,9 @@
     stopStateListeners();
     user = signedInUser;
     root = null;
+    shopAdminMenuLink.hidden = true;
+    superUserMenuLink.hidden = true;
+    accountBar.querySelector("#chiko-portal-status").textContent = "";
     const loginForm = gate.querySelector("#chiko-login");
     const claimForm = gate.querySelector("#chiko-claim-robot");
     const loading = gate.querySelector("#chiko-loading");
@@ -2741,8 +2815,10 @@
       claimForm.hidden = true;
       loading.hidden = true;
       accountBar.hidden = true;
+      window.ChikoLayout.refresh();
       document.body.classList.add("cloud-locked");
     } else {
+      updatePortalMenu(user, generation);
       if (!user.emailVerified && typeof user.reload === "function")
         await user.reload();
       loginForm.hidden = true;
@@ -2753,6 +2829,7 @@
       gate.querySelector("#chiko-loading-status").textContent = "Loading your robots...";
       gate.querySelector("#chiko-retry").hidden = true;
       accountBar.hidden = false;
+      window.ChikoLayout.refresh();
       try {
         const pathname = window.location.pathname.replace(/\/$/, "").replace(/\.html$/, "");
         const publicStorePage = pathname === "/store";

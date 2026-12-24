@@ -29,6 +29,9 @@
   function createButton(label, action, intent, icon) {
     const button = document.createElement("button");
     button.type = "button";
+    button.className = intent
+      ? "chiko-button chiko-button-primary"
+      : "chiko-button chiko-button-secondary";
     button.dataset.action = action;
     if (intent) button.dataset.intent = intent;
     if (icon) {
@@ -45,6 +48,7 @@
   function createIconButton(icon, label, action, intent) {
     const button = document.createElement("button");
     button.type = "button";
+    button.className = "chiko-button";
     button.dataset.action = action;
     if (intent) button.dataset.intent = intent;
     window.ChikoIcons.set(button, icon, label);
@@ -67,20 +71,20 @@
     const visible = selectedType === "all" ? items : items.filter((item) => item.type === selectedType);
     if (!visible.length) {
       const empty = document.createElement("div");
-      empty.className = "store-empty";
+      empty.className = "store-empty chiko-empty";
       empty.textContent = items.length ? "No items in this category yet." : "No creations have been published yet.";
       itemsRoot.appendChild(empty);
       return;
     }
     for (const item of visible) {
       const card = document.createElement("article");
-      card.className = "store-card";
+      card.className = "store-card chiko-list-card";
       const heading = document.createElement("div");
       heading.className = "store-card-head";
       const title = document.createElement("h3");
       title.textContent = item.name;
       const kind = document.createElement("span");
-      kind.className = "store-kind";
+      kind.className = "store-kind chiko-badge";
       kind.dataset.type = item.type;
       setCategoryBadge(kind, item.type);
       heading.append(title, kind);
@@ -173,7 +177,7 @@
       (sources[type] || []).map((entry) => ({...entry, type})));
     if (!hasRobot || !entries.length) {
       const empty = document.createElement("div");
-      empty.className = "store-empty";
+      empty.className = "store-empty chiko-empty";
       empty.textContent = hasRobot
         ? "No Faces, Actions, or Acts created or modified by you are available to publish."
         : "Select a robot to see its publishable library items.";
@@ -182,7 +186,7 @@
     }
     for (const entry of entries) {
       const card = document.createElement("article");
-      card.className = "store-card store-library-card";
+      card.className = "store-card store-library-card chiko-list-card";
       card.dataset.type = entry.type;
       const title = document.createElement("h3");
       title.textContent = entry.name;
@@ -193,7 +197,7 @@
       details.className = "store-library-details";
       details.append(title, source);
       const kind = document.createElement("span");
-      kind.className = "store-kind";
+      kind.className = "store-kind chiko-badge";
       kind.dataset.type = entry.type;
       setCategoryBadge(kind, entry.type);
       const publishButton = createIconButton(

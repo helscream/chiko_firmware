@@ -84,6 +84,14 @@ enum TapFace {
   NONE
 };
 
+struct BMA250Diagnostics {
+  uint8_t chipId;
+  float xG;
+  float yG;
+  float zG;
+  bool working;
+};
+
 
 
 /**
@@ -93,6 +101,9 @@ enum TapFace {
  */
 class BMA250{
   private:
+    SemaphoreHandle_t i2cMutex = nullptr;
+    volatile uint8_t rangeG = 2;
+
     /**
      * @brief Read a signed 16-bit value from two registers (MSB and LSB) for an axis.
      * @param msbReg Register address for the most significant byte.
@@ -100,6 +111,8 @@ class BMA250{
      * @return The combined signed 16-bit axis value.
      */
     int16_t readAxis(uint8_t msbReg, uint8_t lsbReg);
+    bool readRegisterChecked(uint8_t RegAddr, uint8_t* value);
+    bool writeRegisterChecked(uint8_t RegAddr, uint8_t value);
     
   public:
     /**
@@ -110,8 +123,14 @@ class BMA250{
 
     /**
      * @brief Initialize the BMA250 sensor (I2C setup, configuration, etc).
+     * @param startupDiagnostics Optional output for the boot-time sensor check.
      */
-    void initialize(void);
+    void initialize(uint8_t rangeG = 2, uint8_t bandwidthCode = 12,
+                    uint8_t tapThreshold = 2,
+                    BMA250Diagnostics* startupDiagnostics = nullptr);
+    bool configure(uint8_t rangeG, uint8_t bandwidthCode,
+                   uint8_t tapThreshold);
+    bool readDiagnostics(BMA250Diagnostics* diagnostics);
 
     /**
      * @brief Read a register from the BMA250.

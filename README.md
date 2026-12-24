@@ -6,7 +6,7 @@ Firmware and libraries for ChikoBot, an ESP32-based robot platform. This project
 ## Features
 - Modular code for robot control, sensors, and peripherals
 - OLED face/eye animation with U8g2
-- Accelerometer (BMA250) support
+- Accelerometer (BMA250/BMA250E) diagnostics and tuning
 - Multiple test and example programs
 - PlatformIO-based build system
 
@@ -28,6 +28,41 @@ and Realtime Database to send commands and store robot configuration. The
 ESP32 authenticates to Firebase and polls for commands; its local access point
 serves only the Wi-Fi provisioning page needed when no configured network is
 available. See [`WebServer/README.md`](WebServer/README.md) for Firebase setup.
+
+## Accelerometer Diagnostics and Tuning
+
+The BMA250 driver is `lib/chiko_BMA250/`. It supports chip ID `0x03` (BMA250)
+and `0xF9` (BMA250E) at I2C address `0x18`; both use the same 10-bit axis
+register format. Boot diagnostics require a supported ID, successful sensor
+configuration, and readable X/Y/Z registers. This is a communication check,
+not a self-test or calibration.
+
+Admins open `/accelerometer` from Settings. The portal uses
+`GET/POST /api/accelerometer`; POST saves Firebase settings, then firmware
+applies and persists them. Initial status comes from the API; subsequent sync
+feedback listens to the shared `chiko:robot-state` event and compares only the
+three accelerometer settings from `state.accelerometer` (falling back to
+`state.settings`). The portal also displays the robot-reported tuning values.
+A pending status means the robot has not reported matching values yet;
+unrelated settings do not affect it. After 45 seconds of online-but-mismatched
+reports, the portal shows both saved and robot-reported settings and points to
+serial configuration rejection messages. The main Settings page intentionally
+omits hardware and sensor diagnostics; the tuning portal owns sensor status.
+XYZ samples are read from the sensor whenever firmware publishes robot state
+(every 15 seconds, or sooner after a state change), so the portal shows updated
+readings without streaming every accelerometer output sample to Firebase.
+
+Tuneable settings and defaults: range ±2/4/8/16 g (default 2 g), bandwidth
+codes 8-15 (7.81-1000 Hz, default code 12 / 125 Hz), and double-tap threshold
+1-31 (default 2; lower is more sensitive). Settings format is version 8;
+version 7 migrates with these defaults. When adding a dashboard page that loads
+`cloud.js`, include `icons.js` first: cloud startup calls `window.ChikoIcons`
+synchronously, and omitting it leaves the auth gate at “Loading your robots”.
+
+Quick checks: `node --test test/dashboard_shell_test.js` and
+`python -m platformio run -e Example_ChikoAccelerometer`. The example build
+checks the driver without invoking `chiko_main`'s shared build-counter and
+firmware-publishing hooks.
 
 Acts are ordered sequences of saved custom actions. Each step can choose its
 loop count and whether to run that action's Enter and Exit routines. Acts can
@@ -117,6 +152,15 @@ Wi-Fi mode while the Wi-Fi screen is open.
 ## Requirements
 - ESP32 Dev Board (e.g., ESP32-DevKitC)
 - Windows, macOS, or Linux PC
+
+## Firmware SDK Stability
+
+The `chiko_main` environment is pinned to pioarduino platform 55.03.30,
+Arduino-ESP32 3.3.0, and ESP-IDF 5.5.0. This is the currently validated
+combination for smooth joint/servo operation. Do not upgrade the ESP32 platform
+or Arduino core to Arduino-ESP32 4.x for production without testing joint
+motion on hardware; newer SDK combinations have caused unreliable joint
+behavior. SDK upgrades are not recommended until that behavior is revalidated.
 
 ## Step-by-Step: Install VS Code and PlatformIO
 

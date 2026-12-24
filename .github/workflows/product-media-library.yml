@@ -1,0 +1,64 @@
+name: Publish product media library
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "WebServer/public/assets/products/**"
+      - "WebServer/generate-product-media-index.js"
+      - "WebServer/firebase.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: product-media-library-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Generate media index
+        run: node WebServer/generate-product-media-index.js
+
+      - name: Configure Firebase credentials
+        shell: bash
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CHIKO_SERVER }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT_CHIKO_SERVER repository secret."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools@15.38.1
+
+      - name: Commit refreshed media index
+        run: |
+          if git diff --quiet -- WebServer/public/assets/products/media-index.json; then
+            echo "Media index is already current."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add WebServer/public/assets/products/media-index.json
+            git commit -m "Update product media index"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Deploy updated Hosting site
+        run: firebase deploy --only hosting --project chiko-server --config WebServer/firebase.json --non-interactive

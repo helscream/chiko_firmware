@@ -459,8 +459,9 @@ void Joint::startMovementTask(int JointPort) {
 
   Serial.printf("init_joint GPIO %d: creating movement task\n", JointPort);
   const BaseType_t taskResult =
-      xTaskCreate(movementTask, taskName, 5000, this, JOINT_TASK_PRIORITY,
-                  &JointMovementTaskHandle);
+      xTaskCreatePinnedToCore(movementTask, taskName, 5000, this,
+                              JOINT_TASK_PRIORITY,
+                              &JointMovementTaskHandle, JOINT_TASK_CORE);
   Serial.printf("init_joint GPIO %d: task creation %s (result %d)\n", JointPort,
                 taskResult == pdPASS ? "succeeded" : "failed", static_cast<int>(taskResult));
   if (taskResult != pdPASS) {

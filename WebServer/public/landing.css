@@ -35,7 +35,8 @@ p { line-height: 1.65; }
 .skip-link:focus { top: 12px; }
 
 .site-header { border-bottom: 1px solid var(--line); }
-.nav { min-height: 86px; display: flex; align-items: center; gap: 30px; }
+.nav { min-height: 54px; display: flex; align-items: center; gap: 30px; }
+.landing-context-nav { padding-block: 4px 10px; }
 .nav-links { display: flex; align-items: center; gap: 36px; margin-left: auto; color: var(--muted); font-size: .9rem; font-weight: 650; }
 .nav-links a:hover, .footer a:hover { color: var(--heading-accent); }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 26px; min-height: 54px; padding: 15px 20px; border-radius: 10px; font-size: .9rem; font-weight: 750; line-height: 1.2; transition: transform .2s, box-shadow .2s; }
@@ -142,9 +143,11 @@ h2 em { color: var(--heading-accent); font-style: normal; }
 }
 @media (max-width: 680px) {
   .shell { width: min(100% - 36px, 1280px); }
-  .nav { min-height: 70px; gap: 12px; }
+  .nav { min-height: 54px; gap: 12px; }
   .nav-links { display: none; }
   .nav-cta { margin-left: auto; gap: 10px; font-size: .78rem; }
+  body.chiko-user-signed-in .nav-cta { display: none; }
+  body.chiko-user-signed-in .chiko-account-actions { margin-left: auto; }
   .hero { grid-template-columns: 1fr; gap: 38px; padding-block: 58px 45px; }
   .hero h1 { font-size: clamp(3.5rem, 12vw, 5rem); }
   .hero-note { margin-top: 28px; }
@@ -168,6 +171,10 @@ h2 em { color: var(--heading-accent); font-style: normal; }
   .hero-actions { gap: 18px; }
   .invite-card { padding: 24px; }
   .invite-mark { width: min(85%, 180px); }
+}
+@media (max-width: 900px) {
+  body.chiko-user-signed-in .nav-links, body.chiko-user-signed-in .nav-cta { display: none; }
+  body.chiko-user-signed-in .chiko-account-actions { margin-left: auto; }
 }
 @media (max-width: 300px) {
   .nav { flex-wrap: wrap; padding-block: 12px; }

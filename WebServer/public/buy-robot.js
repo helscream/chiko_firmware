@@ -1,184 +1,256 @@
 (() => {
+  const shopPage = document.getElementById("shop-page");
+  const catalog = document.getElementById("shop-catalog");
+  const unavailable = document.getElementById("shop-store-unavailable");
+  const unavailableTitle = document.getElementById("shop-store-message-title");
+  const unavailableMessage = document.getElementById("shop-store-message");
   const productsRoot = document.getElementById("shop-products");
   const productsStatus = document.getElementById("shop-products-status");
-  const orderPanel = document.getElementById("order-panel");
-  const orderForm = document.getElementById("shop-order-form");
-  const orderStatus = document.getElementById("shop-order-status");
-  const selectedProductLabel = document.getElementById("selected-product");
-  const shopAccount = document.getElementById("shop-account");
-  const shopAuthForm = document.getElementById("shop-auth-form");
-  const shopAuthStatus = document.getElementById("shop-auth-status");
-  const shopAdminLink = document.getElementById("shop-admin-link");
+  const currencyStatus = document.getElementById("shop-currency-status");
   const productsRef = firebase.database().ref("robotShop/products");
+  const settingsRef = firebase.database().ref("robotShop/storeSettings");
   let products = {};
-  let selectedProductId = "";
-  let currentUser = null;
-  let submitting = false;
-  let authGeneration = 0;
+  let productsListenerAttached = false;
+  let storeAvailable = false;
+  let currencyContextLoadStarted = false;
+  let currencyContextReady = false;
+  let currencyContext = {
+    currency: "SEK",
+    rates: null,
+    rateDate: "",
+    countryError: "",
+    ratesError: "",
+    unsupportedCurrency: "",
+  };
+  let productsValueListener = null;
+  let productsErrorListener = null;
 
-  function showOrderForm(product) {
-    selectedProductLabel.textContent =
-      `${product.name} · ${formatPrice(product)} each`;
-    orderForm.elements.quantity.max = String(Math.min(10, product.stock));
-    orderForm.elements.quantity.value = "1";
-    orderPanel.hidden = false;
-    orderStatus.textContent = "";
-    orderPanel.scrollIntoView({behavior: "smooth", block: "start"});
-    orderForm.elements.customerName.focus();
+  function renderCurrencyStatus(conversionFailures) {
+    if (!currencyContextReady) {
+      currencyStatus.textContent = "Detecting your currency and exchange rates…";
+      currencyStatus.dataset.state = "";
+      return;
+    }
+    const warnings = [];
+    if (currencyContext.countryError) {
+      warnings.push("Could not detect your country; showing prices in SEK.");
+    }
+    if (currencyContext.ratesError) {
+      warnings.push("The latest exchange rates are unavailable.");
+    }
+    if (currencyContext.unsupportedCurrency) {
+      warnings.push(`Rates for ${currencyContext.unsupportedCurrency} are unavailable; showing prices in SEK.`);
+    }
+    if (conversionFailures) {
+      warnings.push(`${conversionFailures} legacy product price${conversionFailures === 1 ? "" : "s"} could not be converted.`);
+    }
+    if (warnings.length) {
+      currencyStatus.textContent = warnings.join(" ");
+      currencyStatus.dataset.state = "error";
+      return;
+    }
+    currencyStatus.textContent =
+      `Prices are shown in ${currencyContext.currency}, rounded to whole units. ` +
+      `Rate updated ${currencyContext.rateDate}.`;
+    currencyStatus.dataset.state = "";
   }
 
-  function formatPrice(product) {
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency: product.currency,
-    }).format(product.priceCents / 100);
+  function showUnavailable(title, message, error) {
+    storeAvailable = false;
+    if (productsListenerAttached) {
+      productsRef.off("value", productsValueListener);
+      productsListenerAttached = false;
+    }
+    products = {};
+    productsRoot.replaceChildren();
+    catalog.hidden = true;
+    unavailable.hidden = false;
+    unavailableTitle.textContent = title;
+    unavailableMessage.textContent = message;
+    productsStatus.dataset.state = error ? "error" : "normal";
+    productsStatus.textContent = error ? message : title;
   }
 
   function renderProducts() {
+    if (!storeAvailable) return;
     productsRoot.replaceChildren();
     productsStatus.dataset.state = "";
     const available = Object.entries(products).filter(([, product]) =>
       product && product.active === true);
     productsStatus.textContent = `${available.length} robot${available.length === 1 ? "" : "s"} listed.`;
     if (!available.length) {
+      renderCurrencyStatus(0);
       const empty = document.createElement("p");
-      empty.className = "shop-empty";
+      empty.className = "shop-empty chiko-empty";
       empty.textContent = "No robots are listed right now. Please check back soon.";
       productsRoot.appendChild(empty);
-      orderPanel.hidden = true;
       return;
     }
-    for (const [id, product] of available) {
+
+    let conversionFailures = 0;
+    for (const [, product] of available) {
       const card = document.createElement("article");
-      card.className = "shop-card";
+      card.className = "shop-card chiko-list-card";
+      const media = document.createElement("div");
+      media.className = "shop-card-media";
+      if (typeof product.image === "string" &&
+          product.image.startsWith("/assets/products/")) {
+        const image = document.createElement("img");
+        image.className = "shop-product-media";
+        image.src = product.image;
+        image.alt = product.name;
+        image.loading = "lazy";
+        media.appendChild(image);
+      } else {
+        const placeholder = document.createElement("div");
+        placeholder.className = "shop-product-placeholder";
+        placeholder.setAttribute("role", "img");
+        placeholder.setAttribute("aria-label", `Product image unavailable for ${product.name}`);
+        placeholder.textContent = "CHIKOBOT";
+        media.appendChild(placeholder);
+      }
+      card.appendChild(media);
+      if (typeof product.video === "string" &&
+          product.video.startsWith("/assets/products/")) {
+        const demo = document.createElement("details");
+        demo.className = "shop-card-demo";
+        const demoLabel = document.createElement("summary");
+        demoLabel.textContent = "Watch product video";
+        const video = document.createElement("video");
+        video.className = "shop-product-video";
+        video.src = product.video;
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        demo.append(demoLabel, video);
+        card.appendChild(demo);
+      }
+
+      const content = document.createElement("div");
+      content.className = "shop-card-content";
+      const heading = document.createElement("div");
+      heading.className = "shop-card-heading";
       const title = document.createElement("h2");
       title.textContent = product.name;
+      heading.appendChild(title);
       const summary = document.createElement("p");
+      summary.className = "shop-card-summary";
       summary.textContent = product.summary;
+      const descriptionDetails = document.createElement("details");
+      descriptionDetails.className = "shop-card-description";
+      const descriptionLabel = document.createElement("summary");
+      descriptionLabel.textContent = "Product details";
       const description = document.createElement("p");
       description.textContent = product.description;
+      descriptionDetails.append(descriptionLabel, description);
+      const footer = document.createElement("div");
+      footer.className = "shop-card-footer";
       const price = document.createElement("p");
       price.className = "shop-price";
-      price.textContent = formatPrice(product);
+      if (!currencyContextReady) {
+        price.textContent = "Loading localized price…";
+      } else {
+        try {
+          price.textContent = window.ChikoShopCurrency.formatPrice(
+            product.priceCents, product.currency || "SEK", currencyContext);
+        } catch (error) {
+          price.textContent = "Price conversion unavailable";
+          conversionFailures++;
+        }
+      }
       const stock = document.createElement("p");
-      stock.className = "shop-stock";
+      stock.className = "shop-stock chiko-badge";
       stock.dataset.stock = product.stock > 0 ? "in" : "out";
+      stock.dataset.state = product.stock > 0 ? "in" : "out";
       stock.textContent = product.stock > 0
         ? `${product.stock} in stock`
         : "Currently out of stock";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "shop-button";
-      button.textContent = "Request this robot";
-      button.disabled = product.stock < 1;
-      button.addEventListener("click", () => {
-        selectedProductId = id;
-        if (!currentUser) {
-          shopAuthStatus.textContent =
-            "Sign in or create an account to request this robot.";
-          shopAuthStatus.dataset.state = "error";
-          shopAccount.scrollIntoView({behavior: "smooth", block: "center"});
-          shopAuthForm.elements.email.focus();
-          return;
-        }
-        showOrderForm(product);
-      });
-      card.append(title, summary, description, price, stock, button);
+      footer.append(price, stock);
+      content.append(heading, summary, descriptionDetails, footer);
+      card.appendChild(content);
       productsRoot.appendChild(card);
+    }
+    renderCurrencyStatus(conversionFailures);
+  }
+
+  function onProductsValue(snapshot) {
+    if (!storeAvailable) return;
+    products = snapshot.val() || {};
+    renderProducts();
+  }
+
+  function onProductsError(error) {
+    showUnavailable("Catalog unavailable", `Unable to load the catalog: ${error.message}`, true);
+  }
+
+  function loadCurrencyContext() {
+    if (currencyContextLoadStarted) return;
+    currencyContextLoadStarted = true;
+    window.ChikoShopCurrency.loadDisplayContext().then((context) => {
+      currencyContext = context;
+      currencyContextReady = true;
+      renderProducts();
+    }).catch((error) => {
+      currencyContext = {
+        currency: "SEK",
+        rates: null,
+        rateDate: "",
+        countryError: error.message,
+        ratesError: error.message,
+        unsupportedCurrency: "",
+      };
+      currencyContextReady = true;
+      renderProducts();
+    });
+  }
+
+  function attachProductsListener() {
+    if (productsListenerAttached) return;
+    storeAvailable = true;
+    catalog.hidden = false;
+    unavailable.hidden = true;
+    productsStatus.dataset.state = "";
+    productsStatus.textContent = "Loading the catalog…";
+    loadCurrencyContext();
+    productsValueListener = onProductsValue;
+    productsErrorListener = onProductsError;
+    productsRef.on("value", productsValueListener, productsErrorListener);
+    productsListenerAttached = true;
+  }
+
+  function onSettingsValue(snapshot) {
+    const value = snapshot.val();
+    if (value === null) {
+      attachProductsListener();
+      return;
+    }
+    if (!value || typeof value !== "object" ||
+        typeof value.catalogEnabled !== "boolean" ||
+        typeof value.maintenanceMode !== "boolean") {
+      showUnavailable("Store settings unavailable",
+        "The store settings are incomplete. Please contact the shop team.", true);
+      return;
+    }
+    if (value.maintenanceMode) {
+      showUnavailable("We’ll be right back",
+        "The Chikobot Store is temporarily closed for maintenance. Please check back soon.");
+    } else if (!value.catalogEnabled) {
+      showUnavailable("The store is currently closed",
+        "The Chikobot catalog is temporarily unavailable. Please check back soon.");
+    } else {
+      attachProductsListener();
     }
   }
 
-  orderForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (submitting) return;
-    const product = products[selectedProductId];
-    if (!currentUser || !product || product.active !== true || product.stock < 1) {
-      orderStatus.dataset.state = "error";
-      orderStatus.textContent = "This robot is no longer available. Refresh the catalog and try again.";
-      return;
-    }
-    const quantity = Number(orderForm.elements.quantity.value);
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10 ||
-        quantity > product.stock) {
-      orderStatus.dataset.state = "error";
-      orderStatus.textContent = "Choose a quantity within the available stock.";
-      return;
-    }
-    submitting = true;
-    orderForm.querySelector("button[type=submit]").disabled = true;
-    orderStatus.dataset.state = "";
-    orderStatus.textContent = "Sending your order request…";
-    try {
-      const orderRef = firebase.database()
-        .ref(`robotShop/orders/${currentUser.uid}`).push();
-      await orderRef.set({
-        customerName: orderForm.elements.customerName.value.trim(),
-        customerEmail: orderForm.elements.customerEmail.value.trim(),
-        shippingAddress: orderForm.elements.shippingAddress.value.trim(),
-        productId: selectedProductId,
-        productName: product.name,
-        currency: product.currency,
-        quantity,
-        unitPriceCents: product.priceCents,
-        totalCents: product.priceCents * quantity,
-        status: "new",
-        paymentStatus: "unpaid",
-        createdAt: firebase.database.ServerValue.TIMESTAMP,
-      });
-      orderStatus.dataset.state = "success";
-      orderStatus.textContent =
-        "Request received. The owner will confirm stock and contact you about payment.";
-      orderForm.reset();
-    } catch (error) {
-      orderStatus.dataset.state = "error";
-      orderStatus.textContent = error.message ||
-        "We could not send your request. Check your connection and try again.";
-    } finally {
-      submitting = false;
-      orderForm.querySelector("button[type=submit]").disabled = false;
-    }
-  });
+  function onSettingsError(error) {
+    showUnavailable("Store status unavailable",
+      `Unable to check store availability: ${error.message}`, true);
+  }
 
-  firebase.auth().onAuthStateChanged((user) => {
-    const generation = ++authGeneration;
-    currentUser = user;
-    shopAdminLink.hidden = true;
-    if (!user) {
-      orderPanel.hidden = true;
-      orderForm.reset();
-      orderForm.elements.customerEmail.value = "";
-      orderForm.elements.customerName.value = "";
-      orderForm.elements.shippingAddress.value = "";
-      selectedProductId = "";
-      return;
-    }
-    orderForm.elements.customerEmail.value = user.email || "";
-    user.getIdTokenResult(true).then((token) => {
-      if (generation === authGeneration)
-        shopAdminLink.hidden = token.claims.shopAdmin !== true;
-    }).catch((error) => {
-      if (generation !== authGeneration) return;
-      shopAuthStatus.textContent = `Unable to verify shop owner access: ${error.message}`;
-      shopAuthStatus.dataset.state = "error";
-    });
-    firebase.database().ref(`users/${user.uid}/profile/screenName`).once("value")
-      .then((snapshot) => {
-        if (generation === authGeneration && snapshot.val() &&
-            !orderForm.elements.customerName.value)
-          orderForm.elements.customerName.value = snapshot.val();
-      })
-      .catch((error) => {
-        if (generation !== authGeneration) return;
-        shopAuthStatus.dataset.state = "error";
-        shopAuthStatus.textContent = `Unable to load your profile: ${error.message}`;
-      });
-  });
-
-  productsRef.on("value", (snapshot) => {
-    products = snapshot.val() || {};
-    renderProducts();
-  }, (error) => {
-    productsStatus.dataset.state = "error";
-    productsStatus.textContent = `Unable to load the catalog: ${error.message}`;
-  });
+  shopPage.hidden = false;
+  unavailable.hidden = false;
+  unavailableTitle.textContent = "Checking store availability";
+  unavailableMessage.textContent = "Please wait while we check the store.";
+  productsStatus.textContent = "Checking store availability…";
+  settingsRef.on("value", onSettingsValue, onSettingsError);
 })();

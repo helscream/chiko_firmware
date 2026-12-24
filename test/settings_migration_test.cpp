@@ -5,6 +5,7 @@
 #include "../lib/chiko_settings/chiko_settings.cpp"
 
 int main() {
+  assert(sizeof(StoredSettings) == sizeof(LegacyStoredSettingsV7));
   LegacyStoredSettingsV4 legacy = {};
   legacy.version = 4;
   std::strcpy(legacy.settings.robotName, "My Bot");
@@ -35,7 +36,7 @@ int main() {
   assert(settings.servoIdleSeconds == 30);
   assert(settings.powerButtonOffHoldSeconds == 9);
   assert(settings.powerButtonOnHoldSeconds == 1);
-  assert(storedSettings[0] == 7);
+  assert(storedSettings[0] == 8);
   settings.servoIdleSeconds = 3600;
   assert(saveChikoSettings(&settings));
   assert(initializeChikoSettings());
@@ -71,7 +72,7 @@ int main() {
   assert(settings.statusLedBrightnessPercent == 70);
   assert(settings.statusLedActivityEnabled == 1);
   assert(settings.servoIdleSeconds == 60);
-  assert(storedSettings[0] == 7);
+  assert(storedSettings[0] == 8);
 
   LegacyStoredSettingsV6 legacyV6 = {};
   legacyV6.version = 6;
@@ -104,7 +105,39 @@ int main() {
   assert(settings.statusLedEnabled == 1);
   assert(settings.statusLedBrightnessPercent == 70);
   assert(settings.statusLedActivityEnabled == 1);
-  assert(storedSettings[0] == 7);
+  assert(storedSettings[0] == 8);
+
+  LegacyStoredSettingsV7 legacyV7 = {};
+  legacyV7.version = 7;
+  std::strcpy(legacyV7.settings.robotName, "V7");
+  std::strcpy(legacyV7.settings.apPassword, "ap-password");
+  std::strcpy(legacyV7.settings.stationSsid, "wifi-v7");
+  std::strcpy(legacyV7.settings.stationPassword, "password-v7");
+  legacyV7.settings.timezoneOffsetMinutes = 60;
+  legacyV7.settings.daylightOffsetMinutes = 30;
+  legacyV7.settings.batteryMinVoltage = 3.6f;
+  legacyV7.settings.maxJointSpeedDegreesPerSecond = 500;
+  std::memset(legacyV7.settings.jointMaxAngles, 75, 4);
+  legacyV7.settings.wifiBootMode = CHIKO_WIFI_BOOT_STATION;
+  legacyV7.settings.captivePortalEnabled = 1;
+  legacyV7.settings.powerButtonStopEnabled = 1;
+  legacyV7.settings.powerButtonSleepEnabled = 1;
+  legacyV7.settings.powerButtonOffHoldSeconds = 10;
+  legacyV7.settings.powerButtonOnHoldSeconds = 2;
+  legacyV7.settings.servoIdleSeconds = 90;
+  legacyV7.settings.statusLedEnabled = 0;
+  legacyV7.settings.statusLedBrightnessPercent = 45;
+  legacyV7.settings.statusLedActivityEnabled = 0;
+  const auto* v7bytes = reinterpret_cast<const unsigned char*>(&legacyV7);
+  storedSettings.assign(v7bytes, v7bytes + sizeof(legacyV7));
+  assert(initializeChikoSettings());
+  assert(getChikoSettings(&settings));
+  assert(std::strcmp(settings.robotName, "V7") == 0);
+  assert(settings.servoIdleSeconds == 90);
+  assert(settings.accelerometerRangeG == 2);
+  assert(settings.accelerometerBandwidthCode == 12);
+  assert(settings.accelerometerTapThreshold == 2);
+  assert(storedSettings[0] == 8);
 
   settings.statusLedEnabled = 0;
   settings.statusLedBrightnessPercent = 45;
@@ -115,6 +148,17 @@ int main() {
   assert(settings.statusLedEnabled == 0);
   assert(settings.statusLedBrightnessPercent == 45);
   assert(settings.statusLedActivityEnabled == 0);
+  settings.accelerometerRangeG = 4;
+  settings.accelerometerBandwidthCode = 10;
+  settings.accelerometerTapThreshold = 5;
+  assert(saveChikoSettings(&settings));
+  assert(initializeChikoSettings());
+  assert(getChikoSettings(&settings));
+  assert(settings.accelerometerRangeG == 4);
+  assert(settings.accelerometerBandwidthCode == 10);
+  assert(settings.accelerometerTapThreshold == 5);
+  settings.accelerometerRangeG = 3;
+  assert(!saveChikoSettings(&settings));
 
   legacy.version = 3;
   legacy.settings.maxJointSpeedDegreesPerSecond = 50;
@@ -181,4 +225,7 @@ int main() {
   assert(settings.statusLedEnabled == 1);
   assert(settings.statusLedBrightnessPercent == 70);
   assert(settings.statusLedActivityEnabled == 1);
+  assert(settings.accelerometerRangeG == 2);
+  assert(settings.accelerometerBandwidthCode == 12);
+  assert(settings.accelerometerTapThreshold == 2);
 }

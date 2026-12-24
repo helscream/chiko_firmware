@@ -25,6 +25,7 @@
     Joint Tasks are only ment for joint setpoints
 */
 #define JOINT_TASK_PRIORITY    2 
+#define JOINT_TASK_CORE        1
 
 constexpr uint16_t MIN_JOINT_SPEED_DEGREES_PER_SECOND = 100;
 constexpr uint16_t DEFAULT_JOINT_SPEED_LIMIT_DEGREES_PER_SECOND = 300;
@@ -60,9 +61,9 @@ constexpr uint16_t MAX_JOINT_SPEED_DEGREES_PER_SECOND = 720;
 
 // Joint Servo Pins
 #define LEFTLEG_PIN     14
-#define RIGHTLEG_PIN    4
+#define RIGHTLEG_PIN    5
 #define LEFTFOOT_PIN    13
-#define RIGHTFOOT_PIN   5
+#define RIGHTFOOT_PIN   4
 
 #define SERVO_ENABLE_PIN 15
 

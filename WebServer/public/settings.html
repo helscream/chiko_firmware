@@ -88,6 +88,12 @@
       <a id="calibration-link" href="/calibration" hidden><span data-ui-icon="joint"></span>Open joint calibration</a>
     </section>
     <section class="setting-card">
+      <div class="setting-kicker">Sensors</div>
+      <h2>Accelerometer tuning</h2>
+      <p>Configure the BMA250 measurement range, output rate, and double-tap sensitivity.</p>
+      <a id="accelerometer-link" href="/accelerometer" hidden>Open accelerometer settings</a>
+    </section>
+    <section class="setting-card">
       <div class="setting-kicker">Sharing</div>
       <h2><span data-ui-icon="link"></span>Robot access</h2>
       <p>Admins manage settings and all creations. Members can edit and delete only their own creations.</p>
@@ -197,6 +203,9 @@
   <script src="/__/firebase/13.4.0/firebase-analytics-compat.js"></script>
   <script src="/firebase-config.js"></script>
   <script src="/avatar.js"></script>
+  <script src="/site-navigation.js"></script>
+  <script src="/site-layout.js"></script>
+  <script src="/site-status.js"></script>
   <script src="/cloud.js"></script>
   <script>
     const form=document.getElementById("settings-form");
@@ -402,6 +411,7 @@
       settingsCanManage=settings.isAdmin;
       document.getElementById("settings-firmware").textContent=settings.firmwareVersion;
       document.getElementById("calibration-link").hidden=!settings.isAdmin;
+      document.getElementById("accelerometer-link").hidden=!settings.isAdmin;
       Array.from(form.elements).forEach(element=>element.disabled=!settings.isAdmin);
       fieldNames.forEach(name=>form.elements[name].value=settings[name]);
       form.elements.statusLedEnabled.checked=settings.statusLedEnabled;

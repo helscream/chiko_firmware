@@ -55,6 +55,14 @@ enum class RemoteCommand : uint8_t {
 Joint LeftLeg, RightLeg, LeftFoot, RightFoot;
 // Accelerometer object for gesture detection (double-tap events)
 BMA250 accelerometer;
+BMA250Diagnostics accelerometerStartupDiagnostics = {};
+static const char* accelerometerModelForChipId(uint8_t chipId) {
+  switch (chipId) {
+    case 0x03: return "BMA250";
+    case 0xF9: return "BMA250E";
+    default: return "Unknown";
+  }
+}
 // Action object for walking routine.
 // Encapsulates the walking state machine (enter, loop, exit routines)
 
@@ -671,6 +679,7 @@ ChikoFirebaseConfigResult applyFirebaseConfig(JsonDocument& document,
     if (!getChikoSettings(&settings)) {
       return reject("could not read current robot settings");
     }
+    const ChikoSettings previousSettings = settings;
     long value = 0;
     const bool nameChanged = remoteSettings["robotName"].is<const char*>() &&
         strcmp(settings.robotName, remoteSettings["robotName"].as<const char*>()) != 0;
@@ -776,7 +785,52 @@ ChikoFirebaseConfigResult applyFirebaseConfig(JsonDocument& document,
       settings.statusLedActivityEnabled =
           remoteSettings["statusLedActivityEnabled"].as<bool>() ? 1 : 0;
     }
+    if (!remoteSettings["accelerometerRangeG"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["accelerometerRangeG"], 2, 16,
+                               &value) ||
+          (value != 2 && value != 4 && value != 8 && value != 16)) {
+        return reject("accelerometer range is invalid");
+      }
+      settings.accelerometerRangeG = static_cast<uint8_t>(value);
+    }
+    if (!remoteSettings["accelerometerBandwidthCode"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["accelerometerBandwidthCode"], 8,
+                               15, &value)) {
+        return reject("accelerometer bandwidth is invalid");
+      }
+      settings.accelerometerBandwidthCode = static_cast<uint8_t>(value);
+    }
+    if (!remoteSettings["accelerometerTapThreshold"].isNull()) {
+      if (!copyFirebaseInteger(remoteSettings["accelerometerTapThreshold"], 1,
+                               31, &value)) {
+        return reject("accelerometer tap threshold is invalid");
+      }
+      settings.accelerometerTapThreshold = static_cast<uint8_t>(value);
+    }
+    const bool accelerometerSettingsChanged =
+        settings.accelerometerRangeG != previousSettings.accelerometerRangeG ||
+        settings.accelerometerBandwidthCode !=
+            previousSettings.accelerometerBandwidthCode ||
+        settings.accelerometerTapThreshold !=
+            previousSettings.accelerometerTapThreshold;
+    if (accelerometerSettingsChanged &&
+        !accelerometer.configure(settings.accelerometerRangeG,
+                                settings.accelerometerBandwidthCode,
+                                settings.accelerometerTapThreshold)) {
+      if (!accelerometer.configure(previousSettings.accelerometerRangeG,
+                                   previousSettings.accelerometerBandwidthCode,
+                                   previousSettings.accelerometerTapThreshold)) {
+        chikoLog("ACCEL", "Could not restore previous sensor configuration.");
+      }
+      return reject("accelerometer settings could not be applied");
+    }
     if (!saveChikoSettings(&settings)) {
+      if (accelerometerSettingsChanged &&
+          !accelerometer.configure(previousSettings.accelerometerRangeG,
+                                   previousSettings.accelerometerBandwidthCode,
+                                   previousSettings.accelerometerTapThreshold)) {
+        chikoLog("ACCEL", "Could not restore previous sensor configuration.");
+      }
       return reject("could not persist robot settings");
     }
     if (alarmSettingsProvided) {
@@ -860,6 +914,11 @@ bool exportFirebaseConfig(String& output) {
       settings.statusLedBrightnessPercent;
   outputSettings["statusLedActivityEnabled"] =
       settings.statusLedActivityEnabled != 0;
+  outputSettings["accelerometerRangeG"] = settings.accelerometerRangeG;
+  outputSettings["accelerometerBandwidthCode"] =
+      settings.accelerometerBandwidthCode;
+  outputSettings["accelerometerTapThreshold"] =
+      settings.accelerometerTapThreshold;
   ChikoAlarm alarms[CHIKO_ALARM_CAPACITY] = {};
   uint8_t alarmCount = 0;
   portENTER_CRITICAL(&alarmMux);
@@ -1060,11 +1119,32 @@ bool exportFirebaseState(
     const ChikoFirebaseConfigRevisions* appliedRevisions,
     bool configSyncReady) {
   JsonDocument state;
+  BMA250Diagnostics accelerometerDiagnostics = {};
+  accelerometer.readDiagnostics(&accelerometerDiagnostics);
   state["online"] = true;
   state["firmwareVersion"] = CHIKO_BUILD_VERSION;
+  state["hardware"]["chipModel"] = ESP.getChipModel();
+  state["hardware"]["chipRevision"] = ESP.getChipRevision();
+  state["hardware"]["chipCores"] = ESP.getChipCores();
+  state["hardware"]["cpuMHz"] = ESP.getCpuFreqMHz();
+  state["hardware"]["flashBytes"] = ESP.getFlashChipSize();
+  state["hardware"]["sdkVersion"] = ESP.getSdkVersion();
+  state["accelerometer"]["model"] =
+      accelerometerModelForChipId(accelerometerDiagnostics.chipId);
+  state["accelerometer"]["address"] = "0x18";
+  state["accelerometer"]["chipId"] = accelerometerDiagnostics.chipId;
+  state["accelerometer"]["working"] = accelerometerDiagnostics.working;
+  state["accelerometer"]["xG"] = accelerometerDiagnostics.xG;
+  state["accelerometer"]["yG"] = accelerometerDiagnostics.yG;
+  state["accelerometer"]["zG"] = accelerometerDiagnostics.zG;
+  state["accelerometer"]["magnitudeG"] = sqrtf(
+      accelerometerDiagnostics.xG * accelerometerDiagnostics.xG +
+      accelerometerDiagnostics.yG * accelerometerDiagnostics.yG +
+      accelerometerDiagnostics.zG * accelerometerDiagnostics.zG);
   state["otaSupported"] = 1;
   state["otaCatalogSupported"] = 1;
   state["statusLedVersion"] = 1;
+  state["accelerometerSettingsVersion"] = 1;
   state["alarmVersion"] = 2;
   ChikoFirmwareUpdateStatus firmwareUpdate = {};
   getChikoFirmwareUpdateStatus(&firmwareUpdate);
@@ -1134,6 +1214,11 @@ bool exportFirebaseState(
   ChikoSettings settings = {};
   if (getChikoSettings(&settings)) {
     state["robotName"] = settings.robotName;
+    state["accelerometer"]["rangeG"] = settings.accelerometerRangeG;
+    state["accelerometer"]["bandwidthCode"] =
+        settings.accelerometerBandwidthCode;
+    state["accelerometer"]["tapThreshold"] =
+        settings.accelerometerTapThreshold;
     state["settings"]["servoIdleSeconds"] = settings.servoIdleSeconds;
     state["settings"]["timezoneOffsetMinutes"] =
         settings.timezoneOffsetMinutes;
@@ -1159,6 +1244,12 @@ bool exportFirebaseState(
         settings.statusLedBrightnessPercent;
     state["settings"]["statusLedActivityEnabled"] =
         settings.statusLedActivityEnabled != 0;
+    state["settings"]["accelerometerRangeG"] =
+        settings.accelerometerRangeG;
+    state["settings"]["accelerometerBandwidthCode"] =
+        settings.accelerometerBandwidthCode;
+    state["settings"]["accelerometerTapThreshold"] =
+        settings.accelerometerTapThreshold;
     ChikoAlarm alarms[CHIKO_ALARM_CAPACITY] = {};
     uint8_t alarmCount = 0;
     portENTER_CRITICAL(&alarmMux);
@@ -3080,6 +3171,14 @@ void initilize_chikobot(void){
   const unsigned long startupStart = millis();
   Serial.begin(115200);
   chikoLog(LOG_TAG,"Chiko Here!");
+  Serial.println("Hardware diagnostics:");
+  Serial.printf("  Chip: %s, revision %u, cores %u\n", ESP.getChipModel(),
+                static_cast<unsigned>(ESP.getChipRevision()),
+                static_cast<unsigned>(ESP.getChipCores()));
+  Serial.printf("  CPU: %u MHz, flash: %u bytes, SDK: %s\n",
+                static_cast<unsigned>(ESP.getCpuFreqMHz()),
+                static_cast<unsigned>(ESP.getFlashChipSize()),
+                ESP.getSdkVersion());
   initializeChikoSettings();
   pinMode(POWER_BUTTON_PIN, INPUT_PULLDOWN);
   ChikoSettings powerButtonSettings;
@@ -3134,14 +3233,51 @@ void initilize_chikobot(void){
   initilize_LED();
   initilize_batteryMonitor();
 
-    accelerometer.initialize();
-    accelerometer.attachDoubleTapToAction(TOP, handleTopDoubleTap);
-    accelerometer.attachDoubleTapToAction(BOTTOM, handleBottomDoubleTap);
-    accelerometer.attachDoubleTapToAction(LEFT, handleLeftDoubleTap);
-    accelerometer.attachDoubleTapToAction(RIGHT, handleRightDoubleTap);
-    accelerometer.attachDoubleTapToAction(BACK, handleBackDoubleTap);
-    accelerometer.attachDoubleTapToAction(FRONT, handleFrontDoubleTap);
-    bindCustomActionGestures();
+  ChikoSettings accelerometerSettings = {};
+  if (!getChikoSettings(&accelerometerSettings)) {
+    chikoLog("ACCEL", "Could not load sensor settings; using defaults.");
+    accelerometerSettings.accelerometerRangeG = 2;
+    accelerometerSettings.accelerometerBandwidthCode = 12;
+    accelerometerSettings.accelerometerTapThreshold = 2;
+    accelerometer.initialize(2, 12, 2, &accelerometerStartupDiagnostics);
+  } else {
+    accelerometer.initialize(
+        accelerometerSettings.accelerometerRangeG,
+        accelerometerSettings.accelerometerBandwidthCode,
+        accelerometerSettings.accelerometerTapThreshold,
+        &accelerometerStartupDiagnostics);
+  }
+  const float accelerationMagnitude = sqrtf(
+      accelerometerStartupDiagnostics.xG *
+          accelerometerStartupDiagnostics.xG +
+      accelerometerStartupDiagnostics.yG *
+          accelerometerStartupDiagnostics.yG +
+      accelerometerStartupDiagnostics.zG *
+          accelerometerStartupDiagnostics.zG);
+  const char* accelerometerModel =
+      accelerometerModelForChipId(accelerometerStartupDiagnostics.chipId);
+  Serial.printf(
+      "Accelerometer: %s at 0x18, chip ID 0x%02X, status %s; "
+      "X %.2f g, Y %.2f g, Z %.2f g (magnitude %.2f g)\n",
+      accelerometerModel,
+      accelerometerStartupDiagnostics.chipId,
+      accelerometerStartupDiagnostics.working ? "working" : "not responding",
+      accelerometerStartupDiagnostics.xG,
+      accelerometerStartupDiagnostics.yG,
+      accelerometerStartupDiagnostics.zG, accelerationMagnitude);
+  Serial.printf(
+      "Accelerometer tuning: range ±%u g, bandwidth code %u, "
+      "double-tap threshold %u\n",
+      accelerometerSettings.accelerometerRangeG,
+      accelerometerSettings.accelerometerBandwidthCode,
+      accelerometerSettings.accelerometerTapThreshold);
+  accelerometer.attachDoubleTapToAction(TOP, handleTopDoubleTap);
+  accelerometer.attachDoubleTapToAction(BOTTOM, handleBottomDoubleTap);
+  accelerometer.attachDoubleTapToAction(LEFT, handleLeftDoubleTap);
+  accelerometer.attachDoubleTapToAction(RIGHT, handleRightDoubleTap);
+  accelerometer.attachDoubleTapToAction(BACK, handleBackDoubleTap);
+  accelerometer.attachDoubleTapToAction(FRONT, handleFrontDoubleTap);
+  bindCustomActionGestures();
 
     initialize_Wifi();
     chikoLog(LOG_TAG,"WiFi Initialized.");
